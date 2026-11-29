@@ -34,13 +34,21 @@ static int fonts_ready, cursor_visible, cursor_x, cursor_y, cursor_rows, cursor_
 static u8 saved_mouse_c;
 static int mouse_active;
 static Mouse mouse = {320, 200, 0, 0};
+#ifndef KGUI32_DRIVER
 static Mouse events[16];
+#endif
 static unsigned event_head, event_count;
-static int graphics_active;static u16 keys[128];
+static int graphics_active;
+#ifndef KGUI32_DRIVER
+static u16 keys[128];
+#endif
 static unsigned key_head, key_count;
 #ifdef KGUI32_DRIVER
 extern unsigned p_key_scan;
-static u8 key_mods[128],last_key_mods,last_key_scan;
+static u8 last_key_mods,last_key_scan;
+static unsigned input_storage,input_caller;
+typedef struct __attribute__((packed)){u16 key;u8 mods;} InputKey;
+void input_far_storage(unsigned segment,unsigned caller_segment){input_storage=segment;input_caller=caller_segment;}
 static unsigned mouse_speed;
 static const volatile u8 *absolute_flag;
 void mouse_absolute_flag(const volatile u8 *flag){absolute_flag=flag;}
@@ -495,13 +503,14 @@ static void mouse_pump(void) {
     if (graphics_active) while (key_count < 128 && bios_key_ready()) {
         unsigned at=(key_head+key_count)&127;
 #ifdef KGUI32_DRIVER
-        key_mods[at]=bios_modifiers();
-#endif
-        keys[at]=p_key();key_count++;
-#ifdef KGUI32_DRIVER
+        InputKey key;key.mods=bios_modifiers();key.key=p_key();
         /* Native key codes fit in nine bits; keep the physical make code with them. */
-        keys[at]|=(p_key_scan&127)<<9;
+        key.key|=(p_key_scan&127)<<9;
+        mem_copy(input_storage,16*sizeof(Mouse)+at*sizeof key,input_caller,(unsigned)&key,sizeof key);
+#else
+        keys[at]=p_key();
 #endif
+        key_count++;
     }
     if (!mouse_active) return;
     int previous = mouse.buttons;
@@ -511,13 +520,25 @@ static void mouse_pump(void) {
     /* Bound the queue, retaining the newest state (including release) if a
      * pathological burst exceeds it. Normal UI painting drains every frame. */
     if (event_count == 16) { event_head = (event_head + 1) & 15; event_count--; }
-    events[(event_head + event_count) & 15] = current; event_count++;
+    unsigned index=(event_head+event_count)&15;
+#ifdef KGUI32_DRIVER
+    mem_copy(input_storage,index*sizeof current,input_caller,(unsigned)&current,sizeof current);
+#else
+    events[index]=current;
+#endif
+    event_count++;
 }
 void input_poll(void) { mouse_pump(); }
 Mouse mouse_read(void) {
     mouse_pump();
     if (event_count) {
-        Mouse result = events[event_head]; event_head = (event_head + 1) & 15; event_count--;
+        Mouse result;
+#ifdef KGUI32_DRIVER
+        mem_copy(input_caller,(unsigned)&result,input_storage,event_head*sizeof result,sizeof result);
+#else
+        result=events[event_head];
+#endif
+        event_head = (event_head + 1) & 15; event_count--;
         return result;
     }
     mouse.ticks = input_ticks(); return mouse;
@@ -543,9 +564,13 @@ int key_read(void) {
 #endif
     }
 #ifdef KGUI32_DRIVER
-    last_key_mods=key_mods[key_head];last_key_scan=keys[key_head]>>9;
+    InputKey key;
+    mem_copy(input_caller,(unsigned)&key,input_storage,16*sizeof(Mouse)+key_head*sizeof key,sizeof key);
+    last_key_mods=key.mods;last_key_scan=key.key>>9;int result=key.key;
+#else
+    int result=keys[key_head];
 #endif
-    int result = keys[key_head]; key_head = (key_head + 1) & 127; key_count--;
+    key_head = (key_head + 1) & 127; key_count--;
     return result&511;
 }
 u32 input_ticks(void) {

@@ -5,7 +5,7 @@ SECTIONS {
  .text : { *(.text*) }
  .rodata : { *(.rodata*) }
  .data : { *(.data*) }
- .task : { __task_start = .; *(.task.data) __task_end = .; }
+ .task : { __task_start = .; *(.task.data) . = ALIGN(2); __task_end = .; }
  __mz_image_end = .;
  __bss_start = .;
  .bss : { *(.bss*) *(COMMON) }

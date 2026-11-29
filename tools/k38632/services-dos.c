@@ -47,7 +47,10 @@ static u32 ticks(void){
  return (u32)h<<16|(u32)m<<8|l;
 }
 static u32 local(const void *p){u16 ds;__asm__ volatile("movw %%ds,%0":"=r"(ds));return (u32)ds<<16|((u32)p&65535);}
-static int raw_move(u16 from,u32 at,u16 to,u32 dest,unsigned n){
+#if !defined(K32_HOST) || defined(K32_GUI)
+static
+#endif
+int host_xms_move(u16 from,u32 at,u16 to,u32 dest,unsigned n){
  struct __attribute__((packed)){u32 n;u16 from;u32 at;u16 to;u32 dest;} m={n,from,at,to,dest};
  u32 a=0x0b00,b=0,d=0,si=(u32)&m;
  __asm__ volatile("pushw %%ds; pushw %%es; lcallw *%5; popw %%es; popw %%ds; cld":"+a"(a),"+b"(b),"+d"(d),"+S"(si):"m"(m),"m"(xms_entry):"ecx","edi","cc","memory");
@@ -56,10 +59,10 @@ static int raw_move(u16 from,u32 at,u16 to,u32 dest,unsigned n){
 static __attribute__((noinline)) int transfer(u32 at,void *buffer,unsigned n,int write){
  u32 physical;if(!loader_span(at,n,&physical))return 0;
  u16 h=*(u16 *)(results+40);u32 base=get(28)-get(32),even=n&~1u;u8 *p=buffer;
- if(even&&!(write?raw_move(0,local(p),h,base+physical,even):raw_move(h,base+physical,0,local(p),even)))return 0;
+ if(even&&!(write?host_xms_move(0,local(p),h,base+physical,even):host_xms_move(h,base+physical,0,local(p),even)))return 0;
  if(n&1){u8 tail[2];u32 last=at+even,word=last&~1u,tail_at=physical+even-(last-word);
-  if(!raw_move(h,base+tail_at,0,local(tail),2))return 0;
-  if(write){tail[last&1]=p[even];if(!raw_move(0,local(tail),h,base+tail_at,2))return 0;}else p[even]=tail[last&1];
+  if(!host_xms_move(h,base+tail_at,0,local(tail),2))return 0;
+  if(write){tail[last&1]=p[even];if(!host_xms_move(0,local(tail),h,base+tail_at,2))return 0;}else p[even]=tail[last&1];
  }
  return 1;
 }
@@ -74,7 +77,7 @@ int gui_copy_far(u32 at,unsigned segment,unsigned n){
  if(!n||n>32768||(n&1)||!k32_user_access(loader_map,at,n,0))return -14;
  u16 h=*(u16 *)(results+40);u32 base=get(28)-get(32),physical;
  if(!loader_span(at-K32_BASE,n,&physical))return -14;
- return raw_move(h,base+physical,0,(u32)segment<<16,n)?0:-5;
+ return host_xms_move(h,base+physical,0,(u32)segment<<16,n)?0:-5;
 }
 #endif
 static void pte(unsigned i,u32 value){
@@ -387,7 +390,7 @@ static int io_broker(K32Io *r,unsigned operation){
  unsigned process=r&&r->operation>=KP_INFO;
  unsigned authority=io_handles;
 #if defined(K32_HOST) && !defined(K32_GUI)
- extern unsigned host_active,host_slot_bias;if(process)authority=host_active+host_slot_bias;
+ extern unsigned host_active;if(process)authority=host_active;
 #endif
  K32IoPacket p={1,sizeof p,get(28),get(56),(unsigned)r,(unsigned)loader_buffer,operation,-16,authority};
  unsigned a=process?0xd3a0:0xd39f,b=1,di=(unsigned)&p;

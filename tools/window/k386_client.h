@@ -5,6 +5,7 @@
 int k386_probe(void);
 unsigned k386_capacity(void);
 int k386_capacity_request(unsigned);
+int k386_dynamic(void);
 unsigned k386_kind(unsigned id);
 int k386_restart(unsigned id);
 int k386_command(unsigned command,unsigned id,unsigned key,const char *path);

@@ -7,6 +7,7 @@ Slots full / error	実行枠が満杯／エラー
 Desktop: private context	独立したデスクトップ
 Application slots: 4	アプリ実行枠：４
 Application slots: 2	アプリ実行枠：２
+Application windows	アプリのウィンドウ
 Running	実行中
 Waiting	入力待ち
 Stopped	一時停止
@@ -526,6 +527,7 @@ Save failed. Check the app.	保存失敗。アプリを確認。
 Copy completed.	コピーしました。
 Copy failed. Check the app.	コピー失敗。アプリを確認。
 Operation cancelled.	処理を中止しました。
+Not enough memory to start the app.	メモリ不足でアプリを起動できません。
 Reading TXT preview	TXTプレビュー読込
 Scanning folder	フォルダを確認中
 Copying folder	フォルダをコピー中

@@ -28,7 +28,8 @@ typedef struct {
 } K386Resources;
 extern K386Resources k386_resources;
 #ifdef K32_HOST
-#define K386_RESOURCE_SLOTS 4u
+#include "extended.h"
+#define K386_RESOURCE_SLOTS K386_SLOT_LIMIT
 extern unsigned resource_slots;
 #else
 #define K386_RESOURCE_SLOTS K386_SESSIONS

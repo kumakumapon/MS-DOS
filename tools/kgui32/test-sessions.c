@@ -14,6 +14,7 @@ static char launched[128],programs[4][16],commands[4][128];
 static unsigned process_pumps;
 void kg_process_tick(void){process_pumps++;}
 int kg_clients_command(unsigned id,char *path,unsigned write){assert(id<capacity);if(write){assert(strlen(path)<128);strcpy(commands[id],path);}else{strcpy(path,commands[id]);if(!path[0])return -22;}return 0;}
+int kg_clients_grow(void){return -16;}
 
 unsigned k386_capacity(void){return capacity;}
 extern int gui_session(u32,unsigned),gui_snapshot(u32,unsigned),gui_open_document(unsigned,u32,unsigned,const char *);
@@ -69,7 +70,7 @@ int main(void){
  assert(gui_snapshot(1,sizeof snapshot)==0&&snapshot.owned&&snapshot.generation==2&&snapshot.counter==42&&snapshot.screen[1999]=='A');
  generation[0]=3;assert(op(GS_END)==-116&&!owned[0]);request.generation=3;
  assert(op(GS_PAUSE)==-1);assert(gui_snapshot(1,sizeof snapshot)==0&&!snapshot.owned);
- request.key=2;assert(op(GS_FOCUS)==0&&session_focus==5);
+ request.key=2;assert(op(GS_FOCUS)==0&&session_focus==~0u);
  request.key=0;assert(op(GS_FOCUS)==0&&!session_focus);
  owned[0]=1;owned_generation[0]=generation[0]=9;states[0]=1;owned[1]=0;generation[1]=4;states[1]=2;
  count=calls;assert(gui_open_document(0,9,1,"NOTE.TXT")==-16&&calls==count&&states[1]==2);
@@ -91,7 +92,7 @@ int main(void){
  capacity=4;terminal_test=0;memset(states,0,sizeof states);memset(owned,0,sizeof owned);
  request=(GuiSessionCommand){.version=1,.size=sizeof request,.slot=3,.operation=GS_CREATE};strcpy(request.path,"COUNT32.EXE 4");
  assert(!op(GS_CREATE)&&owned[3]&&owned_generation[3]==1);request.generation=1;request.key=1;
- assert(!op(GS_FOCUS)&&session_focus==4);request.key=2;assert(!op(GS_FOCUS)&&session_focus==5);
+ assert(!op(GS_FOCUS)&&session_focus==4);request.key=2;assert(!op(GS_FOCUS)&&session_focus==~0u);
  request.key=0;assert(!op(GS_PAUSE)&&states[3]==3);request.generation=0;count=calls;assert(op(GS_END)==-116&&calls==count&&states[3]==3);
  request.generation=1;assert(!op(GS_END));assert(!op(GS_RESTART)&&generation[3]==2);request.generation=1;assert(op(GS_KEY)==-116);
  owned[0]=1;owned_generation[0]=generation[0]=99;states[0]=states[1]=states[2]=1;owned[1]=owned[2]=0;

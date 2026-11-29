@@ -10,9 +10,17 @@ typedef struct {
  u32 cookie;char path[128];K32HostView task[2];u8 failure[1024];
 } K32HostMailbox;
 typedef struct {u16 state,tables;u32 generation;} K32HostSlot;
-extern unsigned host_slot_bias;
+extern u16 host_box,host_dynamic_tables;
+extern unsigned host_owner,host_key;
+extern K32HostSlot host_slots[];
+extern char host_command[128];
 int host_operate(unsigned,unsigned);
 int host_bank_capacity(unsigned);
+int host_bank_grow(unsigned);
+int host_bank_start(void);
+void host_bank_close(unsigned);
 u32 host_task_address(unsigned);
 void host_task_read(unsigned,unsigned,void *,unsigned);
+void host_task_write(unsigned,unsigned,const void *,unsigned);
+int host_xms_move(u16,u32,u16,u32,unsigned);
 #endif

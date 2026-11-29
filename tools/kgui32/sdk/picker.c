@@ -113,7 +113,9 @@ int kp_event(KpPicker *p,const KgEvent *e,char name[13]){
   if(k32_work_path_kind_at(0,p->name.text,p->kind,fixed)){p->error=-22;return 0;}
   k32_memcpy(name,fixed+8,k32_len(fixed+8)+1);
  }else{
-  if(!d||p->loading)return 0;
+  /* Enumeration appends entries in place. A visible match is already a
+   * stable selection, even while the remaining directory is being read. */
+  if(!d)return 0;
   k32_memcpy(name,d->name,k32_len(d->name)+1);
  }
  if(!join(p->target,p->folder,name)){p->error=-22;return 0;}
