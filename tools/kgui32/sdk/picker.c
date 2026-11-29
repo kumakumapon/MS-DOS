@@ -14,7 +14,7 @@ void kp_workspace_info(K32WorkInfo *out){
 }
 static void browse(KpPicker *p){
  p->count=p->cursor=p->list.selected=p->list.top=p->list.count=0;
- p->scroll.dragging=0;p->loading=1;p->error=0;p->filter=(KwInput){0};
+ p->scroll.dragging=p->accept_pending=0;p->loading=1;p->error=0;p->filter=(KwInput){0};
 }
 static void volume(KpPicker *p,unsigned next){p->volume=next;p->work=!next;p->folder[0]=0;browse(p);}
 static void up(KpPicker *p){
@@ -28,7 +28,7 @@ static int join(char out[K32_FS_PATH],const char *folder,const char *name){
  if(!m||n+(n!=0)+m>=K32_FS_PATH)return 0;
  k32_memcpy(out,folder,n);if(n)out[n++]='\\';k32_memcpy(out+n,name,m+1);return 1;
 }
-void kp_close(KpPicker *p){p->cursor=p->loading=0;}
+void kp_close(KpPicker *p){p->cursor=p->loading=p->accept_pending=0;}
 void kp_open_kind(KpPicker *p,unsigned kind){
  *p=(KpPicker){.focus={.count=6},.list={.rows=1},.kind=kind};
  kp_workspace_info(&p->location);
@@ -50,10 +50,10 @@ int kp_tick(KpPicker *p){
   K32Fs r=k32_fs_request(p->cursor?K32_FS_NEXT:p->work?K32_FS_LIST:K32_FS_DRIVE_LIST,p->folder,0);
   r.flags=p->cursor||p->work?0:p->volume-1;r.token=p->cursor;
   int e=k32_fs(&r);p->cursor=r.token;
-  if(e||!p->cursor){p->error=e;kp_close(p);break;}
+  if(e||!p->cursor){p->error=e;p->cursor=p->loading=0;break;}
   char path[24];
   if(!(r.entry.attributes&16)&&k32_work_path_kind_at(0,r.entry.name,p->kind,path))continue;
-  if(p->count==KP_ENTRIES){p->error=-28;kp_close(p);break;}
+  if(p->count==KP_ENTRIES){p->error=-28;p->cursor=p->loading=0;break;}
   p->entries[p->count++]=r.entry;
  }
  rebuild(p);return 1;
@@ -67,8 +67,37 @@ static void layout(KpPicker *p){
  p->scroll.r=(KwRect){(int)kg_width()-28,(int)top,20,(int)(p->list.rows*p->list.line_height)};
  p->scroll.total=p->list.count;p->scroll.rows=p->list.rows;p->scroll.top=p->list.top;
 }
+static int accept(KpPicker *p,const K32DirEntry *d,char name[13]){
+ if(d&&(d->attributes&16)&&(!p->saving||p->focus.current==1||!p->work)){
+  char folder[K32_FS_PATH];
+  if(!join(folder,p->folder,d->name)){p->error=-22;return 0;}
+  k32_memcpy(p->folder,folder,k32_len(folder)+1);browse(p);return 0;
+ }
+ if(p->saving){
+  char fixed[24];
+  if(!p->work){p->error=-13;return 0;}
+  if(k32_work_path_kind_at(0,p->name.text,p->kind,fixed)){p->error=-22;return 0;}
+  k32_memcpy(name,fixed+8,k32_len(fixed+8)+1);
+ }else{
+  if(!d){
+   /* A filter can reach the list before DOS has returned the matching row. */
+   p->accept_pending=p->loading&&p->filter.length;
+   return 0;
+  }
+  k32_memcpy(name,d->name,k32_len(d->name)+1);
+ }
+ if(!join(p->target,p->folder,name)){p->error=-22;return 0;}
+ kp_close(p);return 1;
+}
 int kp_event(KpPicker *p,const KgEvent *e,char name[13]){
+ if(!e){
+  if(!p->accept_pending)return 0;
+  const K32DirEntry *d=p->list.count?&p->entries[p->matches[p->list.selected]]:0;
+  p->accept_pending=0;
+  return accept(p,d,name);
+ }
  layout(p);
+ if(e->type==KG_KEY||(e->type==KG_MOUSE&&(e->key&1)))p->accept_pending=0;
  unsigned key=e->type==KG_KEY?e->key:0;
  unsigned cancel=p->saving?4:3,drive=cancel+1,parent=cancel+2,top=picker_top();
  if(key==6){p->focus.current=0;return 0;}
@@ -102,24 +131,7 @@ int kp_event(KpPicker *p,const KgEvent *e,char name[13]){
   if(p->list.selected<p->list.top||p->list.selected>=p->list.top+p->list.rows)p->list.selected=p->list.top;
  }
  if(!kw_button(701,e)&&!(key==13&&p->focus.current&&p->focus.current<cancel))return 0;
- if(d&&(d->attributes&16)&&(!p->saving||p->focus.current==1||!p->work)){
-  char folder[K32_FS_PATH];
-  if(!join(folder,p->folder,d->name)){p->error=-22;return 0;}
-  k32_memcpy(p->folder,folder,k32_len(folder)+1);browse(p);return 0;
- }
- if(p->saving){
-  char fixed[24];
-  if(!p->work){p->error=-13;return 0;}
-  if(k32_work_path_kind_at(0,p->name.text,p->kind,fixed)){p->error=-22;return 0;}
-  k32_memcpy(name,fixed+8,k32_len(fixed+8)+1);
- }else{
-  /* Enumeration appends entries in place. A visible match is already a
-   * stable selection, even while the remaining directory is being read. */
-  if(!d)return 0;
-  k32_memcpy(name,d->name,k32_len(d->name)+1);
- }
- if(!join(p->target,p->folder,name)){p->error=-22;return 0;}
- kp_close(p);return 1;
+ return accept(p,d,name);
 }
 static void append(char *s,unsigned *n,const char *text){while(*text&&*n<79)s[(*n)++]=*text++;s[*n]=0;}
 static void number(char *s,unsigned *n,unsigned value){char b[11];unsigned i=10;b[i]=0;do{b[--i]='0'+value%10;value/=10;}while(value);append(s,n,b+i);}

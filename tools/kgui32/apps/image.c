@@ -309,8 +309,8 @@ int main(int argc,char **argv){
   }
   if(modal>=5){
    if(kp_tick(&picker))dirty=1;
-   if(got){
-    char name[13];int selected=kp_event(&picker,&v,name);
+   char name[13];int selected=kp_event(&picker,got?&v:0,name);
+   if(got||selected){
     if(selected<0)modal=0;
     if(selected>0){
      unsigned opening=modal==5;
