@@ -2,6 +2,7 @@
  * stacks, page tables and XMS owner; neither application slot is a GUI slot. */
 #include "gui.h"
 #include "sdk/protocol.h"
+#include "../k386/extended.h"
 #include "../k38632/services.h"
 #include "../window/hardware.h"
 #include "../window/k386_client.h"
@@ -257,11 +258,19 @@ int gui_main(void){
  host_command[n]=0;
  if(!n){const char *s="KGUI32.EXE";for(unsigned i=0;;i++){host_command[i]=s[i];if(!s[i])break;}}
  if(loader_open()||!(loader_plan.features&16)){gui_record.error=4;goto cleanup;}
+ const char *option=loader_args.arg[loader_args.argc-1];
+ unsigned compact=loader_args.argc>1&&option[0]=='/'&&option[1]=='4'&&!option[2];
  tables=mem_alloc(16384);scratch=mem_alloc(GUI_SCRATCH_BYTES);gui_record.tables=tables;gui_record.scratch=scratch;
  if(!tables||!scratch){gui_record.error=8;goto cleanup;}
  put(24,((u32)tables*16+4095)&~4095u);
  if(host_acquire()){gui_record.error=get(16);goto cleanup;}
- manager=k386_probe();if(manager&&k386_capacity()==2&&!k386_capacity_request(4))expanded_here=1;gfx_highcolor(1);gfx_start();started=1;
+ manager=k386_probe();
+ if(k386_capacity()==2&&(manager||compact)){
+  int error=k386_capacity_request(compact?K386_CAPACITY_COMPACT4:4);
+  if(!error)expanded_here=1;
+  else if(compact){gui_record.error=error;goto cleanup;}
+ }
+ gfx_highcolor(1);gfx_start();started=1;
  if(gfx_colors()<256){gui_record.error=11;goto cleanup;}
  info=(GuiInfo){.magic=0x3149474b,.version=1,.size=sizeof info,.width=gfx_width(),.height=gfx_height(),.bpp=gfx_colors()>256?2:1,.features=1|GUI_VIDEO_MODES|(k386_capacity()==4?GUI_FOUR_SLOTS:0)};info.pitch=info.width*info.bpp;
  for(unsigned i=0;i<16;i++)info.colors[i]=gfx_rgb(i);

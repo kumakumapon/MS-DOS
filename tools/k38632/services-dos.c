@@ -431,6 +431,10 @@ static int io_dispatch(u32 pointer,unsigned n){
  if(!transfer(pointer-K32_BASE,&r,n,1))return -5;
  return result;
 }
+/* Keep the DOS and GUI dispatchers separate in the size-constrained loader. */
+#ifdef K32_GUI
+__attribute__((noinline))
+#endif
 int services_dispatch(void){
  u32 nr=loader_request;loader_request=0;
  if(nr==1)return loader_write();

@@ -42,10 +42,11 @@ int main(void){
  u32 total,block;xfree(&total,&block);proof.free_before=total;proof.largest_before=block;
  /* Each child returns to this still-live DOS parent. The GUI must refuse T
   * ownership while these slots are already occupied and preserve both. */
- const char *args[]={"KGUI32.EXE proof","KGUI32.EXE badapi","KGUI32.EXE fault","KGUI32.EXE sessionapi"};
- for(unsigned n=0;n<4;n++){
+ const char *args[]={"KGUI32.EXE proof","KGUI32.EXE badapi","KGUI32.EXE fault","KGUI32.EXE sessionapi","KGUI32.EXE proof /4"};
+ for(unsigned n=0;n<sizeof args/sizeof args[0];n++){
   int code=p_exec("KGUILDR.EXE",args[n]);
   if(code!=(n==2?1:0)){proof.error=7+n;goto cleanup;}proof.loops++;
+  if(!k386_probe()||k386_capacity()!=2){proof.error=16;goto cleanup;}
   for(unsigned id=0;id<2;id++){
    K386Usage u;unsigned at=__builtin_offsetof(K32HostMailbox,task)+id*sizeof(K32HostView)+__builtin_offsetof(K32HostView,record);
    if(!k386_usage(id,&u)||u.generation!=proof.generation[id]||dword(at+24)!=proof.pd[id]||dword(at+28)!=proof.physical[id]||dword(at+788)!=2||k386_counter(id)<=proof.before[id]){proof.error=10+n;goto cleanup;}

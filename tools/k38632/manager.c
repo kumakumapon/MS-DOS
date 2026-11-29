@@ -204,19 +204,20 @@ void manager_publish(void){
  k32_manager.resources=k32_extended.resources;k32_manager.legacy=k32_extended.legacy;
  for(unsigned i=0;i<2;i++){k32_manager.kind[i]=k32_extended.kind[i];k32_manager.abi[i]=k32_extended.abi[i];k32_manager.generation[i]=k32_extended.generation[i];k32_manager.view[i]=k32_extended.view[i];k32_manager.record[i]=k32_extended.record[i];}
 }
-/* Capacity changes allocate only control state. Each PM32 process still owns
- * an independent 4 MiB XMS block, page tables, handles and task snapshot. */
-int manager_capacity(unsigned n){
+/* Capacity changes allocate only control state. Each owner acquires its own
+ * XMS and page tables when it starts, based on the executable's resource plan. */
+int manager_capacity(unsigned key){
+ unsigned compact=key==K386_CAPACITY_COMPACT4,n=compact?4:key;
  if(n==k32_extended.capacity)return 0;
  if(n!=2&&n!=4)return 87;
  if(!extension_segment)return 50;
  if(n==4){
-  extern u32 xms_entry;unsigned a=0x0800,b=0,c=0,d=0;
-  __asm__ volatile("pushw %%ds; pushw %%es; lcallw *%4; popw %%es; popw %%ds; cld":"+a"(a),"+b"(b),"+c"(c),"+d"(d):"m"(xms_entry):"esi","edi","cc","memory");
-  /* 32 MiB profile has at least 24 MiB free across the PC-98 low/high
-   * pools, and a contiguous 4 MiB block, including
-   * when the desktop already owns its private 4 MiB address space. */
-  if((d&65535)<24576||(a&65535)<4100)return 8;
+  if(!compact){
+   extern u32 xms_entry;unsigned a=0x0800,b=0,c=0,d=0;
+   __asm__ volatile("pushw %%ds; pushw %%es; lcallw *%4; popw %%es; popw %%ds; cld":"+a"(a),"+b"(b),"+c"(c),"+d"(d):"m"(xms_entry):"esi","edi","cc","memory");
+   /* Preserve automatic expansion for a full complement of legacy owners. */
+   if((d&65535)<24576||(a&65535)<4100)return 8;
+  }
   int e=host_bank_capacity(4);if(e)return e;
   e=legacy(K386_CAPACITY,0,4,0);if(e){host_bank_capacity(2);return e;}
  }else{
@@ -225,7 +226,7 @@ int manager_capacity(unsigned n){
   int e=legacy(K386_CAPACITY,2,2,0);if(e)return e;
   e=host_bank_capacity(2);if(e)return e;
  }
- k32_extended.capacity=resource_slots=n;k32_extended.profile=n==4?32:16;
+ k32_extended.capacity=resource_slots=n;k32_extended.profile=n==4&&!compact?32:16;
  for(unsigned id=0;id<n;id++)pointers(id);
  for(unsigned id=n;id<4;id++){k32_extended.view[id]=k32_extended.record[id]=k32_extended.usage[id]=k32_extended.frame[id]=0;k32_extended.kind[id]=k32_extended.abi[id]=0;}
  return 0;
