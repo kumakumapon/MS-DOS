@@ -5,7 +5,7 @@
 #include "../window/hardware.h"
 #include "../window/k386_client.h"
 extern u8 loader_buffer[4096];
-extern unsigned owned[4];extern u32 owned_generation[4];
+extern unsigned owned[];extern u32 owned_generation[];
 extern int gui_copy(u32,void *,unsigned,int);
 extern void kg_gate(void);
 extern u32 kg_old_vector;extern u16 kg_sender_segment,kg_sender_offset;
@@ -30,20 +30,21 @@ void kg_process_tick(void){
  for(unsigned id=0;id<k386_capacity();id++)if(mask&(1u<<id)){K386Usage u;if(k386_usage(id,&u)){owned[id]=1;owned_generation[id]=u.generation;kg_clients_command(id,"",1);}}
 }
 
-static KgClient client;static unsigned arena,self,host_segment,installed;
+static KgClient client;static unsigned arena,self,host_segment,installed,base_slots;
+static u16 client_page[K386_SLOT_LIMIT];
 #define META KG_CLIENT_META
 _Static_assert(sizeof(KgRequest)<=META&&sizeof(KgClient)<=4096-META,"private per-slot far metadata");
-static void load(unsigned id){if(arena)mem_copy(self,(unsigned)&client,arena,id*4096+META,sizeof client);else client=(KgClient){0};}
-static void save(unsigned id){if(arena)mem_copy(arena,id*4096+META,self,(unsigned)&client,sizeof client);}
+static void load(unsigned id){if(client_page[id])mem_copy(self,(unsigned)&client,client_page[id],META,sizeof client);else client=(KgClient){0};}
+static void save(unsigned id){if(client_page[id])mem_copy(client_page[id],META,self,(unsigned)&client,sizeof client);}
 /* Restart commands share the existing private far page; no extra DOS block. */
 int kg_clients_command(unsigned id,char *path,unsigned write){
- if(!arena||id>=k386_capacity())return -38;
- unsigned at=id*4096+KG_CLIENT_COMMAND;
- if(write){unsigned n=0;while(n<128&&path[n])n++;if(n==128)return -22;mem_fill(arena,at,128,0);mem_copy(arena,at,self,(unsigned)path,n+1);}
- else{mem_copy(self,(unsigned)path,arena,at,128);path[127]=0;if(!path[0])return -22;}
+ if(id>=k386_capacity()||!client_page[id])return -38;
+ unsigned at=KG_CLIENT_COMMAND,segment=client_page[id];
+ if(write){unsigned n=0;while(n<128&&path[n])n++;if(n==128)return -22;mem_fill(segment,at,128,0);mem_copy(segment,at,self,(unsigned)path,n+1);}
+ else{mem_copy(self,(unsigned)path,segment,at,128);path[127]=0;if(!path[0])return -22;}
  return 0;
 }
-static unsigned clipboard(void){return k386_capacity()*4096;}
+static unsigned clipboard(void){return base_slots*4096;}
 static u32 serial,seconds,last_clock,clip_bytes,dos_date;
 unsigned kg_clients_time(void){return seconds;}
 unsigned kg_clients_date(void){return dos_date;}
@@ -56,6 +57,7 @@ volatile struct {char signature[8];u32 version,size,owner,request_bytes,reply_by
 static void publish(unsigned i){
  extern volatile GuiDriverRecord gui_record;
  if(i<2){kg_producer.generation[i]=client.generation;kg_producer.token[i]=client.token;kg_producer.revision[i]=client.revision;kg_producer.events[i]=client.received;kg_producer.dropped[i]=client.dropped;}
+ if(i>=4)return;
  gui_record.reserved[8+i]=client.surface.handle;gui_record.reserved[12+i]=client.surface.uploaded;
  gui_record.reserved[16+i]=client.surface.pending;gui_record.reserved[20+i]=client.generation;
 }
@@ -84,27 +86,43 @@ void kg_clients_tick(void){
 int kg_clients_start(void){
  kg_language=kg_preferences_revision=kg_ui_format=notice_head=notice_count=0;
  unsigned a=0xd394,b=0;__asm__ volatile("int $0x2f":"+a"(a),"+b"(b)::"ecx","edx","esi","edi","cc","memory");if((a&65535)==0x394d)return -16;
- a=0xd390;b=0;unsigned di;u16 es;
+ a=0xd392;b=0;unsigned di;u16 es;
  __asm__ volatile("pushw %%es; int $0x2f; movw %%es,%1; popw %%es":"+a"(a),"=c"(es),"=D"(di):"b"(b):"edx","esi","cc","memory");
- if((a&65535)!=0x390d)return 0;
+ if((a&65535)!=0x392d)return 0;
  host_segment=es;__asm__ volatile("movw %%ds,%w0":"=r"(self));
- unsigned bytes=(k386_capacity()+1)*4096;arena=mem_alloc(bytes);if(!arena)return -12;mem_fill(arena,0,bytes,0);
+ base_slots=k386_capacity();
+ unsigned bytes=(base_slots+1)*4096;arena=mem_alloc(bytes);if(!arena)return -12;mem_fill(arena,0,bytes,0);
+ for(unsigned id=0;id<base_slots;id++)client_page[id]=arena+id*256;
  a=0x352f;__asm__ volatile("pushw %%es; int $0x21; movw %%es,%1; popw %%es":"+a"(a),"=c"(es),"=b"(b)::"edx","esi","edi","cc","memory");kg_old_vector=(u32)es<<16|(b&65535);
  a=0x252f;__asm__ volatile("int $0x21":"+a"(a):"d"((u32)kg_gate):"ebx","ecx","esi","edi","cc","memory");installed=1;
  kg_transfer.owner=self;kg_producer.owner=self;kg_producer.arena=arena;kg_producer.old_vector=kg_old_vector;kg_producer.vector=(u32)self<<16|(unsigned)kg_gate;kg_producer.ready=1;
  kg_clients_tick();return 0;
+}
+int kg_clients_grow(void){
+ if(!k386_dynamic()||!arena)return -16;
+ unsigned id=k386_capacity();
+ if(id==K386_SLOT_LIMIT)return -16;
+ unsigned page=mem_alloc(4096);
+ if(!page)return -8;
+ int e=k386_capacity_request(K386_CAPACITY_GROW);
+ if(e){mem_free(page);return -e;}
+ mem_fill(page,0,4096,0);client_page[id]=page;
+ return id+1;
 }
 void kg_clients_close(void){
  kg_process_tick();
  if(installed){unsigned a=0x252f,d=kg_old_vector&65535,seg=kg_old_vector>>16;
   __asm__ volatile("pushw %%ds; movw %w1,%%ds; int $0x21; popw %%ds":"+a"(a),"+c"(seg):"d"(d):"ebx","esi","edi","cc","memory");installed=0;
  }
- mem_free(arena);arena=0;kg_producer.ready=kg_producer.arena=0;
+ for(unsigned id=base_slots;id<k386_capacity();id++)mem_free(client_page[id]);
+ mem_free(arena);arena=0;
+ for(unsigned id=0;id<k386_capacity();id++)client_page[id]=0;
+ kg_producer.ready=kg_producer.arena=0;
  client=(KgClient){0};
  for(unsigned i=0;i<k386_capacity();i++)publish(i);
 }
 void kg_dispatch(void){
- KgPacket p;unsigned id=4;kg_producer.requests++;
+ KgPacket p;unsigned id=K386_SLOT_LIMIT;kg_producer.requests++;
  if(kg_sender_segment!=host_segment||kg_sender_offset>65536-sizeof p)return;
  mem_copy(self,(unsigned)&p,kg_sender_segment,kg_sender_offset,sizeof p);
  p.result=-22;
@@ -141,8 +159,8 @@ void kg_dispatch(void){
    KgSurface *s=kg_client_surface(&client,r);
    kg_surface_set(r,0,s->handle);kg_surface_set(r,4,r->operation==KG_SURFACE_UPLOAD?r->height:0);kg_surface_set(r,8,s->width);kg_surface_set(r,12,s->height);kg_surface_set(r,16,s==&client.extra_surface);
   }
-  if(r->operation==KG_FRAME||kg_surface_operation(r->operation))mem_copy(arena,id*4096,self,(unsigned)r,sizeof *r);
-  if(r->operation==KG_OPEN)mem_fill(arena,id*4096,sizeof *r,0);
+  if(r->operation==KG_FRAME||kg_surface_operation(r->operation))mem_copy(client_page[id],0,self,(unsigned)r,sizeof *r);
+  if(r->operation==KG_OPEN)mem_fill(client_page[id],0,sizeof *r,0);
   if(p.result>=0){unsigned output=kg_reply_bytes(r->operation);mem_copy(host_segment,p.request,self,(unsigned)r,output);kg_transfer.reply_bytes+=output;}
  }
  if(r->operation==KG_SURFACE_STATUS){kg_transfer.status_requests++;kg_transfer.status_bytes+=input+(p.result>=0?kg_reply_bytes(r->operation):0);}
@@ -157,7 +175,7 @@ int kg_clients_snapshot(u32 pointer,unsigned bytes){
  u32 h[4];int e=gui_copy(pointer,h,sizeof h,0);if(e)return e;
  if(h[0]!=1||h[1]!=bytes||h[3]>=k386_capacity())return -22;
  unsigned id=h[3];load(id);KgClient *c=&client;KgRequest *r=(KgRequest *)loader_buffer;
- if(arena&&c->token&&owned[id]&&owned_generation[id]==c->generation)mem_copy(self,(unsigned)r,arena,id*4096,sizeof *r);
+ if(client_page[id]&&c->token&&owned[id]&&owned_generation[id]==c->generation)mem_copy(self,(unsigned)r,client_page[id],0,sizeof *r);
  else {*r=(KgRequest){0};}
  r->version=1;r->size=sizeof *r;r->slot=id;r->generation=c->generation;r->token=owned[id]&&owned_generation[id]==c->generation?c->token:0;
  r->revision=c->revision;r->width=c->width;r->height=c->height;r->event.control=c->input_flags;r->event.key=c->cancelled;r->event.x=r->token?c->ime:0;
@@ -193,7 +211,7 @@ int kg_clients_surface_ack(u32 pointer,unsigned bytes){
  if(!owned[id]||owned_generation[id]!=r.generation)return -1;
  if(!c->token||c->token!=r.token||c->generation!=r.generation)return -116;
  /* The trusted desktop acknowledges only an accepted complete transport. */
- KgRequest *stored=(KgRequest *)loader_buffer;mem_copy(self,(unsigned)stored,arena,id*4096,sizeof *stored);
+ KgRequest *stored=(KgRequest *)loader_buffer;mem_copy(self,(unsigned)stored,client_page[id],0,sizeof *stored);
  KgSurface *s=kg_surface_word(stored,16)?&c->extra_surface:&c->surface;
  if(!s->pending||s->pending!=r.revision)return -116;
  e=kg_surface_ack(s,r.revision,stored->operation);if(e)return e;

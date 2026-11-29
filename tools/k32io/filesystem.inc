@@ -289,7 +289,7 @@ static void prune_trash(char path[DOS_PATH]){
  }
 }
 
-static void expire_lists(void){for(unsigned i=0;i<8;i++)owners[i].cursor=0;}
+static void expire_lists(void){for(unsigned i=0;i<IO_OWNER_LIMIT;i++)owners[i].cursor=0;}
 
 static int folder_copy(Owner *o,K32Fs *r){
  char stage[DOS_PATH];

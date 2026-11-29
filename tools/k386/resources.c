@@ -8,7 +8,7 @@
 K386Resources k386_resources __attribute__((aligned(4)))={.signature=RESOURCE_MAGIC,.version=1,.size=sizeof(K386Resources)};
 #ifdef K32_HOST
 unsigned resource_slots=2;
-static K386Usage extra_usage[2];
+static K386Usage extra_usage[K386_RESOURCE_SLOTS-2];
 #endif
 K386Usage *resource_usage(unsigned id){
 #ifdef K32_HOST

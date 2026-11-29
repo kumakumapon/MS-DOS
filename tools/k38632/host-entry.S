@@ -51,6 +51,8 @@ host_install_failed:
     mov ax,0x4c01
     int 0x21
 host_api:
+    cmp ax,0xd39d
+    je host_directory_api
     cmp ax,0xd393
     je host_occupancy_query
     cmp ax,0xd392
@@ -61,9 +63,9 @@ host_api:
     jne host_chain
     test bx,bx
     jnz host_raw_dispatch
-    mov ax,cs
+    mov ax,WORD PTR cs:host_box
     mov es,ax
-    mov di,OFFSET host_mailbox
+    xor di,di
     mov ax,0x390d
     iretw
 host_extended_api:
@@ -78,6 +80,19 @@ host_extended_dispatch:
     cmp WORD PTR cs:host_entry_busy,0
     jne host_extended_busy
     mov WORD PTR cs:host_api_kind,2
+    jmp host_dispatch_api
+host_directory_api:
+    test bx,bx
+    jnz host_directory_dispatch
+    mov ax,cs
+    mov es,ax
+    mov di,OFFSET k32_directory
+    mov ax,0x39dd
+    iretw
+host_directory_dispatch:
+    cmp WORD PTR cs:host_entry_busy,0
+    jne host_extended_busy
+    mov WORD PTR cs:host_api_kind,3
     jmp host_dispatch_api
 host_extended_busy:
     mov WORD PTR cs:k32_extended+14,5
@@ -125,7 +140,13 @@ host_manager_busy:
     mov WORD PTR cs:k32_manager+14,5
     iretw
 host_raw_busy:
-    mov WORD PTR cs:host_mailbox+14,5
+    push ax
+    push es
+    mov ax,WORD PTR cs:host_box
+    mov es,ax
+    mov WORD PTR es:[14],5
+    pop es
+    pop ax
     iretw
 host_chain:
     .byte 0x2e,0xff,0x2e

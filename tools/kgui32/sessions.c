@@ -6,9 +6,10 @@
 #include "../window/k386_client.h"
 extern int gui_copy(u32,void *,unsigned,int);
 extern int gui_output_range(u32,unsigned);
-extern unsigned owned[4],manager,session_focus;
-extern u32 owned_generation[4];
+extern unsigned owned[],manager,session_focus;
+extern u32 owned_generation[];
 extern int kg_clients_command(unsigned,char *,unsigned);
+extern int kg_clients_grow(void);
 extern void kg_process_tick(void);
 /* Shared wire scratch: snapshot copies never schedule or call DOS. */
 extern u8 loader_buffer[4096];
@@ -31,7 +32,8 @@ int gui_open_document(unsigned requestor,u32 generation,unsigned work,const char
   if(live(state)||(state==4&&(!owned[id]||owned_generation[id]!=u.generation)))continue;
   return launch(id,command);
  }
- return -16;
+ int count=kg_clients_grow();
+ return count<0?count:launch(count-1,command);
 }
 int gui_session(u32 pointer,unsigned bytes){
  GuiSessionCommand r;
@@ -41,7 +43,7 @@ int gui_session(u32 pointer,unsigned bytes){
  if(r.operation==GS_FOCUS&&!r.key){session_focus=0;return 0;}
  /* The GUI command editor may receive Escape even with no owned task. This
   * affects GUI input only and grants no monitor operation. F10 always exits. */
- if(r.operation==GS_FOCUS&&r.key==2){session_focus=5;return 0;}
+ if(r.operation==GS_FOCUS&&r.key==2){session_focus=~0u;return 0;}
  if(!manager)return -38;
  if(r.operation==GS_CREATE||r.operation==GS_RESTART)kg_process_tick();
  unsigned id=r.slot,s=k386_word(id,0);K386Usage u;

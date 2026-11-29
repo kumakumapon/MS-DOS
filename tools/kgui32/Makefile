@@ -31,8 +31,8 @@ $(BUILD)/dos.o: ../filer/dos.c | $(BUILD)
 	$(CC) $(NATIVE) -c $< -o $@
 $(BUILD)/core.o: ../filer/core.c | $(BUILD)
 	$(CC) $(NATIVE) -c $< -o $@
-$(BUILD)/client.o: ../window/k386_client.c | $(BUILD)
-	$(CC) $(NATIVE) -c $< -o $@
+$(BUILD)/client.o: ../window/k386_client.c ../window/k386_client.h ../k386/extended.h ../k38632/manager.h | $(BUILD)
+	$(CC) $(NATIVE) -DKGUI32_DYNAMIC_CLIENT -c $< -o $@
 $(BUILD)/verified-disk.o: ../filer/verified-disk.c ../filer/verified-disk.h | $(BUILD)
 	$(CC) $(NATIVE) -c $< -o $@
 $(BUILD)/image-clipboard.native.o: image-clipboard.c | $(BUILD)

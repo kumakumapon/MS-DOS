@@ -3,6 +3,17 @@
 #include "abi.h"
 #define K386_CAPACITY 15u
 #define K386_CAPACITY_COMPACT4 0x104u
+#define K386_CAPACITY_DYNAMIC 0x108u
+#define K386_CAPACITY_GROW 0x109u
+enum { K386_SLOT_LIMIT=12 };
+/* The D392 command mailbox remains the control envelope. D39D also exposes
+ * the dynamic directory when a desktop has acquired it. */
+typedef struct { k32 view,usage; } K386SlotRef;
+typedef struct {
+ char signature[8];k16 version,size,capacity,limit;
+ k32 entries,legacy;
+} K386Directory;
+_Static_assert(sizeof(K386Directory)==24&&sizeof(K386SlotRef)==8,"dynamic directory ABI");
 /* D38B discovers the stable four-slot producer. V1 records retain both offsets
  * and sizes; the second pair is stored in separately owned conventional RAM. */
 typedef struct {

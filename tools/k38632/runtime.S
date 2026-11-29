@@ -865,7 +865,7 @@ loader_trap:
 .ifdef GUI_HOST
     cmp eax,64
     jb gui_old_service
-    cmp eax,85                 /* GUI_PERFORMANCE in kgui32/gui.h. */
+    cmp eax,86                 /* GUI_CAPACITY in kgui32/gui.h. */
     jbe gui_service
 gui_old_service:
 .endif

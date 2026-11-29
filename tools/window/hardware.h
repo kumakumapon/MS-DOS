@@ -5,6 +5,8 @@
 enum { INK, DESKTOP, PAPER, SURFACE, ACCENT, SELECTED, GOLD, WHITE,
        SHADOW, INACTIVE, MUTED, BORDER, DESKTOP_LIGHT, HANDLE, BUTTON, PRESSED };
 typedef struct { int x, y, buttons; u32 ticks; } Mouse;
+enum { GUI_INPUT_STORAGE=16*sizeof(Mouse)+128*3 };
+void input_far_storage(unsigned segment,unsigned caller_segment);
 
 unsigned mem_alloc(u32 bytes);
 void mem_free(unsigned segment);

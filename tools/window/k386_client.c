@@ -5,7 +5,31 @@
 static unsigned segment,offset,turn,mixed,capacity=2;
 static u32 cached_view[4];
 static unsigned word(unsigned);
+#ifdef KGUI32_DYNAMIC_CLIENT
+static unsigned entries;
+static unsigned remote_word(unsigned seg,unsigned at){return mem_get(seg,at)|(unsigned)mem_get(seg,at+1)<<8;}
+static u32 ref(unsigned id,unsigned field){
+ unsigned at=id*sizeof(K386SlotRef)+field;
+ return remote_word(entries,at)|(u32)remote_word(entries,at+2)<<16;
+}
+int k386_dynamic(void){return entries!=0;}
+#define CLIENT_SLOTS K386_SLOT_LIMIT
+#else
+#define CLIENT_SLOTS 4
+#endif
 static void refresh_views(void){
+#ifdef KGUI32_DYNAMIC_CLIENT
+ unsigned directory=mixed==2?word(__builtin_offsetof(K32Manager4,directory)):0;
+ entries=0;
+ if(directory){
+  unsigned at=directory+__builtin_offsetof(K386Directory,entries);
+  capacity=remote_word(segment,directory+__builtin_offsetof(K386Directory,capacity));
+  if(capacity>=2&&capacity<=K386_SLOT_LIMIT){
+   entries=(remote_word(segment,at)>>4)|(remote_word(segment,at+2)<<12);
+   return;
+  }
+ }
+#endif
  capacity=mixed==2?word(__builtin_offsetof(K32Manager4,capacity)):2;
  if(capacity!=2&&capacity!=4)capacity=2;
  for(unsigned id=0;id<capacity;id++){unsigned at=(mixed==2?__builtin_offsetof(K32Manager4,view):__builtin_offsetof(K32Manager,view))+id*4;cached_view[id]=word(at)|(u32)word(at+2)<<16;}
@@ -19,6 +43,9 @@ static void put(unsigned at,unsigned value) {mem_put(segment,offset+at,value);me
 int k386_probe(void) {
     unsigned query=0xd392,zero=0,di_mixed;u16 seg_mixed;
     capacity=2;
+#ifdef KGUI32_DYNAMIC_CLIENT
+    entries=0;
+#endif
     __asm__ volatile("pushw %%es; int $0x2f; movw %%es,%1; popw %%es":"+a"(query),"=c"(seg_mixed),"=D"(di_mixed):"b"(zero):"cc","memory");
     if((query&65535)==0x392d){
         segment=seg_mixed;offset=di_mixed&65535;
@@ -57,7 +84,17 @@ int k386_resources_available(void){return resources_segment!=0;}
 int k386_usage(unsigned id,K386Usage *out){
     if(!resources_segment||id>=capacity)return 0;
     unsigned seg=resources_segment,at=resources_offset+__builtin_offsetof(K386Resources,usage)+id*sizeof(K386Usage);
-    if(mixed==2){unsigned pos=__builtin_offsetof(K32Manager4,usage)+id*4;u32 p=word(pos)|(u32)word(pos+2)<<16;if(p<0x10000||p+sizeof *out>0xa0000)return 0;seg=p>>4;at=p&15;}
+    if(mixed==2){
+        unsigned pos=__builtin_offsetof(K32Manager4,usage)+id*4;
+        u32 p;
+#ifdef KGUI32_DYNAMIC_CLIENT
+        if(entries)p=ref(id,__builtin_offsetof(K386SlotRef,usage));
+        else
+#endif
+        p=word(pos)|(u32)word(pos+2)<<16;
+        if(p<0x10000||p+sizeof *out>0xa0000)return 0;
+        seg=p>>4;at=p&15;
+    }
     for(unsigned i=0;i<sizeof *out;i++)((unsigned char *)out)[i]=mem_get(seg,at+i);
     return 1;
 }
@@ -82,12 +119,26 @@ int k386_command(unsigned command,unsigned id,unsigned key,const char *path) {
     put(OFF(command),command);put(OFF(session),id);put(OFF(key),key);
     if(path)for(unsigned i=0;i<(command==K386_VIDEO?12u:128u);i++){mem_put(segment,offset+OFF(path)+i,path[i]);if(!path[i]&&command!=K386_VIDEO)break;}
     unsigned a=mixed==2?0xd392:mixed?0xd391:0xd386,b=1;
+#ifdef KGUI32_DYNAMIC_CLIENT
+    if(entries)a=0xd39d;
+#endif
     __asm__ volatile("int $0x2f":"+a"(a),"+b"(b)::"ecx","edx","esi","edi","cc","memory");
     if(mixed)refresh_views();
     return word(OFF(error));
 }
-static u32 view_address(unsigned id){return cached_view[id];}
-unsigned k386_kind(unsigned id){return mixed&&id<capacity?word(__builtin_offsetof(K32Manager,kind)+id*2):0;}
+static u32 view_address(unsigned id){
+#ifdef KGUI32_DYNAMIC_CLIENT
+    if(entries)return ref(id,__builtin_offsetof(K386SlotRef,view));
+#endif
+    return cached_view[id];
+}
+unsigned k386_kind(unsigned id){
+    if(!mixed||id>=capacity)return 0;
+#ifdef KGUI32_DYNAMIC_CLIENT
+    if(entries&&id>=2)return 1;
+#endif
+    return word(__builtin_offsetof(K32Manager,kind)+id*2);
+}
 int k386_restart(unsigned id){return k386_command(mixed?K32_RESTART:K386_CREATE,id,0,mixed?0:"KSH.EXE");}
 unsigned k386_word(unsigned id,unsigned at) {
     if(id>=capacity||at+2>sizeof(K386View))return 0;
@@ -111,7 +162,7 @@ void k386_screen(unsigned id,char *out) {
 unsigned k386_tick(void) {
     if(!segment)return 0;
     if(resources_segment){
-        unsigned flags[4],states[4],changed=0;
+        unsigned flags[CLIENT_SLOTS],states[CLIENT_SLOTS],changed=0;
         for(unsigned i=0;i<capacity;i++){flags[i]=k386_word(i,6);states[i]=k386_word(i,0);}
         if(k386_command(K386_SCHEDULE,0,8,0))return 0;
         for(unsigned i=0;i<capacity;i++)if(flags[i]!=k386_word(i,6)||states[i]!=k386_word(i,0))changed|=1u<<i;

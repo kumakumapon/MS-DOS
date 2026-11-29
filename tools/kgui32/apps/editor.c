@@ -375,6 +375,23 @@ static int draw(void){
  status[n]=0;kw_text(8,h-32,status,(w-16)/8,0x466581);
  kw_label(8,h-16,notice?notice:"Ctrl F:Find H:Replace T:Recovery / Tools",(w-16)/8,0x466581);return kg_present();
 }
+static int picker_event(const KgEvent *event,int *dirty){
+ char name[13];int selected=kp_event(&picker,event,name);
+ if(!selected)return 0;
+ unsigned opening=mode==1;mode=0;*dirty=1;
+ if(selected<0){cancel_pending();return 0;}
+ if(opening){load_file(name,picker.work,picker.folder[0]||picker.volume>1?picker.target:0,picker.volume);return 0;}
+ remember_path(save_path,picker.folder[0]?picker.target:0);
+ save_request=k32_work_name(K32_WORK_STAT,name);
+ int error;
+ if(save_path[0]){
+  K32Revision old;error=k32_fs_revision(save_path,&old);
+  if(!error){save_request.exists=old.exists;save_request.length=old.length;save_request.hash=old.hash;}
+ }else error=k32_work(&save_request);
+ if(error<0){message="Workspace unavailable / file protected";editor_stats.error=-error;cancel_pending();return 0;}
+ if(!save_request.exists)return commit_save();
+ mode=4;return 0;
+}
 int main(int argc,char **argv){
  kg_menu(app_menu,sizeof app_menu/sizeof *app_menu);
  kg_menu_labels(ku_labels,sizeof ku_labels/sizeof *ku_labels);
@@ -426,18 +443,7 @@ int main(int argc,char **argv){
     if(kw_button(2215,&e)||(e.type==KG_KEY&&e.key==27))mode=0;
    }
    else if(mode==2){if(kw_button(803,&e)||(e.type==KG_KEY&&e.key=='s')){mode=0;quit=save(0);}else if(kw_button(801,&e)||(e.type==KG_KEY&&e.key=='d')){mode=0;unsigned next=pending;pending=0;quit=perform(next);}else if(kw_button(802,&e)||(e.type==KG_KEY&&e.key==27)){mode=0;cancel_pending();}}
-   else if(mode==1||mode==3){unsigned was=mode;char name[13];int selected=kp_event(&picker,&e,name);if(selected){mode=0;if(selected<0)cancel_pending();else if(was==1)load_file(name,picker.work,picker.folder[0]||picker.volume>1?picker.target:0,picker.volume);
-    else{
-     remember_path(save_path,picker.folder[0]?picker.target:0);
-     save_request=k32_work_name(K32_WORK_STAT,name);
-     int error;
-     if(save_path[0]){
-      K32Revision old;error=k32_fs_revision(save_path,&old);
-      if(!error){save_request.exists=old.exists;save_request.length=old.length;save_request.hash=old.hash;}
-     }else error=k32_work(&save_request);
-     if(error<0){message="Workspace unavailable / file protected";editor_stats.error=-error;cancel_pending();}
-     else if(save_request.exists)mode=4;else quit=commit_save();
-    }}}
+   else if(mode==1||mode==3)quit=picker_event(&e,&dirty);
    else if(mode==4){if(kw_button(811,&e)||(e.type==KG_KEY&&e.key=='r'))quit=commit_save();else if(kw_button(812,&e)||(e.type==KG_KEY&&e.key==27)){mode=0;cancel_pending();}}
    else if(message){if(kw_button(627,&e)||(e.type==KG_KEY&&e.key==20))recover_open();else if(kw_dialog(&e))message=0;}
    else if(e.type==KG_KEY&&e.key==16640){ke_set_eol(&doc,0);index_lines(1);}
@@ -461,7 +467,7 @@ int main(int argc,char **argv){
     else if(e.type==KG_MOUSE&&kw_inside((KwRect){8,40,(int)cols*cell_width,(int)rows*line_height},e.x,e.y)){unsigned at=hit(&e);ke_select(&doc,mark?ke_view(&doc)->anchor:at,at);drag=1;}
 
    }
-  }
+  }else if(mode==1||mode==3)quit=picker_event(0,&dirty);
   if(dirty&&!quit){int error=draw();if(error!=-22&&error<0){editor_stats.error=-error;break;}dirty=error==-22;editor_stats.frames++;}
   k32_wait(K32_WAIT_TIME,16);
  }

@@ -49,15 +49,14 @@ static int performance_sample(u32 pointer,unsigned bytes){
 /* Only input travels through the queue. Full public event records, including
  * worker snapshots, are assembled at delivery. */
 typedef struct {u16 x,y,key;u8 type,buttons;u32 ticks;} QueuedInput;
-static QueuedInput queue[32];
-enum {GUI_SCRATCH_BYTES=28*1024};
+enum {GUI_SCRATCH_BYTES=16*1024,GUI_QUEUE_BYTES=32*sizeof(QueuedInput)};
 _Static_assert(GUI_SCRATCH_BYTES>=800*2,"one maximum RGB565 row fits");
 static unsigned head,count,segment,scratch,tables,started,quit;
 static u32 last_schedule,last_timer;
 static unsigned expanded_here,alt_f4_down;
-unsigned manager,owned[4],session_focus;u32 owned_generation[4];
+unsigned manager,owned[K386_SLOT_LIMIT],session_focus;u32 owned_generation[K386_SLOT_LIMIT];
 extern int gui_video_read(u32,unsigned);
-extern int gui_session(u32,unsigned),gui_snapshot(u32,unsigned),kg_clients_start(void),kg_clients_snapshot(u32,unsigned),kg_clients_event(u32,unsigned);
+extern int gui_session(u32,unsigned),gui_snapshot(u32,unsigned),kg_clients_start(void),kg_clients_grow(void),kg_clients_snapshot(u32,unsigned),kg_clients_event(u32,unsigned);
 extern int kg_clients_surface_ack(u32,unsigned);
 extern void kg_clients_close(void),kg_clients_tick(void),kg_process_tick(void);
 static Mouse previous;
@@ -74,7 +73,7 @@ static void workers(void){
   if(manager&&k386_usage(id,&u)){if(owned[id]&&owned_generation[id]!=u.generation)owned[id]=0;generation=u.generation;}
   unsigned counter=manager?k386_counter(id):0,state=manager?k386_word(id,0):0;
   if(id<2){gui_record.worker_generation[id]=generation;gui_record.worker_counter[id]=counter;gui_record.worker_state[id]=state;}
-  else{gui_record.reserved[2+id-2]=generation;gui_record.reserved[4+id-2]=counter;gui_record.reserved[6+id-2]=state;}
+  else if(id<4){gui_record.reserved[id]=generation;gui_record.reserved[2+id]=counter;gui_record.reserved[4+id]=state;}
   gui_record.owned_workers|=owned[id]<<id;gui_record.appmask|=(state!=0)<<id;
  }
  gui_record.reserved[1]=k386_capacity();
@@ -99,9 +98,12 @@ static int start_workers(void){
 }
 static void enqueue(GuiEvent event){
  QueuedInput e={event.x,event.y,event.key,event.type,event.buttons,event.ticks};
- if(count&&e.type==GUI_MOTION&&queue[(head+count-1)%32].type==GUI_MOTION){queue[(head+count-1)%32]=e;return;}
+ unsigned tail=GUI_SCRATCH_BYTES+((head+count-1)%32)*sizeof e;
+ if(count&&e.type==GUI_MOTION&&mem_get(scratch,tail+__builtin_offsetof(QueuedInput,type))==GUI_MOTION){
+  mem_copy(scratch,tail,segment,(unsigned)&e,sizeof e);return;
+ }
  if(count==32){head=(head+1)%32;count--;gui_record.input_lost++;}
- queue[(head+count++)%32]=e;
+ mem_copy(scratch,GUI_SCRATCH_BYTES+((head+count++)%32)*sizeof e,segment,(unsigned)&e,sizeof e);
 }
 static unsigned physical_key(unsigned k,unsigned mods){
  if(!us_keyboard||k<32||k>126||(mods&(KG_MOD_CTRL|KG_MOD_ALT)))return k;
@@ -147,12 +149,13 @@ static void pump(void){
   else enqueue((GuiEvent){.type=GUI_KEY,.key=k,.x=previous.x,.y=previous.y,.buttons=m,.ticks=input_ticks()});
  }
 }
-static int event(u32 pointer,unsigned bytes){
+static __attribute__((noinline)) int event(u32 pointer,unsigned bytes){
  if(bytes!=sizeof(GuiEvent)&&bytes!=sizeof(GuiEvent4))return -22;
  GuiEvent4 extended={.base={.type=GUI_TIMER,.x=previous.x,.y=previous.y,.buttons=previous.buttons,.ticks=input_ticks()}};
  GuiEvent *e=&extended.base;
  if(count){
-  QueuedInput q=queue[head];*e=(GuiEvent){.type=q.type,.x=q.x,.y=q.y,.buttons=q.buttons,.key=q.key,.ticks=q.ticks};
+  QueuedInput q;mem_copy(segment,(unsigned)&q,scratch,GUI_SCRATCH_BYTES+head*sizeof q,sizeof q);
+  *e=(GuiEvent){.type=q.type,.x=q.x,.y=q.y,.buttons=q.buttons,.key=q.key,.ticks=q.ticks};
  }else{if(((e->ticks-last_timer)&0xffffff)<30720)return 0;e->key=input_modifiers();}
  e->sequence=gui_record.events+1;workers();
  for(unsigned id=0;id<2;id++){e->states[id]=gui_record.worker_state[id];e->counters[id]=gui_record.worker_counter[id];extended.extra_states[id]=gui_record.reserved[6+id];extended.extra_counters[id]=gui_record.reserved[4+id];}
@@ -161,7 +164,7 @@ static int event(u32 pointer,unsigned bytes){
  if(count){head=(head+1)%32;count--;}else last_timer=e->ticks;
  gui_record.events++;return 1;
 }
-static int present(u32 pointer,unsigned bytes){
+static __attribute__((noinline)) int present(u32 pointer,unsigned bytes){
  GuiPresent r;if(bytes!=sizeof r)return -22;
  int error=gui_copy(pointer,&r,sizeof r,0);if(error)return error;
  if(!r.width||!r.height||r.x>=info.width||r.y>=info.height||r.width>info.width-r.x||r.height>info.height-r.y||r.pitch!=r.width*info.bpp)return -22;
@@ -225,6 +228,7 @@ static int dispatch(void){
  case GUI_NOTICE:{extern int kg_take_notice(void);error=b||c?-22:kg_take_notice();break;}
  case GUI_TICKS:error=b||c?-22:(int)input_ticks();break;
  case GUI_PERFORMANCE:error=performance_sample(b,c);break;
+ case GUI_CAPACITY:error=b>1||c?-22:b?kg_clients_grow():(int)k386_capacity();break;
  case GUI_DISK_ACTIVITY:{
   unsigned ax=0xd39f,activity=0;
   if(b||c){error=-22;break;}
@@ -259,20 +263,25 @@ int gui_main(void){
  if(!n){const char *s="KGUI32.EXE";for(unsigned i=0;;i++){host_command[i]=s[i];if(!s[i])break;}}
  if(loader_open()||!(loader_plan.features&16)){gui_record.error=4;goto cleanup;}
  const char *option=loader_args.arg[loader_args.argc-1];
- unsigned compact=loader_args.argc>1&&option[0]=='/'&&option[1]=='4'&&!option[2];
- tables=mem_alloc(16384);scratch=mem_alloc(GUI_SCRATCH_BYTES);gui_record.tables=tables;gui_record.scratch=scratch;
+ unsigned profile=4;
+ if(loader_args.argc>1&&option[0]=='/'&&option[1]&&!option[2]){
+  if(option[1]=='4')profile=K386_CAPACITY_COMPACT4;
+  if((option[1]&~32)=='N')profile=K386_CAPACITY_DYNAMIC;
+ }
+ tables=mem_alloc(16384);scratch=mem_alloc(GUI_SCRATCH_BYTES+GUI_QUEUE_BYTES+GUI_INPUT_STORAGE);gui_record.tables=tables;gui_record.scratch=scratch;
  if(!tables||!scratch){gui_record.error=8;goto cleanup;}
+ input_far_storage(scratch+(GUI_SCRATCH_BYTES+GUI_QUEUE_BYTES)/16,segment);
  put(24,((u32)tables*16+4095)&~4095u);
  if(host_acquire()){gui_record.error=get(16);goto cleanup;}
  manager=k386_probe();
- if(k386_capacity()==2&&(manager||compact)){
-  int error=k386_capacity_request(compact?K386_CAPACITY_COMPACT4:4);
+ if(k386_capacity()==2&&(manager||profile!=4)){
+  int error=k386_capacity_request(profile);
   if(!error)expanded_here=1;
-  else if(compact){gui_record.error=error;goto cleanup;}
+  else if(profile!=4){gui_record.error=error;goto cleanup;}
  }
  gfx_highcolor(1);gfx_start();started=1;
  if(gfx_colors()<256){gui_record.error=11;goto cleanup;}
- info=(GuiInfo){.magic=0x3149474b,.version=1,.size=sizeof info,.width=gfx_width(),.height=gfx_height(),.bpp=gfx_colors()>256?2:1,.features=1|GUI_VIDEO_MODES|(k386_capacity()==4?GUI_FOUR_SLOTS:0)};info.pitch=info.width*info.bpp;
+ info=(GuiInfo){.magic=0x3149474b,.version=1,.size=sizeof info,.width=gfx_width(),.height=gfx_height(),.bpp=gfx_colors()>256?2:1,.features=1|GUI_VIDEO_MODES|(k386_dynamic()?GUI_VARIABLE_SLOTS:k386_capacity()==4?GUI_FOUR_SLOTS:0)};info.pitch=info.width*info.bpp;
  for(unsigned i=0;i<16;i++)info.colors[i]=gfx_rgb(i);
  gui_record.width=info.width;gui_record.height=info.height;gui_record.bpp=info.bpp;gui_record.graphics=1;gui_record.ready=1;gui_performance.ready=1;
  if(kg_clients_start()){gui_record.error=12;goto cleanup;}
