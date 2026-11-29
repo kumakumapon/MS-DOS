@@ -730,7 +730,11 @@ static void window(int id){
  GuiWindow *w=&scene.window[id];if(!w->open||w->hidden)return;
  int x=w->r.x,y=w->r.y,width=w->r.w,height=w->r.h;
  if(x+width+6<=clip.x||x>=clip.x+clip.w||y+height+6<=clip.y||y>=clip.y+clip.h)return;
- box(x+5,y+5,width,height,rgb(8,16,28));box(x,y,width,height,color(11));box(x+1,y+1,width-2,height-2,color(2));
+ u32 shadow=rgb(8,16,28),border=color(11);
+ box(x+width,y+5,5,height-5,shadow);box(x+5,y+height,width,5,shadow);
+ box(x,y,width,1,border);box(x,y+height-1,width,1,border);
+ box(x,y+1,1,height-2,border);box(x+width-1,y+1,1,height-2,border);
+ box(x+1,y+1,width-2,height-2,color(2));
  box(x+2,y+2,width-4,DESKTOP_TITLE_HEIGHT,color(scene.active==id?4:9));box(x+3,y+3,width-6,1,color(scene.active==id?13:3));
  char label[6]="DOS 1";if(id>=2){if(scene.graphical[id-2]){label[0]='A';label[1]='p';label[2]='p';}label[4]='1'+id-2;}
  if(id>=2&&scene.menu[id-2]){box(x+8,y+3,56,26,color(3));ui_label(x+12,y+9,"Menu",color(0));}
