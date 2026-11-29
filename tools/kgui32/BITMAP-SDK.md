@@ -104,4 +104,8 @@ performance measurements. Pixel validity, peer progress and resource recovery
 remain independent checks; elapsed time is recorded without a host-dependent
 pass threshold.
 
-The real-mode packed-row presentation scratch is 28 KiB (formerly 32 KiB). Band height is derived from that allocation and the actual pitch; a maximum 1600-byte RGB565 row always fits. This releases 4 KiB of conventional DOS memory so the resident process broker coexists with four PM32 applications. The pixel ABI, whole-range validation, stack guards and XMS budgets are unchanged.
+The real-mode packed-row presentation scratch is 16 KiB. The driver derives
+the band height from the actual pitch and checks the entire source range before
+copying any rows. The buffer fits complete RGB565 rows at the maximum pitch of
+1600 bytes and leaves conventional DOS memory for four private PM32 page tables
+in the 32 MiB profile.

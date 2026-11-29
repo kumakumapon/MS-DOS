@@ -13,6 +13,7 @@ typedef struct {
  char signature[8];k16 version,size,capacity,limit;
  k32 entries,legacy;
 } K386Directory;
+_Static_assert(sizeof(K386Directory)==24&&sizeof(K386SlotRef)==8,"dynamic directory ABI");
 /* D38B discovers the stable four-slot producer. V1 records retain both offsets
  * and sizes; the second pair is stored in separately owned conventional RAM. */
 typedef struct {

@@ -49,7 +49,7 @@ static int performance_sample(u32 pointer,unsigned bytes){
 /* Only input travels through the queue. Full public event records, including
  * worker snapshots, are assembled at delivery. */
 typedef struct {u16 x,y,key;u8 type,buttons;u32 ticks;} QueuedInput;
-enum {GUI_SCRATCH_BYTES=28*1024,GUI_QUEUE_BYTES=32*sizeof(QueuedInput)};
+enum {GUI_SCRATCH_BYTES=16*1024,GUI_QUEUE_BYTES=32*sizeof(QueuedInput)};
 _Static_assert(GUI_SCRATCH_BYTES>=800*2,"one maximum RGB565 row fits");
 static unsigned head,count,segment,scratch,tables,started,quit;
 static u32 last_schedule,last_timer;
