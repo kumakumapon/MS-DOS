@@ -25,12 +25,19 @@ int k32_plan(K32Read read,void *opaque,u32 bytes,K32Plan *out){
  plan.elf_offset=dword(mz+84);plan.elf_size=dword(mz+88);
  if(load<=96||word(mz+22)*16u+word(mz+20)>=load-96||plan.elf_offset<load||plan.elf_offset>4096||plan.elf_size<52||plan.elf_size>0x400000||!range(plan.elf_offset,plan.elf_size,bytes)||plan.elf_offset+plan.elf_size!=bytes)return 3;
  plan.stack_base=K32_STACK;plan.stack_top=0xc00000;plan.heap_limit=K32_LIMIT;
- if(plan.abi==258){
-  u8 resource[24];
-  if(plan.elf_offset<load+24||!read(opaque,plan.elf_offset-24,resource,24)||!magic(resource,"K32RES01",8)||word(resource+8)!=1||word(resource+10)!=24||dword(resource+20))return 10;
-  u32 stack=dword(resource+12);plan.min_heap=dword(resource+16);
-  if(stack<4096||stack>262144||stack%4096||plan.min_heap>0x400000)return 10;
-  plan.stack_top=K32_LIMIT;plan.stack_base=plan.stack_top-stack;plan.heap_limit=plan.stack_base-4096;
+ if(plan.abi>=257){
+  /* ABI 258 requires the resource record; ABI 257 may carry one that only bounds the heap. */
+  u8 r[24];u32 stack,have=plan.elf_offset>=load+24&&read(opaque,plan.elf_offset-24,r,24)&&magic(r,"K32RES01",8);
+  if(plan.abi==258&&!have)return 10;
+  if(have){
+   stack=dword(r+12);plan.min_heap=dword(r+16);plan.heap_budget=dword(r+20);
+   if(word(r+8)!=1||word(r+10)!=24||plan.min_heap>0x400000||plan.heap_budget%4096||plan.heap_budget>0x400000||(plan.heap_budget&&plan.min_heap>plan.heap_budget))return 10;
+   if(plan.abi==257){if(stack||plan.min_heap||!plan.heap_budget)return 10;}
+   else{
+    if(stack<4096||stack>262144||stack%4096)return 10;
+    plan.stack_top=K32_LIMIT;plan.stack_base=plan.stack_top-stack;plan.heap_limit=plan.stack_base-4096;
+   }
+  }
  }
  if(!read(opaque,plan.elf_offset,e,52)||!magic(e,"\177ELF",4)||e[4]!=1||e[5]!=1||e[6]!=1||e[7]||e[8]||word(e+16)!=2||word(e+18)!=3||dword(e+20)!=1||dword(e+36)||word(e+40)!=52||word(e+42)!=32)return 4;
  u32 ph=dword(e+28),number=word(e+44);plan.entry=dword(e+24);
@@ -54,6 +61,9 @@ int k32_plan(K32Read read,void *opaque,u32 bytes,K32Plan *out){
  }
  if(!plan.count||!executable)return 9;
  u32 end=K32_BASE;for(unsigned i=0;i<plan.count;i++){u32 last=(plan.segment[i].address+plan.segment[i].memsz+4095)&~4095u;if(last>end)end=last;}
- if(end>plan.heap_limit||plan.min_heap>plan.heap_limit-end)return 10;
+ if(end>plan.heap_limit)return 10;
+ /* A heap budget only lowers the limit; image pages are never excluded. */
+ if(plan.heap_budget&&plan.heap_budget<plan.heap_limit-end)plan.heap_limit=end+plan.heap_budget;
+ if(plan.min_heap>plan.heap_limit-end)return 10;
  *out=plan;return 0;
 }

@@ -239,7 +239,7 @@ static int dispatch(void){
  }if(error<0)gui_record.rejected++;return error;
 }
 int gui_main(void){
- for(unsigned i=0;i<16;i++)*(volatile u8 *)(0xd400+i)=0xa5;
+ for(unsigned i=0;i<16;i++)*(volatile u8 *)(0xd500+i)=0xa5;
  p_init();__asm__ volatile("movw %%ds,%w0":"=r"(segment));
  startup_tick=input_ticks();
  gui_record.owner=segment;gui_record.cookie=startup_tick|1;
@@ -291,7 +291,7 @@ cleanup:
  if(get(16)&&!gui_record.error)gui_record.error=get(16);
 done:
  gui_record.reserved[0]=1;
- for(unsigned i=0;i<16;i++)if(*(volatile u8 *)(0xd400+i)!=0xa5){gui_record.reserved[0]=0;gui_record.error=9;}
+ for(unsigned i=0;i<16;i++)if(*(volatile u8 *)(0xd500+i)!=0xa5){gui_record.reserved[0]=0;gui_record.error=9;}
  /* Terminal status is a publication boundary for external observers. In
   * particular, the final DOS allocation query must finish before ready is
   * cleared; otherwise a successful exit can expose largest_after == 0. */

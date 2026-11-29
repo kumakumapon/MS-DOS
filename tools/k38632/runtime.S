@@ -105,7 +105,11 @@ budget_ready:
     mov ah,7
     call xcall
     mov WORD PTR results+500,ax
+.ifdef LOADER
+    mov dx,WORD PTR results+568 /* loader_open: window pages actually owned, plus one alignment page. */
+.else
     mov dx,4100 /* 4 MiB physical budget plus one alignment page. */
+.endif
     mov ah,9
     inc DWORD PTR results+160
     call xcall
@@ -535,6 +539,11 @@ map_external:
     jz external_pte
     mov edx,ecx
     shl edx,12
+    cmp edx,DWORD PTR loader_hole_end
+    jb physical_page
+    sub edx,DWORD PTR loader_hole_end
+    add edx,DWORD PTR loader_hole
+physical_page:
     add eax,edx
     add eax,DWORD PTR results+28
 external_pte:

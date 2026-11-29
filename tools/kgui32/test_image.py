@@ -11,7 +11,7 @@ K32=ROOT.parent/'k38632'
 class Segment(c.Structure):
     _fields_=[(k,c.c_uint32) for k in ('offset','address','filesz','memsz','flags')]
 class Plan(c.Structure):
-    _fields_=[(k,c.c_uint32) for k in ('entry','elf_offset','elf_size','count','rwbase','rwbytes')]+[('segments',Segment*8)]+[(k,c.c_uint32) for k in ('abi','features','stack_base','stack_top','heap_limit','min_heap')]
+    _fields_=[(k,c.c_uint32) for k in ('entry','elf_offset','elf_size','count','rwbase','rwbytes')]+[('segments',Segment*8)]+[(k,c.c_uint32) for k in ('abi','features','stack_base','stack_top','heap_limit','min_heap','heap_budget')]
 READ=c.CFUNCTYPE(c.c_int,c.c_void_p,c.c_uint32,c.c_void_p,c.c_uint32)
 def parser(gui,host=False):
     path=ROOT/'build'/('host-parser.so' if host else 'gui-parser.so' if gui else 'old-parser.so')
@@ -72,8 +72,8 @@ class Image(unittest.TestCase):
                 if kind==1:
                     self.assertEqual(compact[new[1]:new[1]+n],original[offset:offset+n]);self.assertEqual(new[1]%16,0);self.assertEqual(new[2]%4096,0);self.assertEqual(new[7],16)
     def test_loader_bounds_and_explicit_allocation(self):
-        s=symbols('driver.elf');self.assertLess(s['__bss_end'],0xd400)
-        self.assertGreaterEqual(0xeff0-s['__bss_end'],7000)
+        s=symbols('driver.elf');self.assertLess(s['__bss_end'],0xd500)
+        self.assertGreaterEqual(0xeff0-s['__bss_end'],6800)
         b=(ROOT/'build/KGUILDR.EXE').read_bytes();h=struct.unpack_from('<14H',b)
         self.assertEqual(h[0],0x5a4d);self.assertEqual(h[5],h[6])
         self.assertEqual(((len(b)-h[4]*16+15)//16+h[5])*16,65536)

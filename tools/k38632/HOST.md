@@ -111,8 +111,11 @@ failed-create record begins at 6560. PM32 record additions are sixteen CPU-read
 RW dwords at 880, sample count at 944 and page-table reclamation flag at 948.
 K32MUX's K32SYS01 v1 resource structure reuses the legacy 1084-byte schema but
 has its own authoritative generations and journal; legacy K386SYS1 is unchanged.
-PM32 xms reservation is 4100 KiB per live owner, including alignment. Code,
-startup, stack and heap share the 4 MiB user budget. Heap/file limits and ABI
+PM32 xms reservation is 4100 KiB per live owner, including alignment, unless
+the package declares a heap budget (PRACTICAL-SDK.md): then it is the window
+minus the unreachable hole plus one alignment page, published at record offset
+516 (the manager reports it as the owner's memory). Code, startup, stack and
+heap share the 4 MiB user budget. Heap/file limits and ABI
 0100h/0101h remain in SERVICES.md and SDK.md. Native runtime metadata consumes
 additional conventional memory; GUI image buffers may have less space available.
 

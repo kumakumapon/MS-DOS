@@ -49,7 +49,7 @@ int k32_heap_find(K32Heap *h,u32 bytes,unsigned *slot,u32 *address,u32 *pages){
  while(at<=h->limit&&count<=(h->limit-at)/4096){
   int overlap=0;u32 end=at+count*4096;
   for(unsigned i=0;i<K32_ALLOCS;i++)if(h->block[i].pages){
-   u32 first=h->block[i].first,last=first+h->block[i].pages*4096;
+   u32 first=K32_BASE+((u32)h->block[i].first<<12),last=first+((u32)h->block[i].pages<<12);
    if(at<last&&first<end){at=last;overlap=1;break;}
   }
   if(!overlap){*slot=free;*address=at;*pages=count;return 0;}
@@ -57,7 +57,7 @@ int k32_heap_find(K32Heap *h,u32 bytes,unsigned *slot,u32 *address,u32 *pages){
  return -12;
 }
 int k32_heap_release(K32Heap *h,u32 address,unsigned *slot){
- for(unsigned i=0;i<K32_ALLOCS;i++)if(h->block[i].pages&&h->block[i].first==address){*slot=i;return 0;}
+ for(unsigned i=0;i<K32_ALLOCS;i++)if(h->block[i].pages&&K32_BASE+((u32)h->block[i].first<<12)==address){*slot=i;return 0;}
  return -22;
 }
 int k32_user_range(const u32 *map,u32 at,u32 n,int write){
@@ -70,6 +70,19 @@ int k32_user_range(const u32 *map,u32 at,u32 n,int write){
 
 /* Private compact permissions; real PTE addresses are derived from their page
  * index. This metadata is never a user ABI and cannot encode aliases. */
+/* Packed window layout. A task with a heap budget keeps its virtual layout but
+ * owns no XMS for the unreachable hole [loader_hole,loader_hole_end) between
+ * the end of its heap and its stack; window offsets above it move down by the
+ * hole length. An empty hole (both zero) is the original identity layout. */
+u32 loader_hole K32_STATE,loader_hole_end K32_STATE;
+/* Window offset to XMS-block-relative offset for [at,at+n). Fails when the
+ * span leaves the window or touches the hole. */
+__attribute__((noinline,optimize("omit-frame-pointer"))) int loader_span(u32 at,u32 n,u32 *physical){
+ u32 end=at+n;
+ if(end>0x400000||end<at||(end>loader_hole&&at<loader_hole_end))return 0;
+ *physical=at>=loader_hole_end?at-loader_hole_end+loader_hole:at;return 1;
+}
+u32 loader_physical(u32 at){u32 p=0;loader_span(at,1,&p);return p;}
 int k32_user_access(const u8 *map,u32 at,u32 n,int write){
  if(!n)return 1;
  if(at<K32_BASE||at>=0xc00000||n>0xc00000-at)return 0;

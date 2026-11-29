@@ -13,7 +13,7 @@ host_acquire:
     mov ah,7
     callw xcall
     mov WORD PTR results+500,ax
-    mov dx,4100
+    mov dx,WORD PTR results+568
     mov ah,9
     inc DWORD PTR results+160
     callw xcall
