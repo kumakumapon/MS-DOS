@@ -7,18 +7,28 @@ enum { NOTICE_WIDTH=512, NOTICE_TICKS=4*307200u };
 static int inside(Rect r,int x,int y){return x>=r.x&&y>=r.y&&x-r.x<r.w&&y-r.y<r.h;}
 static Rect covered(GuiWindow *w){return (Rect){w->r.x,w->r.y,w->r.w+6,w->r.h+6};}
 static int clamp(int n,int lo,int hi){return n<lo?lo:n>hi?hi:n;}
+static Rect enclosing(Rect a,Rect b){
+ int x=a.x<b.x?a.x:b.x,y=a.y<b.y?a.y:b.y;
+ int ax=a.x+a.w,bx=b.x+b.w,ay=a.y+a.h,by=b.y+b.h;
+ return (Rect){x,y,(ax>bx?ax:bx)-x,(ay>by?ay:by)-y};
+}
 void scene_damage(Scene *s,Rect r){
  if(r.x<0){r.w+=r.x;r.x=0;}if(r.y<0){r.h+=r.y;r.y=0;}
  if(r.x+r.w>s->width)r.w=s->width-r.x;
  if(r.y+r.h>s->height)r.h=s->height-r.y;
  if(r.w<=0||r.h<=0)return;
- if(!s->damage.w){s->damage=r;return;}
- int right=s->damage.x+s->damage.w,bottom=s->damage.y+s->damage.h;
- if(r.x<s->damage.x)s->damage.x=r.x;
- if(r.y<s->damage.y)s->damage.y=r.y;
- if(r.x+r.w>right)right=r.x+r.w;
- if(r.y+r.h>bottom)bottom=r.y+r.h;
- s->damage.w=right-s->damage.x;s->damage.h=bottom-s->damage.y;
+ for(unsigned i=0;i<s->damage_count;){
+  Rect q=s->damage[i],both=enclosing(r,q);
+  int overlap=both.w<r.w+q.w&&both.h<r.h+q.h;
+  if(overlap||(both.w*both.h==r.w*r.h+q.w*q.h&&both.w<=r.w+q.w&&both.h<=r.h+q.h)){
+   r=both;s->damage[i]=s->damage[--s->damage_count];i=0;
+  }else i++;
+ }
+ if(s->damage_count==SCENE_DAMAGE_LIMIT){
+  for(unsigned i=0;i<s->damage_count;i++)r=enclosing(r,s->damage[i]);
+  s->damage_count=0;
+ }
+ s->damage[s->damage_count++]=r;
 }
 /* Remove higher opaque window rectangles before invalidating changing text.
  * Cached content still advances; revealing a window repaints from that cache. */

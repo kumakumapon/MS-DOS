@@ -17,7 +17,9 @@ with per-process XMS admission, reports profile 16).
 invalid capacities fail 87, insufficient XMS or conventional RAM fail 8, and
 shrinking occupied extra slots fails 5. Standard applications declare a heap budget, so a PM32 owner takes its real
 size (about 0.1 MiB for the Calculator, up to about 2.6 MiB for Files) instead of
-4100 KiB; the dedicated desktop and test applications keep the whole window.
+4100 KiB. The desktop package keeps the same virtual addresses and reserves
+at most 2.5 MiB of XMS including its cache heap, stack and alignment.
+Unbudgeted test applications keep the whole window.
 Automatic expansion requires 24 MiB of total free XMS and a contiguous
 4100 KiB block before worker creation. Explicit expansion allocates the extra
 conventional control banks and checks XMS against each executable's actual

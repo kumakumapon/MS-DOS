@@ -59,15 +59,19 @@ static int same_rect(Rect a,Rect b){
 }
 static struct {u32 code;u8 bitmap[32];} glyph_cache[128];
 static unsigned glyph_slot;
-/* 64-row transfers reclaim 857600 bytes without growing the 4 MiB desktop. */
-static u8 framebuffer[800*600*2],packed[800*64*2];
+enum { PAINT_ROWS=128 };
+static u8 framebuffer[800*PAINT_ROWS*2] __attribute__((aligned(2)));
 static u8 bitmap_cube5[32],bitmap_cube6[64];
-static Rect clip;
+static Rect clip,tile;
+static unsigned tile_pitch;
+static inline u8 *pixel(int x,int y){return framebuffer+(y-tile.y)*tile_pitch+(x-tile.x)*info.bpp;}
+static int in_clip(Rect r){return r.w>0&&r.h>0&&r.x<clip.x+clip.w&&r.y<clip.y+clip.h&&r.x+r.w>clip.x&&r.y+r.h>clip.y;}
 static GuiSessionView views[4];static int errors[4],editing[4],lengths[4];
 static GuiTerminalView terminals[4],terminal_stage;
-static KvCanvas video_cache[4],video_stage;
+static KvCanvas *video_cache[4],*video_stage;
 static u32 video_generation[4],video_revision[4],video_valid[4];
-static u8 video_pixels[640*400];
+static u8 *video_pixels;
+static unsigned video_pixel_bytes;
 static u32 video_composed_slot,video_composed_revision,video_composed_generation,video_composed_phase;
 static int video_read(unsigned id,const GuiSessionView *v,unsigned region,void *data,unsigned n){
  for(unsigned at=0;at<n;){unsigned count=n-at;if(count>KV_READ_BYTES)count=KV_READ_BYTES;
@@ -75,29 +79,41 @@ static int video_read(unsigned id,const GuiSessionView *v,unsigned region,void *
   int e=k32_call(GUI_VIDEO_READ,(u32)&r,sizeof r);if(e)return e;at+=count;
  }return 0;
 }
+static void discard_video(unsigned id){
+ video_generation[id]=video_valid[id]=0;
+ if(video_cache[id]){k32_free(video_cache[id]);video_cache[id]=0;}
+ if(video_composed_slot==id)video_composed_slot=~0u;
+}
 static void refresh_video(unsigned id,const GuiSessionView *v){
- if(!(info.features&GUI_VIDEO_MODES)||!v->owned||v->kind||!v->generation){video_valid[id]=0;return;}
- if(video_valid[id]&&video_generation[id]==v->generation&&video_revision[id]==v->text_revision)return;
- video_stage=video_cache[id];
- int e=video_read(id,v,0,&video_stage.meta,sizeof(KvMeta));
- if(!e)video_stage.meta.text_cursor=(video_stage.meta.text_start+v->row*video_stage.meta.text_pitch+v->column)&4095;
- if(!e&&(video_stage.meta.version!=1||video_stage.meta.size!=sizeof(KvMeta)))e=-22;
- if(!e&&kt_video_extra(&video_stage.meta)){
-  if(!video_valid[id]||video_generation[id]!=v->generation||video_stage.meta.font_writes!=video_cache[id].meta.font_writes)e=video_read(id,v,1,video_stage.font,sizeof video_stage.font);
-  if(!e&&(video_stage.meta.flags&KV_GRAPH))for(unsigned p=0;p<4&&!e;p++)e=video_read(id,v,2+p,video_stage.planes[p],32768);
-  if(!e)e=video_read(id,v,6,video_stage.codes,sizeof video_stage.codes);
-  if(!e)e=video_read(id,v,7,video_stage.attributes,sizeof video_stage.attributes);
- }
- if(e)return;
- int old_extra=kt_video_extra(&video_cache[id].meta);
- video_cache[id]=video_stage;video_valid[id]=1;video_generation[id]=v->generation;video_revision[id]=v->text_revision;
- if(kt_video_extra(&video_stage.meta)||old_extra)scene_window_damage(&scene,id+2,scene.window[id+2].r);
+ GuiWindow *w=&scene.window[id+2];
+ if(!(info.features&GUI_VIDEO_MODES)||!v->owned||v->kind||!v->generation||!w->open||w->hidden){discard_video(id);return;}
+ if(video_generation[id]&&video_generation[id]!=v->generation)discard_video(id);
+ if(video_generation[id]==v->generation&&video_revision[id]==v->text_revision)return;
+ KvMeta meta;
+ if(video_read(id,v,0,&meta,sizeof meta)||meta.version!=1||meta.size!=sizeof meta)return;
+ KvCanvas *old=video_cache[id];
+ if(kt_video_extra(&meta)){
+  if(!video_stage)video_stage=k32_alloc(sizeof *video_stage);
+  if(!video_stage)return;
+  meta.text_cursor=(meta.text_start+v->row*meta.text_pitch+v->column)&4095;
+  video_stage->meta=meta;
+  int e=0;
+  if(old&&meta.font_writes==old->meta.font_writes)kg_transport_copy(video_stage->font,old->font,sizeof old->font);
+  else e=video_read(id,v,1,video_stage->font,sizeof video_stage->font);
+  if(!e&&(meta.flags&KV_GRAPH))for(unsigned p=0;p<4&&!e;p++)e=video_read(id,v,2+p,video_stage->planes[p],32768);
+  if(!e)e=video_read(id,v,6,video_stage->codes,sizeof video_stage->codes);
+  if(!e)e=video_read(id,v,7,video_stage->attributes,sizeof video_stage->attributes);
+  if(e)return;
+  video_cache[id]=video_stage;video_stage=old;video_valid[id]=1;
+ }else if(old)discard_video(id);
+ video_generation[id]=v->generation;video_revision[id]=v->text_revision;
+ if(old||video_cache[id])scene_window_damage(&scene,id+2,w->r);
 }
 static unsigned terminal_valid[4],terminal_phase;static u32 terminal_tick;
 static char paths[4][128];static unsigned following[4];
 static KgRequest clients[4],client_io;
-static KgImage images[4];static u16 image_pixels[4][KG_SURFACE_PIXELS*2];
-static KgImage extra_images[4];static u16 extra_pixels[4][KG_SURFACE_EXTRA_PIXELS*2];
+static KgImage images[4],extra_images[4];
+static u16 *image_pixels[4][2],*extra_pixels[4][2];
 static unsigned exit_pending,closing_slot;
 static KgDesktopShared shared;
 static unsigned scale_xmap[800];
@@ -114,7 +130,7 @@ static void refresh_graphical(unsigned);
 static int client_event(unsigned,const KgEvent *);
 static void follow_cursor(unsigned);
 static void terminal_report(void){
- gui_state.video_magic=0x3156474b;gui_state.video_cache=(u32)video_cache;gui_state.video_stride=sizeof(KvCanvas);gui_state.video_generation=(u32)video_generation;gui_state.video_revision=(u32)video_revision;gui_state.video_valid=(u32)video_valid;
+ gui_state.video_magic=0x3256474b;gui_state.video_cache=(u32)video_cache;gui_state.video_stride=sizeof(KvCanvas);gui_state.video_generation=(u32)video_generation;gui_state.video_revision=(u32)video_revision;gui_state.video_valid=(u32)video_valid;
  gui_state.terminal0=(u32)&terminals[0];gui_state.terminal1=(u32)&terminals[1];gui_state.terminal_valid=terminal_valid[0]|terminal_valid[1]<<1|terminal_valid[2]<<2|terminal_valid[3]<<3;gui_state.capacity=scene.slots;gui_state.terminal2=(u32)&terminals[2];gui_state.terminal3=(u32)&terminals[3];gui_state.terminal_phase=terminal_phase;
  for(unsigned id=0;id<(unsigned)scene.slots;id++){Rect r=scene.window[id+2].r;u32 *g=(u32 *)(id<2?gui_state.terminal_geometry[id]:gui_state.extra_geometry[id-2]);g[0]=r.x;g[1]=r.y;g[2]=r.w;g[3]=r.h;g[4]=scene.scroll_x[id];g[5]=scene.scroll_y[id];}
 }
@@ -181,19 +197,39 @@ static int client_event(unsigned id,const KgEvent *e){
  client_io=(KgRequest){.version=1,.size=sizeof client_io,.slot=id,.generation=views[id].generation,.token=clients[id].token,.event=*e};
  return k32_call(GUI_CLIENT_EVENT,(u32)&client_io,sizeof client_io);
 }
+static void discard_pixels(u16 **banks){
+ for(unsigned i=0;i<2;i++)if(banks[i]){k32_free(banks[i]);banks[i]=0;}
+}
+static int receive_surface(unsigned id,unsigned secondary){
+ KgImage *im=secondary?&extra_images[id]:&images[id];
+ u16 **banks=secondary?extra_pixels[id]:image_pixels[id];
+ unsigned back=1-im->front,op=client_io.operation;
+ if(op==KG_SURFACE_UPLOAD&&im->revision!=client_io.revision&&!banks[back]&&
+    im->handle==kg_surface_word(&client_io,0)&&im->token==client_io.token&&im->generation==client_io.generation)
+  banks[back]=k32_alloc(im->width*im->height*2);
+ int e=kg_surface_receive_n(im,banks[back],secondary?KG_SURFACE_EXTRA_PIXELS:KG_SURFACE_PIXELS,&client_io,views[id].generation,client_io.token);
+ if(!e){
+  if(op==KG_SURFACE_CREATE||op==KG_SURFACE_DESTROY)discard_pixels(banks);
+  else if(im->front==back&&banks[1-back]){k32_free(banks[1-back]);banks[1-back]=0;}
+ }
+ return e;
+}
 static void refresh_graphical(unsigned id){
  client_io=(KgRequest){.version=1,.size=sizeof client_io,.slot=id};
  if(k32_call(GUI_CLIENT_VIEW,(u32)&client_io,sizeof client_io))return;
  if(kg_surface_operation(client_io.operation)&&client_io.token&&views[id].owned&&client_io.generation==views[id].generation){
   unsigned secondary=kg_surface_word(&client_io,16);if(secondary>1){errors[id]=-22;return;}
   KgImage *image=secondary?&extra_images[id]:&images[id];
-  int e=kg_surface_receive_n(image,secondary?extra_pixels[id]:image_pixels[id],secondary?KG_SURFACE_EXTRA_PIXELS:KG_SURFACE_PIXELS,&client_io,views[id].generation,client_io.token);
+  int e=receive_surface(id,secondary);
   if(!e){GuiSurfaceAck ack={1,sizeof ack,id,client_io.generation,client_io.token,client_io.revision};e=k32_call(GUI_SURFACE_ACK,(u32)&ack,sizeof ack);}
   if(e)errors[id]=e;
   else if(client_io.operation==KG_SURFACE_DESTROY||(image->valid&&image->uploaded==image->width*image->height*2))scene_window_damage(&scene,id+2,scene.window[id+2].r);
   return;
  }
- if(!client_io.token||client_io.generation!=views[id].generation||!views[id].owned)images[id]=extra_images[id]=(KgImage){0};
+ if(!client_io.token||client_io.generation!=views[id].generation||!views[id].owned){
+  discard_pixels(image_pixels[id]);discard_pixels(extra_pixels[id]);
+  images[id]=extra_images[id]=(KgImage){0};
+ }
  if(close_token[id]){
   if(close_generation[id]!=views[id].generation||close_generation[id]!=client_io.generation||close_cancel[id]!=client_io.event.key||(client_io.token&&client_io.token!=close_token[id]))close_token[id]=0;
   else if(!client_io.token){scene_close(&scene,id+2);close_token[id]=0;capture=0;}
@@ -391,9 +427,9 @@ static void box(int x,int y,int w,int h,u32 c){
  if(right<=x||bottom<=y)return;
  for(int row=y;row<bottom;row++){
   unsigned n=right-x;
-  if(info.bpp==1){u8 *p=framebuffer+row*info.pitch+x;
+  if(info.bpp==1){u8 *p=pixel(x,row);
    if(n==1)*p=(u8)c;else __asm__ volatile("cld; rep stosb":"+D"(p),"+c"(n):"a"(c):"memory","cc");
-  }else {u16 *p=(u16 *)(framebuffer+row*info.pitch)+x;
+  }else {u16 *p=(u16 *)pixel(x,row);
    if(n==1)*p=(u16)c;else __asm__ volatile("cld; rep stosw":"+D"(p),"+c"(n):"a"(c):"memory","cc");
   }
  }
@@ -407,6 +443,7 @@ static const u8 *glyph(unsigned code){
  glyph_cache[i].code=code;for(unsigned j=0;j<32;j++)glyph_cache[i].bitmap[j]=r.bitmap[j];return glyph_cache[i].bitmap;
 }
 static void text(int x,int y,const char *s,u32 c){
+ if(y+16<=clip.y||y>=clip.y+clip.h)return;
  for(;*s;){unsigned cells=kt_unit(s,s[1]?2:1),ch=(u8)*s;
   if(!cells){cells=1;ch='?';}
   unsigned code=cells==2?(ch<<8)|(u8)s[1]:ch;const u8 *bits_data;
@@ -415,14 +452,15 @@ static void text(int x,int y,const char *s,u32 c){
   bits_data=code>=32&&code<=126?font+(code-32)*16:glyph(code);
   for(int row=0;row<16;row++){
    int yy=y+row;if(yy<clip.y||yy>=clip.y+clip.h)continue;
-   u8 *line=framebuffer+yy*info.pitch;
+   u8 *line=pixel(tile.x,yy);
    for(unsigned col=0;col<cells*8;col++)if((bits_data[col/8*16+row]&(128>>(col%8)))&&origin+(int)col>=clip.x&&origin+(int)col<clip.x+clip.w){
-    if(info.bpp==1)line[origin+col]=(u8)c;else ((u16 *)line)[origin+col]=(u16)c;
+    u8 *p=line+(origin+(int)col-tile.x)*info.bpp;if(info.bpp==1)*p=(u8)c;else *(u16 *)p=(u16)c;
    }
   }
  }
 }
 static void text_double(int x,int y,const char *s,u32 c){
+ if(y+32<=clip.y||y>=clip.y+clip.h)return;
  for(;*s;){
   unsigned cells=kt_unit(s,s[1]?2:1),ch=(u8)*s;
   if(!cells){cells=1;ch='?';}
@@ -487,10 +525,15 @@ static void draw_notice(void){
 }
 static const u8 *video_glyph(void *unused,unsigned code){(void)unused;return code>=32&&code<=126?font+(code-32)*16:glyph(code);}
 static void terminal_video(unsigned id,Rect area){
- KvCanvas *v=&video_cache[id];KvMeta *m=&v->meta;
+ KvCanvas *v=video_cache[id];KvMeta *m=&v->meta;
  unsigned w=m->flags&KV_GRAPH?m->width:640,h=m->flags&KV_GRAPH?m->height:400;
  if(!w||w>640||!h||h>400||!m->columns||!m->rows)return;
  if(video_composed_slot!=id||video_composed_revision!=video_revision[id]||video_composed_generation!=video_generation[id]||video_composed_phase!=terminal_phase){
+  if(!video_pixels||video_pixel_bytes<w*h){
+   if(video_pixels)k32_free(video_pixels);
+   video_pixels=k32_alloc(w*h);video_pixel_bytes=video_pixels?w*h:0;video_composed_slot=~0u;
+  }
+  if(!video_pixels)return;
   kt_video_compose(v,video_pixels,terminal_phase,video_glyph,0);video_composed_slot=id;video_composed_revision=video_revision[id];video_composed_generation=video_generation[id];video_composed_phase=terminal_phase;
  }
  u32 colors[25];for(unsigned i=0;i<16;i++)colors[i]=rgb(m->palette[i][0]*17,m->palette[i][1]*17,m->palette[i][2]*17);
@@ -515,8 +558,11 @@ static void terminal_video(unsigned id,Rect area){
  if(dw<=0||dh<=0)return;
  for(int i=0;i<dw;i++)source_x[i]=left+i*span_x/dw;
  for(int yy=clip.y;yy<clip.y+clip.h&&yy<area.y+dh;yy++){
-  unsigned sy=top+(yy-area.y)*span_y/dh;u8 *line=framebuffer+yy*info.pitch;
-  for(int xx=clip.x;xx<clip.x+clip.w&&xx<area.x+dw;xx++){unsigned sx=source_x[xx-area.x];u32 c=colors[video_pixels[sy*w+sx]];if(info.bpp==1)line[xx]=(u8)c;else ((u16 *)line)[xx]=(u16)c;}
+  unsigned sy=top+(yy-area.y)*span_y/dh;u8 *p=pixel(clip.x,yy);
+  for(int xx=clip.x;xx<clip.x+clip.w&&xx<area.x+dw;xx++){
+   unsigned sx=source_x[xx-area.x];u32 c=colors[video_pixels[sy*w+sx]];
+   if(info.bpp==1)*p++=(u8)c;else {*(u16 *)p=(u16)c;p+=2;}
+  }
  }
 }
 static void terminal_button(unsigned id,unsigned focus,int x,int y,int w,const char *name){
@@ -528,8 +574,8 @@ static void terminal(unsigned id,int x,int y,int width,int height){
  GuiSessionView *v=&views[id];
  const char *names[]={"Run","Stop","Resume","End","Again"};
  for(int i=0;i<5;i++)terminal_button(id,i+1,x+8+i*64,y+36,60,names[i]);
- int extra=video_valid[id]&&video_generation[id]==v->generation&&kt_video_extra(&video_cache[id].meta);
- int scale=preferences.large&&(!extra||!(video_cache[id].meta.flags&KV_GRAPH))?2:1;
+ KvCanvas *video=video_generation[id]==v->generation?video_cache[id]:0;
+ int scale=preferences.large&&(!video||!(video->meta.flags&KV_GRAPH))?2:1;
  int cell=8*scale,line_height=16*scale,cols=(width-16)/cell,rows=(height-104)/line_height;
  box(x+8,y+70,cols*cell,rows*line_height,terminal_valid[id]&&!v->kind?rgb(0,0,0):color(0));
  Rect before=clip;Rect area={x+8,y+70,cols*cell,rows*line_height};
@@ -539,8 +585,8 @@ static void terminal(unsigned id,int x,int y,int width,int height){
  if(right>area.x+area.w)right=area.x+area.w;
  if(bottom>area.y+area.h)bottom=area.y+area.h;
  clip.w=right>clip.x?right-clip.x:0;clip.h=bottom>clip.y?bottom-clip.y:0;
- if(extra)terminal_video(id,area);
- for(int row=0;!extra&&row<rows;row++){
+ if(video&&clip.w&&clip.h)terminal_video(id,area);
+ for(int row=(clip.y-area.y)/line_height;!video&&clip.w&&clip.h&&row<rows&&area.y+row*line_height<clip.y+clip.h;row++){
   int rr=row+scene.scroll_y[id];if(rr>=25)break;
   if(terminal_valid[id]&&terminals[id].generation==v->generation&&!v->kind){
    const u16 *codes=terminals[id].codes+rr*80;
@@ -548,7 +594,7 @@ static void terminal(unsigned id,int x,int y,int width,int height){
    for(int col=0;col<cols&&col+scene.scroll_x[id]<80;col++){
     unsigned at=col+scene.scroll_x[id],half=row_halves[at],code=row_glyphs[at],attr=terminals[id].attributes[rr*80+at];
     if(code==' '&&!(attr&28))continue;
-    const u8 *bitmap=kt_video_gaiji(video_valid[id]&&video_generation[id]==v->generation?&video_cache[id]:0,codes[at-half]);
+    const u8 *bitmap=kt_video_gaiji(0,codes[at-half]);
     if(!bitmap)bitmap=code>=32&&code<=126?font+(code-32)*16:glyph(code);
     u32 ink=rgb((k98_rgb(attr)>>16)&255,(k98_rgb(attr)>>8)&255,k98_rgb(attr)&255);
     int xx=x+8+col*cell,yy=y+70+row*line_height;
@@ -556,8 +602,8 @@ static void terminal(unsigned id,int x,int y,int width,int height){
      unsigned bits=k98_ink(bitmap[half*16+scan],attr,scan,terminal_phase,0);
      if(scale==2){for(unsigned bit=0;bit<8;bit++)if(bits&(128>>bit))box(xx+2*bit,yy+2*scan,2,2,ink);continue;}
      int py=yy+scan;if(py<clip.y||py>=clip.y+clip.h)continue;
-     u8 *line=framebuffer+py*info.pitch;
-     for(unsigned bit=0;bit<8;bit++)if(bits&(128>>bit)){int px=xx+bit;if(px<clip.x||px>=clip.x+clip.w)continue;if(info.bpp==1)line[px]=(u8)ink;else ((u16 *)line)[px]=(u16)ink;}
+     for(unsigned bit=0;bit<8;bit++)if(bits&(128>>bit)){int px=xx+bit;if(px<clip.x||px>=clip.x+clip.w)continue;
+      u8 *p=pixel(px,py);if(info.bpp==1)*p=(u8)ink;else *(u16 *)p=(u16)ink;}
     }
    }
    continue;
@@ -568,7 +614,7 @@ static void terminal(unsigned id,int x,int y,int width,int height){
   if(scale==2)text_double(x+8,y+70+row*line_height,line,color(7));
   else text(x+8,y+70+row*line_height,line,color(7));
  }
- if(!extra&&v->owned&&(v->state==1||v->state==2)&&scene.active==(int)id+2){
+ if(!video&&v->owned&&(v->state==1||v->state==2)&&scene.active==(int)id+2){
   unsigned half=0,code=32;if(terminal_valid[id]&&v->row<25&&v->column<80)code=k98_glyph(terminals[id].codes+v->row*80,v->column,&half);
   box(x+8+((int)v->column-(int)half-scene.scroll_x[id])*cell,y+70+14*scale+((int)v->row-scene.scroll_y[id])*line_height,code>255?2*cell:cell,2*scale,color(6));
  }
@@ -629,7 +675,7 @@ static void graphical(unsigned id,int x,int y,int width,int height){
     unsigned sx=d->color&65535,sy=d->color>>16;
     const u8 *dimensions=(const u8 *)d->text;unsigned sw=d->op==KG_BITMAP?(unsigned)d->w:dimensions[0]|(unsigned)dimensions[1]<<8,sh=d->op==KG_BITMAP?(unsigned)d->h:dimensions[2]|(unsigned)dimensions[3]<<8;
     if(sx<im->width&&sy<im->height&&sw&&sh&&sw<=im->width-sx&&sh<=im->height-sy){
-     const u16 *p=secondary?extra_pixels[id]+im->front*KG_SURFACE_EXTRA_PIXELS:image_pixels[id]+im->front*KG_SURFACE_PIXELS;
+     const u16 *p=secondary?extra_pixels[id][im->front]:image_pixels[id][im->front];
      int l=xx>clip.x?xx:clip.x,t=yy>clip.y?yy:clip.y,right=xx+d->w<clip.x+clip.w?xx+d->w:clip.x+clip.w,bottom=yy+d->h<clip.y+clip.h?yy+d->h:clip.y+clip.h;
      if(d->op==KG_BITMAP_SCALE){unsigned cw=dimensions[8]|(unsigned)dimensions[9]<<8,ch=dimensions[10]|(unsigned)dimensions[11]<<8;if(cw&&ch){int cx=x+8+(dimensions[4]|(unsigned)dimensions[5]<<8),cy=y+70+(dimensions[6]|(unsigned)dimensions[7]<<8);if(l<cx)l=cx;if(t<cy)t=cy;if(right>cx+(int)cw)right=cx+cw;if(bottom>cy+(int)ch)bottom=cy+ch;}}
      if(l>=right||t>=bottom)continue;
@@ -637,7 +683,7 @@ static void graphical(unsigned id,int x,int y,int width,int height){
      /* The viewport and damage intersection already bounds this entire row.
       * Store it directly and use the exact existing cube quantization. */
      for(int row=t;row<bottom;row++){
-      unsigned source=(sy+(unsigned)(row-yy)*sh/(unsigned)d->h)*im->width;u8 *out=framebuffer+row*info.pitch+l*info.bpp;
+      unsigned source=(sy+(unsigned)(row-yy)*sh/(unsigned)d->h)*im->width;u8 *out=pixel(l,row);
       if(info.bpp==2)for(int col=l;col<right;col++){u16 c=p[source+scale_xmap[col-l]];*out++=c;*out++=c>>8;}
       else for(int col=l;col<right;col++){u16 c=p[source+scale_xmap[col-l]];*out++=16+bitmap_cube5[c>>11]*36+bitmap_cube6[(c>>5)&63]*6+bitmap_cube5[c&31];}
      }
@@ -684,7 +730,11 @@ static void window(int id){
  GuiWindow *w=&scene.window[id];if(!w->open||w->hidden)return;
  int x=w->r.x,y=w->r.y,width=w->r.w,height=w->r.h;
  if(x+width+6<=clip.x||x>=clip.x+clip.w||y+height+6<=clip.y||y>=clip.y+clip.h)return;
- box(x+5,y+5,width,height,rgb(8,16,28));box(x,y,width,height,color(11));box(x+1,y+1,width-2,height-2,color(2));
+ u32 shadow=rgb(8,16,28),border=color(11);
+ box(x+width,y+5,5,height-5,shadow);box(x+5,y+height,width,5,shadow);
+ box(x,y,width,1,border);box(x,y+height-1,width,1,border);
+ box(x,y+1,1,height-2,border);box(x+width-1,y+1,1,height-2,border);
+ box(x+1,y+1,width-2,height-2,color(2));
  box(x+2,y+2,width-4,DESKTOP_TITLE_HEIGHT,color(scene.active==id?4:9));box(x+3,y+3,width-6,1,color(scene.active==id?13:3));
  char label[6]="DOS 1";if(id>=2){if(scene.graphical[id-2]){label[0]='A';label[1]='p';label[2]='p';}label[4]='1'+id-2;}
  if(id>=2&&scene.menu[id-2]){box(x+8,y+3,56,26,color(3));ui_label(x+12,y+9,"Menu",color(0));}
@@ -734,13 +784,15 @@ static void window(int id){
  }
 }
 static void cursor(void){
+ if(!in_clip((Rect){scene.mx,scene.my,16,16}))return;
  static const u16 edge[16]={0x8000,0xc000,0xe000,0xf000,0xf800,0xfc00,0xfe00,0xff00,0xff80,0xffc0,0xfc00,0xdc00,0x8e00,0x0600,0x0700,0x0300};
  static const u16 body[16]={0,0,0x4000,0x6000,0x7000,0x7800,0x7c00,0x7e00,0x7f00,0x7c00,0x5800,0x0800,0x0400,0x0200,0x0200,0};
  for(int y=0;y<16;y++)for(int x=0;x<16;x++)if(edge[y]&(0x8000>>x))box(scene.mx+x,scene.my+y,1,1,color(body[y]&(0x8000>>x)?7:0));
 }
 static void draw_shell(void){
  if(!scene.shell_page)return;
- Rect r=shell_panel();box(r.x,r.y,r.w,r.h,color(2));box(r.x,r.y,r.w,24,color(0));
+ Rect r=shell_panel();if(!in_clip(r))return;
+ box(r.x,r.y,r.w,r.h,color(2));box(r.x,r.y,r.w,24,color(0));
  const char *title=scene.shell_page==SHELL_KUMA?"Kuma":scene.shell_page==SHELL_SEARCH?"Find apps":scene.shell_page==SHELL_SWITCH?"Switch windows":scene.shell_page==SHELL_RECENT?"Recent items":scene.shell_page==SHELL_REBOOT?"Restart computer":"About KGUI32";
  ui_label(r.x+8,r.y+5,title,color(7));
  if(scene.shell_page==SHELL_ABOUT){
@@ -848,10 +900,7 @@ static void update_status(const GuiEvent *event){
   desktop_status=next;scene_damage(&scene,status_rect);
  }
 }
-static int paint(void){
- if(!scene.damage.w)return 0;
- unsigned started=(unsigned)k32_call(GUI_TICKS,0,0);
- clip=scene.damage;
+static void compose(void){
  unsigned dark=preferences.theme==KG_THEME_CONTRAST;
  if(preferences.wallpaper==KG_WALL_GRADIENT&&!dark)
   for(int y=clip.y;y<clip.y+clip.h;y++)box(clip.x,y,clip.w,1,rgb(18+y*14/info.height,30+y*34/info.height,58+y*40/info.height));
@@ -861,11 +910,14 @@ static int paint(void){
   for(int y=(clip.y+31)&~31;y<clip.y+clip.h;y+=32)box(clip.x,y,clip.w,1,line);
   for(int x=(clip.x+31)&~31;x<clip.x+clip.w;x+=32)box(x,clip.y,1,clip.h,line);
  }
- box(0,0,info.width,32,color(0));box(0,31,info.width,1,color(4));
- Rect kuma=shell_button();button(kuma.x,kuma.y,kuma.w,"Kuma");draw_desktop_status();
- for(int i=0;i<scene.slots;i++){char label[]="DOS 1";label[4]+=i;if(scene.slots==2)button(info.width-312+i*92,3,84,i?"New DOS 2":"New DOS 1");else button(info.width-360+i*56,3,52,label);}
- button(info.width-128,3,120,"Exit to DOS");
+ if(clip.y<32){
+  box(0,0,info.width,32,color(0));box(0,31,info.width,1,color(4));
+  Rect kuma=shell_button();button(kuma.x,kuma.y,kuma.w,"Kuma");draw_desktop_status();
+  for(int i=0;i<scene.slots;i++){char label[]="DOS 1";label[4]+=i;if(scene.slots==2)button(info.width-312+i*92,3,84,i?"New DOS 2":"New DOS 1");else button(info.width-360+i*56,3,52,label);}
+  button(info.width-128,3,120,"Exit to DOS");
+ }
  for(int i=0;i<scene.slots+2;i++)window(scene.order[i]);
+ if(clip.y+clip.h>(int)info.height-32){
  box(0,info.height-32,info.width,32,color(0));box(0,info.height-32,info.width,1,color(4));
  button(6,info.height-29,136,"Welcome");button(152,info.height-29,136,"System");
  if(scene.active<=1)box(10+146*scene.active,info.height-5,128,DESKTOP_ACTIVE_MARKER_HEIGHT,color(6));
@@ -893,23 +945,40 @@ static int paint(void){
   if(scene.active==i+2||(scene.active>=2&&(group&(1u<<(scene.active-2)))))
    box(304+i*step,info.height-5,step-18,DESKTOP_ACTIVE_MARKER_HEIGHT,color(6));
  }
+ }
  draw_notice();draw_shell();
  cursor();
- unsigned row_bytes=clip.w*info.bpp;
- for(int offset=0;offset<clip.h;offset+=64){
-  int rows=clip.h-offset;if(rows>64)rows=64;
-  for(int row=0;row<rows;row++){
-   const u8 *source=framebuffer+(clip.y+offset+row)*info.pitch+clip.x*info.bpp;u8 *to=packed+row*row_bytes;unsigned n=row_bytes;
-   __asm__ volatile("cld; rep movsb":"+S"(source),"+D"(to),"+c"(n)::"memory","cc");
+}
+static int paint(void){
+ unsigned cached=0;
+ for(int id=0;id<scene.slots;id++){
+  GuiWindow *w=&scene.window[id+2];
+  if(!w->open||w->hidden)discard_video(id);
+  else if(!video_generation[id]&&views[id].owned&&!views[id].kind)refresh_video(id,&views[id]);
+  cached+=video_cache[id]!=0;
+ }
+ if(!cached){
+  if(video_stage){k32_free(video_stage);video_stage=0;}
+  if(video_pixels){k32_free(video_pixels);video_pixels=0;video_pixel_bytes=0;}
+ }
+ if(!scene.damage_count)return 0;
+ unsigned started=(unsigned)k32_call(GUI_TICKS,0,0),pixels=0;
+ for(unsigned i=0;i<scene.damage_count;i++){
+  Rect r=scene.damage[i];
+  pixels+=r.w*r.h;
+  for(int y=r.y;y<r.y+r.h;y+=PAINT_ROWS){
+   int h=r.y+r.h-y;if(h>PAINT_ROWS)h=PAINT_ROWS;
+   clip=tile=(Rect){r.x,y,r.w,h};tile_pitch=r.w*info.bpp;
+   compose();
+   GuiPresent p={(u32)framebuffer,tile.x,tile.y,tile.w,tile.h,tile_pitch};
+   int e=k32_call(GUI_PRESENT,(u32)&p,sizeof p);if(e)return e;
   }
-  GuiPresent p={(u32)packed,clip.x,clip.y+offset,clip.w,rows,row_bytes};
-  int e=k32_call(GUI_PRESENT,(u32)&p,sizeof p);if(e)return e;
  }
  unsigned ended=(unsigned)k32_call(GUI_TICKS,0,0);
- GuiPaintSample sample={(ended-started)&0xffffff,(unsigned)(clip.w*clip.h),
+ GuiPaintSample sample={(ended-started)&0xffffff,pixels,
                        input_pending?(ended-input_sample)&0xffffff:0,input_pending};
  k32_call(GUI_PERFORMANCE,(u32)&sample,sizeof sample);
- input_pending=0;scene.damage=(Rect){0};gui_state.presents++;gui_state.frames++;return 0;
+ input_pending=0;scene.damage_count=0;gui_state.presents++;gui_state.frames++;return 0;
 }
 static int equal(const char *a,const char *b){while(*a&&*a==*b){a++;b++;}return *a==*b;}
 static int session_negative(void){
@@ -945,7 +1014,7 @@ static int session_negative(void){
  return 0;
 }
 static int negative(void){
- GuiPresent p={(u32)packed,0,0,~0u,1,640};
+ GuiPresent p={(u32)framebuffer,0,0,~0u,1,640};
  if(k32_call(GUI_INFO,0x10000,sizeof info)!=-14)return 1;
  if(k32_call(GUI_FONT,0x800000,sizeof font)!=-14)return 2;
  if(k32_call(GUI_PRESENT,(u32)&p,sizeof p)!=-22)return 3;
@@ -990,7 +1059,7 @@ int main(int argc,char **argv){
  if(k32_call(GUI_FONT,(u32)font,sizeof font))return 4;
  k32_call(GUI_IMAGE_CLIP,(u32)&shared,sizeof shared);
  gui_state.bitmap_magic=0x3153474b;gui_state.bitmap_meta=(u32)images;gui_state.bitmap_pixels=(u32)image_pixels;gui_state.bitmap_stride=sizeof image_pixels[0];gui_state.bitmap_frames=(u32)clients;
- gui_state.surfaces_version=2;gui_state.extra_meta=(u32)extra_images;gui_state.extra_pixels=(u32)extra_pixels;gui_state.extra_stride=sizeof extra_pixels[0];gui_state.surface_budget=sizeof image_pixels+sizeof extra_pixels;
+ gui_state.surfaces_version=3;gui_state.extra_meta=(u32)extra_images;gui_state.extra_pixels=(u32)extra_pixels;gui_state.extra_stride=sizeof extra_pixels[0];gui_state.surface_budget=k32_info()->heap_limit-k32_info()->heap_base;
  scene_init(&scene,info.width,info.height);scene_slots(&scene,info.features&GUI_FOUR_SLOTS?4:2);gui_state.x0=scene.window[0].r.x;gui_state.y0=scene.window[0].r.y;gui_state.x1=scene.window[1].r.x;gui_state.y1=scene.window[1].r.y;
  preferences.language=startup_japanese(argc,argv);
  K32Revision prefs_file;kg_preferences_load(&preferences,&prefs_file);
@@ -1045,8 +1114,8 @@ int main(int argc,char **argv){
   if(!terminal_tick)terminal_tick=event.ticks;
   if(((event.ticks-terminal_tick)&0xffffff)>=153600){terminal_tick=event.ticks;terminal_phase^=1;
    for(unsigned id=0;id<(unsigned)scene.slots;id++)if(terminal_valid[id]&&scene.window[id+2].open&&!scene.window[id+2].hidden){
-    if(video_valid[id]&&kt_video_extra(&video_cache[id].meta)){
-     KvCanvas *v=&video_cache[id];KvMeta *m=&v->meta;if(!(m->flags&KV_TEXT))continue;
+    if(video_cache[id]){
+     KvCanvas *v=video_cache[id];KvMeta *m=&v->meta;if(!(m->flags&KV_TEXT))continue;
      unsigned blink=0;for(unsigned i=0;i<4096;i++)if(v->attributes[i]&2){blink=1;break;}
      Rect r=scene.window[id+2].r;
      if(blink||preferences.large){scene_window_damage(&scene,id+2,r);continue;}

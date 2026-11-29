@@ -53,8 +53,8 @@ $(BUILD)/shell-ui.o: shell-ui.c shell-ui.h scene.h | $(BUILD)
 	$(CC) $(CFLAGS) -m32 -c $< -o $@
 $(BUILD)/desktop.elf: $(BUILD)/shell-ui.o $(BUILD)/terminal-video.o $(BUILD)/desktop.o $(BUILD)/scene.o $(BUILD)/gallery.o $(BUILD)/surface.app.o $(BUILD)/crt.o $(K32)/sdk/app.ld
 	ld -m elf_i386 --gc-sections -T $(K32)/sdk/app.ld $(filter %.o,$^) -o $@
-$(BUILD)/KGUI32.EXE: $(BUILD)/desktop.elf $(K32)/package.py
-	python3 $(K32)/package.py $< $@ --abi 257 --features 23 --gui --compact
+$(BUILD)/KGUI32.EXE: $(BUILD)/desktop.elf $(K32)/package.py Makefile
+	python3 $(K32)/package.py $< $@ --abi 257 --features 23 --gui --compact --heap-budget 2097152
 $(BUILD)/proof.o: proof.c ../k38632/host.h ../window/k386_client.h | $(BUILD)
 	$(CC) $(NATIVE) -c $< -o $@
 $(BUILD)/proof-start.o: ../filer/start.s Makefile | $(BUILD)
