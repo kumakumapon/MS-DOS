@@ -59,12 +59,13 @@ static int same_rect(Rect a,Rect b){
 }
 static struct {u32 code;u8 bitmap[32];} glyph_cache[128];
 static unsigned glyph_slot;
-enum { PAINT_ROWS=64 };
+enum { PAINT_ROWS=128 };
 static u8 framebuffer[800*PAINT_ROWS*2] __attribute__((aligned(2)));
 static u8 bitmap_cube5[32],bitmap_cube6[64];
 static Rect clip,tile;
 static unsigned tile_pitch;
 static inline u8 *pixel(int x,int y){return framebuffer+(y-tile.y)*tile_pitch+(x-tile.x)*info.bpp;}
+static int in_clip(Rect r){return r.w>0&&r.h>0&&r.x<clip.x+clip.w&&r.y<clip.y+clip.h&&r.x+r.w>clip.x&&r.y+r.h>clip.y;}
 static GuiSessionView views[4];static int errors[4],editing[4],lengths[4];
 static GuiTerminalView terminals[4],terminal_stage;
 static KvCanvas *video_cache[4],*video_stage;
@@ -442,6 +443,7 @@ static const u8 *glyph(unsigned code){
  glyph_cache[i].code=code;for(unsigned j=0;j<32;j++)glyph_cache[i].bitmap[j]=r.bitmap[j];return glyph_cache[i].bitmap;
 }
 static void text(int x,int y,const char *s,u32 c){
+ if(y+16<=clip.y||y>=clip.y+clip.h)return;
  for(;*s;){unsigned cells=kt_unit(s,s[1]?2:1),ch=(u8)*s;
   if(!cells){cells=1;ch='?';}
   unsigned code=cells==2?(ch<<8)|(u8)s[1]:ch;const u8 *bits_data;
@@ -450,13 +452,15 @@ static void text(int x,int y,const char *s,u32 c){
   bits_data=code>=32&&code<=126?font+(code-32)*16:glyph(code);
   for(int row=0;row<16;row++){
    int yy=y+row;if(yy<clip.y||yy>=clip.y+clip.h)continue;
+   u8 *line=pixel(tile.x,yy);
    for(unsigned col=0;col<cells*8;col++)if((bits_data[col/8*16+row]&(128>>(col%8)))&&origin+(int)col>=clip.x&&origin+(int)col<clip.x+clip.w){
-    u8 *p=pixel(origin+col,yy);if(info.bpp==1)*p=(u8)c;else *(u16 *)p=(u16)c;
+    u8 *p=line+(origin+(int)col-tile.x)*info.bpp;if(info.bpp==1)*p=(u8)c;else *(u16 *)p=(u16)c;
    }
   }
  }
 }
 static void text_double(int x,int y,const char *s,u32 c){
+ if(y+32<=clip.y||y>=clip.y+clip.h)return;
  for(;*s;){
   unsigned cells=kt_unit(s,s[1]?2:1),ch=(u8)*s;
   if(!cells){cells=1;ch='?';}
@@ -776,13 +780,15 @@ static void window(int id){
  }
 }
 static void cursor(void){
+ if(!in_clip((Rect){scene.mx,scene.my,16,16}))return;
  static const u16 edge[16]={0x8000,0xc000,0xe000,0xf000,0xf800,0xfc00,0xfe00,0xff00,0xff80,0xffc0,0xfc00,0xdc00,0x8e00,0x0600,0x0700,0x0300};
  static const u16 body[16]={0,0,0x4000,0x6000,0x7000,0x7800,0x7c00,0x7e00,0x7f00,0x7c00,0x5800,0x0800,0x0400,0x0200,0x0200,0};
  for(int y=0;y<16;y++)for(int x=0;x<16;x++)if(edge[y]&(0x8000>>x))box(scene.mx+x,scene.my+y,1,1,color(body[y]&(0x8000>>x)?7:0));
 }
 static void draw_shell(void){
  if(!scene.shell_page)return;
- Rect r=shell_panel();box(r.x,r.y,r.w,r.h,color(2));box(r.x,r.y,r.w,24,color(0));
+ Rect r=shell_panel();if(!in_clip(r))return;
+ box(r.x,r.y,r.w,r.h,color(2));box(r.x,r.y,r.w,24,color(0));
  const char *title=scene.shell_page==SHELL_KUMA?"Kuma":scene.shell_page==SHELL_SEARCH?"Find apps":scene.shell_page==SHELL_SWITCH?"Switch windows":scene.shell_page==SHELL_RECENT?"Recent items":scene.shell_page==SHELL_REBOOT?"Restart computer":"About KGUI32";
  ui_label(r.x+8,r.y+5,title,color(7));
  if(scene.shell_page==SHELL_ABOUT){
@@ -900,11 +906,14 @@ static void compose(void){
   for(int y=(clip.y+31)&~31;y<clip.y+clip.h;y+=32)box(clip.x,y,clip.w,1,line);
   for(int x=(clip.x+31)&~31;x<clip.x+clip.w;x+=32)box(x,clip.y,1,clip.h,line);
  }
- box(0,0,info.width,32,color(0));box(0,31,info.width,1,color(4));
- Rect kuma=shell_button();button(kuma.x,kuma.y,kuma.w,"Kuma");draw_desktop_status();
- for(int i=0;i<scene.slots;i++){char label[]="DOS 1";label[4]+=i;if(scene.slots==2)button(info.width-312+i*92,3,84,i?"New DOS 2":"New DOS 1");else button(info.width-360+i*56,3,52,label);}
- button(info.width-128,3,120,"Exit to DOS");
+ if(clip.y<32){
+  box(0,0,info.width,32,color(0));box(0,31,info.width,1,color(4));
+  Rect kuma=shell_button();button(kuma.x,kuma.y,kuma.w,"Kuma");draw_desktop_status();
+  for(int i=0;i<scene.slots;i++){char label[]="DOS 1";label[4]+=i;if(scene.slots==2)button(info.width-312+i*92,3,84,i?"New DOS 2":"New DOS 1");else button(info.width-360+i*56,3,52,label);}
+  button(info.width-128,3,120,"Exit to DOS");
+ }
  for(int i=0;i<scene.slots+2;i++)window(scene.order[i]);
+ if(clip.y+clip.h>(int)info.height-32){
  box(0,info.height-32,info.width,32,color(0));box(0,info.height-32,info.width,1,color(4));
  button(6,info.height-29,136,"Welcome");button(152,info.height-29,136,"System");
  if(scene.active<=1)box(10+146*scene.active,info.height-5,128,DESKTOP_ACTIVE_MARKER_HEIGHT,color(6));
@@ -931,6 +940,7 @@ static void compose(void){
   }else button(300+i*step,info.height-29,step-10,name);
   if(scene.active==i+2||(scene.active>=2&&(group&(1u<<(scene.active-2)))))
    box(304+i*step,info.height-5,step-18,DESKTOP_ACTIVE_MARKER_HEIGHT,color(6));
+ }
  }
  draw_notice();draw_shell();
  cursor();
