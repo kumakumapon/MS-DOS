@@ -9,7 +9,7 @@ typedef struct {
  char signature[8];u16 version,size,ready,error,command,session,key,busy,owner,reserved;
  u32 cookie;char path[128];K32HostView task[2];u8 failure[1024];
 } K32HostMailbox;
-_Static_assert(sizeof(K32HostMailbox)==7576,"K32HOST1 diagnostics ABI");
+_Static_assert(sizeof(K32HostMailbox)==7584,"K32HOST1 diagnostics ABI");
 typedef struct {u16 state,tables;u32 generation;} K32HostSlot;
 extern u16 host_box,host_dynamic_tables;
 extern unsigned host_owner,host_key;

@@ -30,7 +30,7 @@ creating workers, exposes feature bit 16, and releases its expansion after
 ending only the worker generations it owns. Pre-existing expanded managers and
 foreign workers remain owned by their caller.
 
-D391h/K32MUX01 (200 bytes), D390h/K32HOST1 (7576 bytes), D386h/K386ABI1
+D391h/K32MUX01 (200 bytes), D390h/K32HOST1 (7584 bytes), D386h/K386ABI1
 (4240 bytes), D387h/K386SYS1 (1084 bytes) remain valid for the original two
 slots. D391 cannot change capacity or address slots 2/3. D38Bh/K386EXT1 is the
 additive V86 backend bank descriptor (64 bytes); it provides four stable view,
