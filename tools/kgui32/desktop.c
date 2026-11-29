@@ -67,7 +67,7 @@ static Rect clip,tile;
 static unsigned tile_pitch;
 static inline u8 *pixel(int x,int y){return framebuffer+(y-tile.y)*tile_pitch+(x-tile.x)*info.bpp;}
 static int in_clip(Rect r){return r.w>0&&r.h>0&&r.x<clip.x+clip.w&&r.y<clip.y+clip.h&&r.x+r.w>clip.x&&r.y+r.h>clip.y;}
-static GuiSessionView initial_views[4],*views;
+static GuiSessionView initial_views[4],*views,session_stage;
 static int errors[K386_SLOT_LIMIT],editing[K386_SLOT_LIMIT],lengths[K386_SLOT_LIMIT];
 static GuiTerminalView terminals[4],terminal_stage;
 static KvCanvas *video_cache[4],*video_stage;
@@ -176,25 +176,26 @@ static int equal(const char *,const char *);
 static void refresh(void){
  sync_windows();
  for(unsigned id=0;id<(unsigned)scene.slots;id++){
-  GuiSessionView v={.version=1,.size=sizeof v,.slot=id};
-  if(k32_call(GUI_SNAPSHOT,(u32)&v,sizeof v))continue;
-  if(v.owned&&v.state==4&&(views[id].state!=4||views[id].generation!=v.generation))scene_notice_set(&scene,GN_APP_FAULTED);
+  GuiSessionView *v=&session_stage;
+  v->version=1;v->size=sizeof *v;v->slot=id;
+  if(k32_call(GUI_SNAPSHOT,(u32)v,sizeof *v))continue;
+  if(v->owned&&v->state==4&&(views[id].state!=4||views[id].generation!=v->generation))scene_notice_set(&scene,GN_APP_FAULTED);
   GuiWindow *w=&scene.window[id+2];
   int cell=preferences.large?16:8,line=cell*2;
-  if(v.owned&&w->generation!=v.generation){
-   w->id=++scene.window_serial;w->owner=id+1;w->generation=v.generation;
+  if(v->owned&&w->generation!=v->generation){
+   w->id=++scene.window_serial;w->owner=id+1;w->generation=v->generation;
    scene.scroll_x[id]=scene.scroll_y[id]=0;following[id]=0;
   }
-  if(v.generation!=views[id].generation||v.state!=views[id].state){
+  if(v->generation!=views[id].generation||v->state!=views[id].state){
    if(scene.dynamic)scene_window_damage(&scene,1,(Rect){scene.window[1].r.x+16,scene.window[1].r.y+54+(int)id*18,208,18});
    scene_damage(&scene,(Rect){300,(int)info.height-32,(int)info.width-300,32});
   }
-  if(v.owned&&!v.kind&&v.generation!=views[id].generation)restore_app_layout(id,v.program);
-  if(v.kind||!v.owned){terminal_valid[id]=0;}
-  else if(!terminal_valid[id]||terminals[id].generation!=v.generation||terminals[id].revision!=v.text_revision||terminals[id].state!=v.state){
-   terminal_stage=(GuiTerminalView){.version=2,.size=sizeof terminal_stage,.slot=id,.generation=v.generation};
+  if(v->owned&&!v->kind&&v->generation!=views[id].generation)restore_app_layout(id,v->program);
+  if(v->kind||!v->owned){terminal_valid[id]=0;}
+  else if(!terminal_valid[id]||terminals[id].generation!=v->generation||terminals[id].revision!=v->text_revision||terminals[id].state!=v->state){
+   terminal_stage=(GuiTerminalView){.version=2,.size=sizeof terminal_stage,.slot=id,.generation=v->generation};
    if(!k32_call(GUI_SNAPSHOT,(u32)&terminal_stage,sizeof terminal_stage)){
-    if(w->open&&!w->hidden)for(unsigned r=0;r<25;r++){int changed=!terminal_valid[id]||terminals[id].generation!=v.generation;
+    if(w->open&&!w->hidden)for(unsigned r=0;r<25;r++){int changed=!terminal_valid[id]||terminals[id].generation!=v->generation;
      for(unsigned c=0;c<80&&!changed;c++){unsigned at=r*80+c;if(terminal_stage.codes[at]!=terminals[id].codes[at]||terminal_stage.attributes[at]!=terminals[id].attributes[at])changed=1;}
      int row=(int)r-scene.scroll_y[id];
      if(changed&&row>=0&&row<(w->r.h-104)/line)scene_window_damage(&scene,id+2,(Rect){w->r.x+8,w->r.y+70+row*line,(w->r.w-16)/cell*cell,line});
@@ -203,21 +204,21 @@ static void refresh(void){
    }
   }
   if(w->open&&!w->hidden){
-   int changed=v.generation!=views[id].generation||v.state!=views[id].state||v.owned!=views[id].owned;
-   for(int i=0;i<16;i++)if(v.program[i]!=views[id].program[i])changed=1;
+   int changed=v->generation!=views[id].generation||v->state!=views[id].state||v->owned!=views[id].owned;
+   for(int i=0;i<16;i++)if(v->program[i]!=views[id].program[i])changed=1;
    if(changed)scene_window_damage(&scene,id+2,w->r);
    int cols=(w->r.w-16)/cell,rows=(w->r.h-104)/line;
    for(int row=0;row<rows;row++){
     int r=row+scene.scroll_y[id];if(r>=25)break;
-    int dirty=(v.row==(u32)r||views[id].row==(u32)r)&&(v.row!=views[id].row||v.column!=views[id].column);
+    int dirty=(v->row==(u32)r||views[id].row==(u32)r)&&(v->row!=views[id].row||v->column!=views[id].column);
     for(int col=0;col<cols&&col+scene.scroll_x[id]<80;col++){
-     int at=r*80+col+scene.scroll_x[id];if(v.screen[at]!=views[id].screen[at])dirty=1;
+     int at=r*80+col+scene.scroll_x[id];if(v->screen[at]!=views[id].screen[at])dirty=1;
     }
     if(dirty)scene_window_damage(&scene,id+2,(Rect){w->r.x+8,w->r.y+70+row*line,cols*cell,line});
    }
   }
-  if(id<4)refresh_video(id,&v);
-  views[id]=v;refresh_graphical(id);if(following[id]){follow_cursor(id);following[id]--;}
+  if(id<4)refresh_video(id,v);
+  views[id]=*v;refresh_graphical(id);if(following[id]){follow_cursor(id);following[id]--;}
  }
  for(int i=0;i<scene.slots;i++){
   unsigned group=0;
