@@ -59,6 +59,33 @@ The expanded desktop provides four New DOS buttons, four taskbar entries,
 four System rows and independent launch/focus/pause/resume/restart/close controls.
 The default two-slot layout retains its existing coordinates.
 
+## On-demand protected applications at 16 MiB
+
+Exit to DOS with F10 and run `KGUILDR KGUI32.EXE /N`. This profile starts
+with two mixed V86/PM32 slots. The launcher and Files grow the process and
+window tables as needed, up to 12 application slots. Slots after the first
+two accept PM32 applications. The capacity is a count of entries created so
+far. An empty entry is available for the next launch. The XMS budget is
+checked per application, so the combination of running apps determines how
+many can start. At 16 MiB, Calculator, Clock, Calendar, Settings, User
+dictionary, Files, Editor and Images can run concurrently.
+
+INT 2Fh/D39Dh (BX=0, AX=39DDh, ES:DI) discovers the 24-byte `K32MUX03`
+directory. It publishes the live count and limit, a pointer to the array of
+view and usage pointers, and a pointer to the `K32MUX02` command mailbox.
+BX=1 dispatches on-demand slots through that mailbox. The previous producers
+still describe the original pairs. Each additional slot owns its application
+XMS block, a saved task context and three pages of saved page tables in XMS.
+The scheduler restores those tables into a shared conventional-memory working
+area before running that task. Only that task's private mapping is active.
+
+The desktop's window table preserves geometry and stacking order when it
+grows. Each primary window has an ID and the slot generation that owns it.
+Reusing an entry assigns a new ID and client token. The graphical client ABI
+continues to expose one primary window per process. Admission failure leaves
+existing owners running and frees the failed launch's task allocations. Exiting
+the desktop reclaims its client pages, directory, task contexts and mappings.
+
 The bundled FDXMS286 PC-98 binary remains unchanged and manages the low pool
 below 16 MiB. KXHIGH.SYS captures/reserves the BIOS high pool first; KXMS32.SYS is an original optional supplement loaded after FDXMS286.
 Only BIOS configurations advertising >=16 MiB above 16 MiB activate its separate

@@ -23,8 +23,11 @@ static void refresh_views(void){
  entries=0;
  if(directory){
   unsigned at=directory+__builtin_offsetof(K386Directory,entries);
-  capacity=word(directory+__builtin_offsetof(K386Directory,capacity));
-  if(capacity>=2&&capacity<=K386_SLOT_LIMIT){entries=(word(at)>>4)|(word(at+2)<<12);return;}
+  capacity=remote_word(segment,directory+__builtin_offsetof(K386Directory,capacity));
+  if(capacity>=2&&capacity<=K386_SLOT_LIMIT){
+   entries=(remote_word(segment,at)>>4)|(remote_word(segment,at+2)<<12);
+   return;
+  }
  }
 #endif
  capacity=mixed==2?word(__builtin_offsetof(K32Manager4,capacity)):2;
