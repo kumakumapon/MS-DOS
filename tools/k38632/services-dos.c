@@ -53,13 +53,13 @@ static int raw_move(u16 from,u32 at,u16 to,u32 dest,unsigned n){
  __asm__ volatile("pushw %%ds; pushw %%es; lcallw *%5; popw %%es; popw %%ds; cld":"+a"(a),"+b"(b),"+d"(d),"+S"(si):"m"(m),"m"(xms_entry):"ecx","edi","cc","memory");
  return (a&65535)==1;
 }
-static int transfer(u32 at,void *buffer,unsigned n,int write){
- if(at>0x400000||n>0x400000-at)return 0;
+static __attribute__((noinline)) int transfer(u32 at,void *buffer,unsigned n,int write){
+ u32 physical;if(!loader_span(at,n,&physical))return 0;
  u16 h=*(u16 *)(results+40);u32 base=get(28)-get(32),even=n&~1u;u8 *p=buffer;
- if(even&&!(write?raw_move(0,local(p),h,base+at,even):raw_move(h,base+at,0,local(p),even)))return 0;
- if(n&1){u8 tail[2];u32 last=at+even,word=last&~1u;
-  if(!raw_move(h,base+word,0,local(tail),2))return 0;
-  if(write){tail[last&1]=p[even];if(!raw_move(0,local(tail),h,base+word,2))return 0;}else p[even]=tail[last&1];
+ if(even&&!(write?raw_move(0,local(p),h,base+physical,even):raw_move(h,base+physical,0,local(p),even)))return 0;
+ if(n&1){u8 tail[2];u32 last=at+even,word=last&~1u,tail_at=physical+even-(last-word);
+  if(!raw_move(h,base+tail_at,0,local(tail),2))return 0;
+  if(write){tail[last&1]=p[even];if(!raw_move(0,local(tail),h,base+tail_at,2))return 0;}else p[even]=tail[last&1];
  }
  return 1;
 }
@@ -72,8 +72,9 @@ int gui_copy(u32 at,void *buffer,unsigned n,int write){
 }
 int gui_copy_far(u32 at,unsigned segment,unsigned n){
  if(!n||n>32768||(n&1)||!k32_user_access(loader_map,at,n,0))return -14;
- u16 h=*(u16 *)(results+40);u32 base=get(28)-get(32);
- return raw_move(h,base+at-K32_BASE,0,(u32)segment<<16,n)?0:-5;
+ u16 h=*(u16 *)(results+40);u32 base=get(28)-get(32),physical;
+ if(!loader_span(at-K32_BASE,n,&physical))return -14;
+ return raw_move(h,base+physical,0,(u32)segment<<16,n)?0:-5;
 }
 #endif
 static void pte(unsigned i,u32 value){
@@ -114,8 +115,8 @@ static int allocate(u32 bytes){
  unsigned slot;u32 at,pages;int e=k32_heap_find(&heap,bytes,&slot,&at,&pages);if(e){inc(844);return e;}
  for(unsigned i=0;i<4096;i++)loader_buffer[i]=0;
  for(unsigned i=0;i<pages;i++)if(!transfer(at-K32_BASE+i*4096,loader_buffer,4096,1))return -5;
- heap.block[slot]=(K32Allocation){at,pages};
- for(unsigned i=0;i<pages;i++){unsigned p=(at-K32_BASE)/4096+i;pte(p,p*4096|7);}
+ heap.block[slot]=(K32Allocation){(at-K32_BASE)>>12,pages};
+ for(unsigned i=0;i<pages;i++){unsigned p=(at-K32_BASE)/4096+i;pte(p,loader_physical(p*4096)|7);}
  put(788,get(788)+pages);if(get(788)>get(792))put(792,get(788));inc(796);return (int)at;
 }
 static int release(u32 at){
@@ -478,5 +479,5 @@ void services_close(void){
  if(work_handle>=0)work_close(work_handle);
  #endif
  for(unsigned i=0;i<K32_FILES;i++)if(files[i].token&&close_file(files[i].token))put(16,23);
- for(unsigned i=0;i<K32_ALLOCS;i++)if(heap.block[i].pages)release(heap.block[i].first);
+ for(unsigned i=0;i<K32_ALLOCS;i++)if(heap.block[i].pages)release(K32_BASE+((u32)heap.block[i].first<<12));
 }

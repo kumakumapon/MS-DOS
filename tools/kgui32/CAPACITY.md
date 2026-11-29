@@ -12,7 +12,10 @@ profile, and four pointers each to the actual backend view, PM32 record, unified
 usage and CPU frame. These are privileged real-mode records, never user APIs.
 BX=1 dispatches the bounded command. Command 15 requests capacity 2 or 4 in key;
 invalid capacities fail 87, insufficient XMS or conventional RAM fail 8, and
-shrinking occupied extra slots fails 5. Expansion requires 24 MiB of total
+shrinking occupied extra slots fails 5. Standard applications declare a heap budget, so a PM32 owner takes its real
+size (about 0.1 MiB for the Calculator, up to about 2.6 MiB for Files) instead of
+4100 KiB; the dedicated desktop and test applications keep the whole window.
+Expansion requires 24 MiB of total
 free XMS and a contiguous 4 MiB block before worker creation; 16/24 MiB profiles retain two slots. Allocation
 failure rolls back all control allocations. The GUI attempts expansion before
 creating workers, exposes feature bit 16, and releases its expansion after

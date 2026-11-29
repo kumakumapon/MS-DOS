@@ -10,7 +10,7 @@ subprocess.run(['cc','-shared','-fPIC','-Wall','-Wextra','-Werror',str(ROOT/'elf
 class Segment(c.Structure):
     _fields_=[(k,c.c_uint32) for k in ('offset','address','filesz','memsz','flags')]
 class Plan(c.Structure):
-    _fields_=[(k,c.c_uint32) for k in ('entry','elf_offset','elf_size','count','rwbase','rwbytes')]+[('segments',Segment*8)]+[(k,c.c_uint32) for k in ('abi','features','stack_base','stack_top','heap_limit','min_heap')]
+    _fields_=[(k,c.c_uint32) for k in ('entry','elf_offset','elf_size','count','rwbase','rwbytes')]+[('segments',Segment*8)]+[(k,c.c_uint32) for k in ('abi','features','stack_base','stack_top','heap_limit','min_heap','heap_budget')]
 READ=c.CFUNCTYPE(c.c_int,c.c_void_p,c.c_uint32,c.c_void_p,c.c_uint32)
 LIB=c.CDLL(str(ROOT/'build/elf-test.so'));LIB.k32_plan.argtypes=[READ,c.c_void_p,c.c_uint32,c.POINTER(Plan)]
 def parse(data,library=LIB):
@@ -33,6 +33,38 @@ class ElfValidation(unittest.TestCase):
         for stack in (0,4095,4097,266240):
             with self.assertRaises(ValueError):pkg.package(elf,258,15,stack_bytes=stack)
         with self.assertRaises(ValueError):pkg.package(elf,257,15,stack_bytes=4096)
+    def test_heap_budget_bounds_the_heap_and_survives_tampering(self):
+        spec=importlib.util.spec_from_file_location('package',ROOT/'package.py');pkg=importlib.util.module_from_spec(spec);spec.loader.exec_module(pkg)
+        elf=(ROOT/'build/practical.ext.elf').read_bytes()
+        _,reference=parse(pkg.package(elf,258,15,stack_bytes=16384,min_heap=65536));image=0
+        for budget in (65536,262144,0x100000):
+            b=pkg.package(elf,258,15,stack_bytes=16384,min_heap=65536,heap_budget=budget)
+            e,p=parse(b);self.assertEqual(e,0);self.assertEqual(p.heap_budget,budget)
+            end=(p.segments[p.count-1].address+p.segments[p.count-1].memsz+4095)&~4095 if p.count else 0x800000
+            image=max((s.address+s.memsz+4095)&~4095 for s in p.segments[:p.count])
+            self.assertEqual(p.heap_limit,image+budget);self.assertEqual(p.stack_base,0xbfd000-16384);self.assertLess(p.heap_limit,reference.heap_limit)
+            resource=struct.unpack_from('<I',b,84)[0]-24
+            for value in (budget+1,0x400001,budget-4096 if budget>65536 else 4097,65535):
+                changed=bytearray(b);struct.pack_into('<I',changed,resource+20,value)
+                if value%4096==0 and value>=65536 and value<=0x400000:continue
+                self.assertNotEqual(parse(changed)[0],0,value)
+        # A budget below min_heap or above the window is rejected when packaging.
+        with self.assertRaises(ValueError):pkg.package(elf,258,15,stack_bytes=16384,min_heap=65536,heap_budget=4096)
+        with self.assertRaises(ValueError):pkg.package(elf,258,15,stack_bytes=16384,heap_budget=0x401000)
+        with self.assertRaises(ValueError):pkg.package(elf,258,15,stack_bytes=16384,heap_budget=100)
+        # A budget so large it cannot lower the limit keeps the original heap_limit.
+        e,p=parse(pkg.package(elf,258,15,stack_bytes=16384,min_heap=65536,heap_budget=0x400000));self.assertEqual((e,p.heap_limit),(0,reference.heap_limit))
+        # ABI 257 keeps its one-page stack and only bounds the heap.
+        legacy=pkg.package(elf,257,15)
+        e,p=parse(legacy);self.assertEqual((e,p.heap_budget,p.stack_base,p.heap_limit),(0,0,0xbff000,0xbfd000))
+        b=pkg.package(elf,257,15,heap_budget=131072);e,p=parse(b);self.assertEqual(e,0)
+        self.assertEqual((p.stack_base,p.stack_top,p.heap_budget,p.heap_limit),(0xbff000,0xc00000,131072,image+131072))
+        resource=struct.unpack_from('<I',b,84)[0]-24
+        for offset,value in ((8,2),(10,23),(12,4096),(16,1),(20,0),(20,100),(20,0x401000)):
+            changed=bytearray(b);struct.pack_into('<I' if offset not in (8,10) else '<H',changed,resource+offset,value)
+            self.assertNotEqual(parse(changed)[0],0,(offset,value))
+        with self.assertRaises(ValueError):pkg.package(elf,257,15,stack_bytes=4096)
+        with self.assertRaises(ValueError):pkg.package(elf,256,0,heap_budget=65536)
     def test_opt_in_process_capability_and_broker_stack(self):
         subprocess.run(['cc','-shared','-fPIC','-DK32_HOST',str(ROOT/'elf.c'),'-o',str(ROOT/'build/process-parser.so')],check=True)
         host=c.CDLL(str(ROOT/'build/process-parser.so'));host.k32_plan.argtypes=LIB.k32_plan.argtypes
@@ -82,8 +114,9 @@ class ElfValidation(unittest.TestCase):
     def test_host_private_state_and_stack_bounds(self):
         symbols={line.split()[2]:int(line.split()[0],16) for line in subprocess.check_output(['nm','-n',str(ROOT/'build/host.elf')],text=True).splitlines() if len(line.split())==3}
         self.assertLessEqual(symbols['__task_end']-symbols['__task_start'],7168)
-        self.assertLess(symbols['__bss_end'],0xd000)
-        for name in ('results','context','initialized','loader_map','loader_plan'):
+        # Same 7 KiB protected stack as the KGUI32 loader (kgui32/driver.ld), which runs this CPU engine.
+        self.assertLess(symbols['__bss_end'],0xd400)
+        for name in ('results','context','initialized','loader_map','loader_plan','loader_hole','loader_hole_end'):
             self.assertGreaterEqual(symbols[name],symbols['__task_start']);self.assertLess(symbols[name],symbols['__task_end'])
         b=(ROOT/'build/K32HOST.EXE').read_bytes();h=struct.unpack_from('<14H',b)
         self.assertEqual(((len(b)-h[4]*16+15)//16+h[5])*16,65536)

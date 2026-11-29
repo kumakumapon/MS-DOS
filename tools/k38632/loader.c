@@ -6,6 +6,7 @@ extern u32 xms_entry;
 extern int services_start(void);
 u8 loader_map[1024] K32_STATE;
 u32 loader_entry K32_STATE,loader_rwbase K32_STATE,loader_rwbytes K32_STATE,loader_request K32_STATE,loader_length K32_STATE,loader_stack_top K32_STATE;
+extern u32 loader_hole,loader_hole_end;
 u8 loader_buffer[4096];
 K32Plan loader_plan K32_STATE;
 #define plan loader_plan
@@ -53,6 +54,11 @@ int loader_open(void){
  int error=k32_plan(read_at,0,size,&plan);put(576,error);put(580,size);
  if(error){loader_close();return error;}
  if(plan.abi==256&&loader_args.argc!=1){loader_close();return 1;}
+ /* XMS KiB for the allocation below: the window minus the hole, plus one
+  * alignment page. The hole is empty without a budget (4100 KiB). */
+ u32 lo=plan.heap_limit-K32_BASE,hi=(plan.stack_base<K32_LIMIT?plan.stack_base:K32_LIMIT)-K32_BASE;
+ if(!plan.heap_budget)lo=hi=0; /* with a budget hi>=lo always: the stack never sits below the heap limit */
+ loader_hole=lo;loader_hole_end=hi;put(568,4100-((hi-lo)>>10));
  loader_entry=plan.entry;loader_rwbase=plan.rwbase;loader_rwbytes=plan.rwbytes;loader_stack_top=plan.stack_top;
  put(476,plan.rwbase);put(488,plan.rwbytes);put(584,plan.entry);put(588,plan.count);put(592,plan.rwbase);put(596,plan.rwbytes);
  for(unsigned i=0;i<plan.count;i++){
@@ -64,15 +70,19 @@ int loader_open(void){
  return 0;
 }
 static int move(u32 at,unsigned bytes){
+ u32 physical;if(!loader_span(at,bytes,&physical))return 0;
  u16 ds;__asm__ volatile("movw %%ds,%0":"=r"(ds));
- struct __attribute__((packed)){u32 n;u16 from;u32 offset;u16 to;u32 target;} m={bytes,0,(u32)ds<<16|((u32)loader_buffer&65535),*(u16 *)(results+40),get(28)-get(32)+at};
+ struct __attribute__((packed)){u32 n;u16 from;u32 offset;u16 to;u32 target;} m={bytes,0,(u32)ds<<16|((u32)loader_buffer&65535),*(u16 *)(results+40),get(28)-get(32)+physical};
  u32 a=0x0b00,b=0,d=0,si=(u32)&m;
  __asm__ volatile("pushw %%ds; pushw %%es; lcallw *%5; popw %%es; popw %%ds":"+a"(a),"+b"(b),"+d"(d),"+S"(si):"m"(m),"m"(xms_entry):"ecx","edi","cc","memory");
  return (a&65535)==1;
 }
 int loader_prepare(void){
  for(unsigned i=0;i<4096;i++)loader_buffer[i]=0;
- for(u32 at=0;at<0x400000;at+=4096)if(!move(at,4096)){loader_close();return 1;}
+ for(u32 at=0;at<0x400000;at+=4096){
+  if(at>=loader_hole&&at<loader_hole_end)continue;
+  if(!move(at,4096)){loader_close();return 1;}
+ }
  for(unsigned i=0;i<plan.count;i++){
   K32Segment *s=&plan.segment[i];
   for(u32 at=0;at<s->filesz;){

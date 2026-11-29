@@ -95,9 +95,9 @@ $(BUILD)/calculator.elf: $(BUILD)/calculator.app.o $(BUILD)/calculator-core.o $(
 $(BUILD)/clock.elf: $(BUILD)/clock.app.o $(BUILD)/sdk.o $(BUILD)/crt.o $(K32)/sdk/app.ld
 	ld -m elf_i386 --gc-sections -T $(K32)/sdk/app.ld $(filter %.o,$^) -o $@
 $(BUILD)/KGCALC.EXE: $(BUILD)/calculator.elf $(K32)/package.py
-	python3 $(K32)/package.py $< $@ --abi 257 --features 39 --client --compact
+	python3 $(K32)/package.py $< $@ --abi 257 --features 39 --client --compact --heap-budget 65536
 $(BUILD)/KGCLOCK.EXE: $(BUILD)/clock.elf $(K32)/package.py
-	python3 $(K32)/package.py $< $@ --abi 257 --features 39 --client --compact
+	python3 $(K32)/package.py $< $@ --abi 257 --features 39 --client --compact --heap-budget 65536
 all: $(BUILD)/KGCALC.EXE $(BUILD)/KGCLOCK.EXE
 $(BUILD)/boundary.elf: $(BUILD)/boundary.app.o $(BUILD)/crt.o $(K32)/sdk/app.ld
 	ld -m elf_i386 --gc-sections -T $(K32)/sdk/app.ld $(filter %.o,$^) -o $@
@@ -112,7 +112,7 @@ $(BUILD)/widgets-draw.o: sdk/widgets-draw.c sdk/widgets.h sdk/kgui.h ../desktop-
 $(BUILD)/files.elf: $(BUILD)/files.app.o $(BUILD)/files-manager.app.o $(BUILD)/bitmap.o $(BUILD)/io.sdk.o $(BUILD)/libc.sdk.o $(BUILD)/fs.sdk.o $(BUILD)/widgets.o $(BUILD)/widgets-draw.o $(BUILD)/sdk.o $(BUILD)/crt.o $(K32)/sdk/app.ld
 	ld -m elf_i386 --gc-sections -T $(K32)/sdk/app.ld $(filter %.o,$^) -o $@
 $(BUILD)/KGFILES.EXE: $(BUILD)/files.elf $(K32)/package.py
-	python3 $(K32)/package.py $< $@ --abi 257 --features 487 --client --compact
+	python3 $(K32)/package.py $< $@ --abi 257 --features 487 --client --compact --heap-budget 2097152
 all: $(BUILD)/KGFILES.EXE
 $(BUILD)/directory-test.elf: $(BUILD)/directory-test.app.o $(BUILD)/crt.o $(K32)/sdk/app.ld
 	ld -m elf_i386 --gc-sections -T $(K32)/sdk/app.ld $(filter %.o,$^) -o $@
@@ -137,7 +137,7 @@ $(BUILD)/workspace-policy.o: $(K32)/workspace.c $(K32)/workspace.h | $(BUILD)
 $(BUILD)/workspace-services.o: $(K32)/services.c | $(BUILD)
 	$(CC) $(CFLAGS) -m32 -c $< -o $@
 $(BUILD)/KGEDIT.EXE: $(BUILD)/editor.elf $(K32)/package.py
-	python3 $(K32)/package.py $< $@ --abi 258 --features 487 --client --compact --stack-bytes 16384 --min-heap 65536
+	python3 $(K32)/package.py $< $@ --abi 258 --features 487 --client --compact --stack-bytes 16384 --min-heap 65536 --heap-budget 262144
 all: $(BUILD)/KGEDIT.EXE
 $(BUILD)/test-editor: test-editor.c sdk/editor.c sdk/editor.h sdk/text.h | $(BUILD)
 	$(CC) -Wall -Wextra -Werror -fsanitize=address,undefined test-editor.c sdk/editor.c -o $@
@@ -204,7 +204,7 @@ $(BUILD)/image.app.o: apps/image.c sdk/kgui.h sdk/bitmap.h sdk/widgets.h | $(BUI
 $(BUILD)/image.elf: $(BUILD)/picker.o $(BUILD)/workspace-policy.o $(BUILD)/workspace-services.o $(BUILD)/io.sdk.o $(BUILD)/libc.sdk.o $(BUILD)/image.app.o $(BUILD)/bitmap.o $(BUILD)/widgets.o $(BUILD)/widgets-draw.o $(BUILD)/sdk.o $(BUILD)/crt.o $(K32)/sdk/app.ld
 	ld -m elf_i386 --gc-sections -T $(K32)/sdk/app.ld $(filter %.o,$^) -o $@
 $(BUILD)/KGIMAGE.EXE: $(BUILD)/image.elf $(K32)/package.py
-	python3 $(K32)/package.py $< $@ --abi 258 --features 495 --client --compact --stack-bytes 16384 --min-heap 65536
+	python3 $(K32)/package.py $< $@ --abi 258 --features 495 --client --compact --stack-bytes 16384 --min-heap 65536 --heap-budget 262144
 all: $(BUILD)/KGIMAGE.EXE
 
 $(BUILD)/test-bitmap: test-bitmap.c sdk/bitmap.c sdk/bitmap.h | $(BUILD)
@@ -269,7 +269,7 @@ $(BUILD)/ime-store.o: sdk/ime-store.c sdk/ime-store.h sdk/ime-user.h $(K32)/sdk/
 $(BUILD)/words.elf: $(BUILD)/words.app.o $(BUILD)/ime.o $(BUILD)/ime-user.o $(BUILD)/ime-store.o $(BUILD)/io.sdk.o $(BUILD)/libc.sdk.o $(BUILD)/widgets.o $(BUILD)/widgets-draw.o $(BUILD)/sdk.o $(BUILD)/crt.o $(BUILD)/i18n.o $(K32)/sdk/app.ld
 	ld -m elf_i386 --gc-sections -T $(K32)/sdk/app.ld $(filter %.o,$^) -o $@
 $(BUILD)/KGWORDS.EXE: $(BUILD)/words.elf $(K32)/package.py
-	python3 $(K32)/package.py $< $@ --abi 258 --features 303 --client --compact --stack-bytes 16384 --min-heap 65536
+	python3 $(K32)/package.py $< $@ --abi 258 --features 303 --client --compact --stack-bytes 16384 --min-heap 65536 --heap-budget 131072
 all: $(BUILD)/KGWORDS.EXE
 
 # Shared touch/keyboard menu remains inside each CPL3 client.
@@ -290,7 +290,7 @@ $(BUILD)/calendar.app.o: sdk/calendar.h sdk/menu.h $(UI_HEADERS)
 $(BUILD)/calendar.elf: $(BUILD)/calendar.app.o $(BUILD)/sdk.o $(BUILD)/i18n.o $(BUILD)/menu.o $(BUILD)/menu-draw.o $(BUILD)/widgets.o $(BUILD)/widgets-draw.o $(BUILD)/crt.o $(K32)/sdk/app.ld
 	ld -m elf_i386 --gc-sections -T $(K32)/sdk/app.ld $(filter %.o,$^) -o $@
 $(BUILD)/KGCAL.EXE: $(BUILD)/calendar.elf $(K32)/package.py
-	python3 $(K32)/package.py $< $@ --abi 257 --features 39 --client --compact
+	python3 $(K32)/package.py $< $@ --abi 257 --features 39 --client --compact --heap-budget 65536
 all: $(BUILD)/KGCAL.EXE
 
 $(BUILD)/files-manager.app.o $(BUILD)/settings.app.o: $(UI_HEADERS) $(K32)/io.h
@@ -301,7 +301,7 @@ $(BUILD)/boot-settings.o: $(K32)/boot-settings.c $(K32)/boot-settings.h | $(BUIL
 $(BUILD)/settings.elf: $(BUILD)/settings.app.o $(BUILD)/boot-settings.o $(BUILD)/fs.sdk.o $(BUILD)/io.sdk.o $(BUILD)/libc.sdk.o $(BUILD)/sdk.o $(BUILD)/i18n.o $(BUILD)/menu.o $(BUILD)/menu-draw.o $(BUILD)/widgets.o $(BUILD)/widgets-draw.o $(BUILD)/crt.o $(K32)/sdk/app.ld
 	ld -m elf_i386 --gc-sections -T $(K32)/sdk/app.ld $(filter %.o,$^) -o $@
 $(BUILD)/KGSET.EXE: $(BUILD)/settings.elf $(K32)/package.py
-	python3 $(K32)/package.py $< $@ --abi 257 --features 295 --client --compact
+	python3 $(K32)/package.py $< $@ --abi 257 --features 295 --client --compact --heap-budget 65536
 all: $(BUILD)/KGSET.EXE
 
 $(BUILD)/test-settings: test-settings.c $(K32)/boot-settings.c $(K32)/boot-settings.h | $(BUILD)

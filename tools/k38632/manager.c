@@ -58,7 +58,7 @@ static void usage(unsigned id){
  K386Usage *u=resource_usage(id);
  if(k32_extended.kind[id]==K32_PM32){
   u8 *r=loader_buffer;host_task_read(id,__builtin_offsetof(K32HostView,record),r,1024);
-  u->memory_kb=*(u16 *)(r+40)?4100:0;u->heap_kb=*(u32 *)(r+788)*4;u->handles=*(u32 *)(r+820);u->psp=u->memory_kb?host_mailbox.owner:0;u->depth=u->memory_kb?1:0;
+  u->memory_kb=*(u16 *)(r+40)?(*(u32 *)(r+568)?*(u32 *)(r+568):4100):0;u->heap_kb=*(u32 *)(r+788)*4;u->handles=*(u32 *)(r+820);u->psp=u->memory_kb?host_mailbox.owner:0;u->depth=u->memory_kb?1:0;
   const char *name=(char *)r+704;for(unsigned i=0;i<16;i++){u->program[i]=name[i];if(!name[i])break;}u->program[15]=0;
  }else if(resource_segment){
   K386Usage old;u32 p=backend_pointer(__builtin_offsetof(K386Extended,usage),id);mem_copy(ds_segment,(unsigned)&old,p>>4,p&15,sizeof old);
