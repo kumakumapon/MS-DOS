@@ -45,7 +45,7 @@ int main(void){
  const char *args[]={"KGUI32.EXE proof","KGUI32.EXE badapi","KGUI32.EXE fault","KGUI32.EXE sessionapi","KGUI32.EXE proof /4"};
  for(unsigned n=0;n<sizeof args/sizeof args[0];n++){
   int code=p_exec("KGUILDR.EXE",args[n]);
-  if(code!=(n==2?1:0)){proof.error=7+n;goto cleanup;}proof.loops++;
+  if(code!=(n==2?1:0)){proof.error=n==4?17:7+n;goto cleanup;}proof.loops++;
   if(!k386_probe()||k386_capacity()!=2){proof.error=16;goto cleanup;}
   for(unsigned id=0;id<2;id++){
    K386Usage u;unsigned at=__builtin_offsetof(K32HostMailbox,task)+id*sizeof(K32HostView)+__builtin_offsetof(K32HostView,record);

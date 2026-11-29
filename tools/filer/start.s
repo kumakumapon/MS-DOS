@@ -1,4 +1,9 @@
 .code16gcc
+.ifndef COM_MEMORY_PARAGRAPHS
+.set COM_MEMORY_PARAGRAPHS, 0x1000
+.endif
+.global __com_memory_end
+.set __com_memory_end, COM_MEMORY_PARAGRAPHS * 16
 .section .start,"ax"
 .global _start
 _start:
@@ -12,12 +17,12 @@ _start:
     sti
     mov 2,%bx
     sub %ax,%bx
-    cmp $0x1000,%bx
+    cmp $COM_MEMORY_PARAGRAPHS,%bx
     jb failed
-    mov $0xfff0,%esp
+    mov $(__com_memory_end - 16),%esp
     # A COM receives the largest free block; release memory for child EXECs.
     mov $0x4a00,%ax
-    mov $0x1000,%bx
+    mov $COM_MEMORY_PARAGRAPHS,%bx
     int $0x21
     jc failed
     mov $__bss_start,%edi

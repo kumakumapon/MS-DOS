@@ -8,6 +8,6 @@ SECTIONS {
  __bss_start = .;
  .bss : { *(.bss*) *(COMMON) }
  __bss_end = .;
- ASSERT(__bss_end < 0xd000, "Filer must leave at least 12KB of stack")
+ ASSERT(__bss_end < __com_memory_end - 0x3000, "COM must leave at least 12 KiB of stack")
  /DISCARD/ : { *(.eh_frame) *(.comment) *(.note*) }
 }
