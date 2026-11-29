@@ -8,15 +8,30 @@ static void mouse(Scene *s,int type,int x,int y,int buttons){
  GuiEvent e={.type=type,.x=x,.y=y,.buttons=buttons};scene_event(s,&e);
 }
 static void key(Scene *s,int k){GuiEvent e={.type=GUI_KEY,.key=k};scene_event(s,&e);}
+static Rect damage_bounds(Scene *s){
+ Rect r={0};
+ for(unsigned i=0;i<s->damage_count;i++){
+  Rect q=s->damage[i];
+  if(!i){r=q;continue;}
+  int right=r.x+r.w,bottom=r.y+r.h;
+  if(q.x+q.w>right)right=q.x+q.w;
+  if(q.y+q.h>bottom)bottom=q.y+q.h;
+  if(q.x<r.x)r.x=q.x;
+  if(q.y<r.y)r.y=q.y;
+  r.w=right-r.x;r.h=bottom-r.y;
+ }
+ return r;
+}
 static void check(int width,int height){
- Scene s;scene_init(&s,width,height);s.damage=(Rect){0};
+ Scene s;scene_init(&s,width,height);s.damage_count=0;
  /* A release can carry the last motion: never leave a stuck drag or an old
   * rectangle, including odd indexed-colour coordinates. */
  mouse(&s,GUI_BUTTON,70,75,1);assert(s.drag==1);
  mouse(&s,GUI_BUTTON,83,84,0);
  assert(s.drag==0&&s.window[0].r.x==61&&s.window[0].r.y==73);
- assert(s.damage.x<=48&&s.damage.y<=64);
- assert(s.damage.x+s.damage.w>=s.window[0].r.x+s.window[0].r.w+6&&s.damage.y+s.damage.h>=s.window[0].r.y+s.window[0].r.h+6);
+ Rect damage=damage_bounds(&s);
+ assert(damage.x<=48&&damage.y<=64);
+ assert(damage.x+damage.w>=s.window[0].r.x+s.window[0].r.w+6&&damage.y+damage.h>=s.window[0].r.y+s.window[0].r.h+6);
  /* Clamp both edges and retain space for taskbar/shadows. */
  mouse(&s,GUI_BUTTON,83,84,1);mouse(&s,GUI_MOTION,10000,10000,1);
  assert(s.window[0].r.x+s.window[0].r.w==width-8&&s.window[0].r.y+s.window[0].r.h==height-40);
@@ -37,14 +52,15 @@ static void check(int width,int height){
  e.key='t';assert(scene_event(&s,&e)==ACT_START);
  e.key='s';assert(scene_event(&s,&e)==ACT_STOP);
  e.key='q';assert(scene_event(&s,&e)==ACT_EXIT);
- s.damage=(Rect){0};e=(GuiEvent){.type=GUI_TIMER,.counters={123,456},.states={1,1}};scene_event(&s,&e);
- assert(s.damage.w==196&&s.damage.h==40);
- s.damage=(Rect){0};scene_event(&s,&e);assert(s.damage.w==0);
- e.counters[1]++;scene_event(&s,&e);assert(s.damage.w==120&&s.damage.h==16);
- s.damage=(Rect){0};scene_damage(&s,(Rect){-4,-9,20,30});
- assert(s.damage.x==0&&s.damage.y==0&&s.damage.w==16&&s.damage.h==21);
+ s.damage_count=0;e=(GuiEvent){.type=GUI_TIMER,.counters={123,456},.states={1,1}};scene_event(&s,&e);
+ damage=damage_bounds(&s);assert(damage.w==196&&damage.h==40&&s.damage_count==2);
+ s.damage_count=0;scene_event(&s,&e);assert(!s.damage_count);
+ e.counters[1]++;scene_event(&s,&e);assert(s.damage_count==1&&s.damage[0].w==120&&s.damage[0].h==16);
+ s.damage_count=0;scene_damage(&s,(Rect){-4,-9,20,30});
+ damage=s.damage[0];assert(damage.x==0&&damage.y==0&&damage.w==16&&damage.h==21);
  scene_damage(&s,(Rect){width-2,height-3,50,50});
- assert(s.damage.x+s.damage.w==width&&s.damage.y+s.damage.h==height);
+ assert(s.damage_count==2);
+ damage=s.damage[1];assert(damage.x==width-2&&damage.y==height-3&&damage.w==2&&damage.h==3);
 }
 static void launcher(int width,int height){
  Scene s;scene_init(&s,width,height);
@@ -70,15 +86,15 @@ static void launcher(int width,int height){
  key(&s,281);assert(s.help==LAUNCHER_APPS);
 }
 static void notices(void){
- Scene s;scene_init(&s,640,400);s.damage=(Rect){0};
+ Scene s;scene_init(&s,640,400);s.damage_count=0;
  const u32 start=0xfa0000,end=(start+4*307200u)&0xffffff;
  Rect r=scene_notice_rect(&s);
  assert(r.x>=0&&r.y>=32&&r.x+r.w<=640&&r.y+r.h<=400-32);
  scene_notice_tick(&s,start);scene_notice_set(&s,GN_WORKERS_STARTED);
- assert(s.notice==GN_WORKERS_STARTED&&s.damage.x==r.x&&s.damage.y==r.y&&s.damage.w==r.w&&s.damage.h==r.h);
+ assert(s.notice==GN_WORKERS_STARTED&&s.damage_count==1&&s.damage[0].x==r.x&&s.damage[0].y==r.y&&s.damage[0].w==r.w&&s.damage[0].h==r.h);
  scene_notice_tick(&s,start-1);assert(s.notice==GN_WORKERS_STARTED);
- s.damage=(Rect){0};scene_notice_tick(&s,end-1);assert(!s.damage.w);
- scene_notice_tick(&s,end);assert(s.notice==GN_NONE&&s.damage.w==r.w&&s.damage.h==r.h);
+ s.damage_count=0;scene_notice_tick(&s,end-1);assert(!s.damage_count);
+ scene_notice_tick(&s,end);assert(s.notice==GN_NONE&&s.damage_count==1&&s.damage[0].w==r.w&&s.damage[0].h==r.h);
 
  scene_focus(&s,2);scene_notice_set(&s,GN_APP_FAULTED);
  GuiEvent click={.type=GUI_BUTTON,.x=r.x+16,.y=r.y+16,.buttons=1};
@@ -90,9 +106,9 @@ static void sessions(int width,int height){
  GuiEvent e={.type=GUI_BUTTON,.x=width-280,.y=15,.buttons=1};
  assert(scene_event(&s,&e)==ACT_NEW&&s.slot==0&&s.active==2);
  assert(s.window[2].open&&s.order[3]==2);
- s.damage=(Rect){0};GuiEvent timer={.type=GUI_TIMER,.counters={1,0}};scene_event(&s,&timer);
- if(width==640)assert(!s.damage.w);
- else assert(s.damage.x==672&&s.damage.w==s.window[1].r.x+228-672&&s.damage.h==16);
+ s.damage_count=0;GuiEvent timer={.type=GUI_TIMER,.counters={1,0}};scene_event(&s,&timer);
+ if(width==640)assert(!s.damage_count);
+ else assert(s.damage_count==1&&s.damage[0].x==672&&s.damage[0].w==s.window[1].r.x+228-672&&s.damage[0].h==16);
  e.buttons=0;scene_event(&s,&e);
  e=(GuiEvent){.type=GUI_KEY,.key='q'};assert(scene_event(&s,&e)==ACT_KEY&&s.key=='q'&&s.slot==0);
  e.key='t';assert(scene_event(&s,&e)==ACT_KEY);e.key=12;assert(scene_event(&s,&e)==ACT_RUN);

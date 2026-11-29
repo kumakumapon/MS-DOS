@@ -5,6 +5,7 @@
 typedef struct {int x,y,w,h;} Rect;
 typedef struct {Rect r;int open,hidden;} GuiWindow;
 enum { SHELL_APP_LIMIT=12, SHELL_DOC_LIMIT=10, SHELL_PIN_LIMIT=4 };
+enum { SCENE_DAMAGE_LIMIT=12 };
 typedef struct { unsigned volume,bitmap,pinned;char path[KG_RECENT_PATH]; } ShellDocument;
 typedef struct {
  unsigned version,recent_apps,document_count;
@@ -18,7 +19,7 @@ enum {
 };
 typedef struct {
  int width,height,mx,my,buttons,active,drag,dx,dy;
- GuiWindow window[6];Rect damage,restored[4];
+ GuiWindow window[6];Rect damage[SCENE_DAMAGE_LIMIT],restored[4];unsigned damage_count;
  u32 counters[4],states[4];int action_result;
  int order[6],slot,key,resize,help,scroll_x[4],scroll_y[4],graphical[4],slots,menu[4],shell[4],command[4],placement[4];
  unsigned task_group[4];

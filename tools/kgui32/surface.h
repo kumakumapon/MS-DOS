@@ -13,7 +13,7 @@ typedef struct {u32 generation,token,handle,width,height,uploaded,revision,front
 int kg_surface_policy(KgSurface *,KgRequest *,u32 *);
 int kg_surface_ack(KgSurface *,u32,unsigned);
 int kg_surface_draw(const KgSurface *,const KgDraw *);
-int kg_surface_receive(KgImage *,u16 *,const KgRequest *,u32,u32);
+/* pixels points to the staging surface, sized to width * height pixels. */
 int kg_surface_receive_n(KgImage *,u16 *,unsigned,const KgRequest *,u32,u32);
 int kg_surface_operation(unsigned);
 static inline u32 kg_surface_word(const KgRequest *r,unsigned at){const u8 *p=(const u8 *)r->title+at;return p[0]|(u32)p[1]<<8|(u32)p[2]<<16|(u32)p[3]<<24;}

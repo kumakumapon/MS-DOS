@@ -33,7 +33,6 @@ int kg_surface_receive_n(KgImage *s,u16 *pixels,unsigned capacity,const KgReques
  if(r->operation==KG_SURFACE_CREATE){
   if(!handle||!width||width>KG_SURFACE_WIDTH||!height||height>KG_SURFACE_HEIGHT||width*height>capacity)return -22;
   *s=(KgImage){.generation=generation,.token=token,.handle=handle,.width=width,.height=height,.revision=r->revision};
-  for(unsigned i=0;i<capacity*2;i++)pixels[i]=0;
   return 0;
  }
  if(s->generation!=generation||s->token!=token||s->handle!=handle)return -116;
@@ -44,11 +43,10 @@ int kg_surface_receive_n(KgImage *s,u16 *pixels,unsigned capacity,const KgReques
  u32 bytes=width*height*2;
  unsigned previous=s->uploaded==bytes&&!offset?0:s->uploaded;
  if(!r->count||r->count>KG_SURFACE_BYTES||(r->count&1)||offset!=previous||offset>bytes||r->count>bytes-offset)return -22;
- kg_transport_copy((u8 *)(pixels+(1-s->front)*capacity)+offset,r->draw,r->count);
+ if(!pixels)return -12;
+ kg_transport_copy((u8 *)pixels+offset,r->draw,r->count);
  s->uploaded=previous+r->count;if(s->uploaded==bytes){s->front^=1;s->valid=1;}s->revision=r->revision;return 0;
 }
-int kg_surface_receive(KgImage *s,u16 *pixels,const KgRequest *r,u32 generation,u32 token){return kg_surface_receive_n(s,pixels,KG_SURFACE_PIXELS,r,generation,token);}
-
 int kg_surface_ack(KgSurface *s,u32 revision,unsigned operation){
  if(!revision||s->pending!=revision)return -116;
  if(!kg_surface_operation(operation))return -22;

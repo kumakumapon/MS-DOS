@@ -31,8 +31,9 @@ class Image(unittest.TestCase):
         self.assertNotEqual(parser(False)(data)[0],0)
         error,p=parser(True)(data);self.assertEqual(error,0)
         self.assertEqual((p.abi,p.features),(257,23))
-        self.assertGreater(p.rwbytes,1024*1024)
-        self.assertLess(p.rwbase+p.rwbytes,0xbfd000)
+        self.assertGreater(p.heap_budget,0)
+        reserved=p.heap_limit-0x800000+0xc00000-min(p.stack_base,0xbfd000)+4096
+        self.assertLessEqual(reserved,2560*1024)
         self.assertEqual(symbols('desktop.elf')['gui_state'],p.rwbase)
         b=bytearray(data);struct.pack_into('<I',b,92,32)
         self.assertNotEqual(parser(True)(b)[0],0)
