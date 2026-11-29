@@ -1,8 +1,9 @@
 # Execution and memory profiles
 
-The default 16 MiB webnp2 profile retains two mixed V86/PM32 slots plus the
-independent protected desktop. The optional 32 MiB profile enables four mixed
-slots. The desktop remains a separate fifth context. Existing DOS applications,
+The default 16 MiB webnp2 profile starts two mixed V86/PM32 slots plus the
+independent protected desktop. The 32 MiB profile enables four mixed slots
+automatically. For four slots at 16 MiB, exit to DOS with F10 and run
+`KGUILDR KGUI32.EXE /4`. The desktop remains a separate context. Existing DOS applications,
 CPL3 virtual addresses (00800000h–00BFFFFFh), per-process 4 MiB PM32 limit,
 and all v1 record sizes and offsets are unchanged.
 
@@ -10,14 +11,19 @@ INT 2Fh/D392h (BX=0, AX=392Dh, ES:DI) discovers K32MUX02 version 2, 264 bytes.
 The first 152 bytes retain command/key/path offsets. It publishes capacity,
 profile, and four pointers each to the actual backend view, PM32 record, unified
 usage and CPU frame. These are privileged real-mode records, never user APIs.
-BX=1 dispatches the bounded command. Command 15 requests capacity 2 or 4 in key;
+BX=1 dispatches the bounded command. Command 15 takes key 2 (two slots), 4
+(automatic expansion on the 32 MiB profile), or 0104h (explicit four slots
+with per-process XMS admission, reports profile 16).
 invalid capacities fail 87, insufficient XMS or conventional RAM fail 8, and
 shrinking occupied extra slots fails 5. Standard applications declare a heap budget, so a PM32 owner takes its real
 size (about 0.1 MiB for the Calculator, up to about 2.6 MiB for Files) instead of
 4100 KiB; the dedicated desktop and test applications keep the whole window.
-Expansion requires 24 MiB of total
-free XMS and a contiguous 4 MiB block before worker creation; 16/24 MiB profiles retain two slots. Allocation
-failure rolls back all control allocations. The GUI attempts expansion before
+Automatic expansion requires 24 MiB of total free XMS and a contiguous
+4100 KiB block before worker creation. Explicit expansion allocates the extra
+conventional control banks and checks XMS against each executable's actual
+requirement at launch. A combination that exceeds available XMS fails at the
+individual launch. Allocation failure rolls back all control allocations.
+The GUI attempts expansion before
 creating workers, exposes feature bit 16, and releases its expansion after
 ending only the worker generations it owns. Pre-existing expanded managers and
 foreign workers remain owned by their caller.

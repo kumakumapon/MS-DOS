@@ -2,6 +2,7 @@
 #define K386_EXTENDED_H
 #include "abi.h"
 #define K386_CAPACITY 15u
+#define K386_CAPACITY_COMPACT4 0x104u
 /* D38B discovers the stable four-slot producer. V1 records retain both offsets
  * and sizes; the second pair is stored in separately owned conventional RAM. */
 typedef struct {

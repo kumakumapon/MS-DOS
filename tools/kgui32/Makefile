@@ -57,8 +57,8 @@ $(BUILD)/KGUI32.EXE: $(BUILD)/desktop.elf $(K32)/package.py
 	python3 $(K32)/package.py $< $@ --abi 257 --features 23 --gui --compact
 $(BUILD)/proof.o: proof.c ../k38632/host.h ../window/k386_client.h | $(BUILD)
 	$(CC) $(NATIVE) -c $< -o $@
-$(BUILD)/proof-start.o: ../filer/start.s | $(BUILD)
-	as --32 $< -o $@
+$(BUILD)/proof-start.o: ../filer/start.s Makefile | $(BUILD)
+	as --32 --defsym COM_MEMORY_PARAGRAPHS=0x800 $< -o $@
 $(BUILD)/proof.elf: $(BUILD)/proof.o $(BUILD)/proof-start.o $(BUILD)/hardware.o $(BUILD)/memory.o $(BUILD)/dos.o $(BUILD)/core.o $(BUILD)/client.o ../filer/com.ld
 	$(CC) $(NATIVE) -nostdlib -no-pie -Wl,--build-id=none,--gc-sections,-T,../filer/com.ld $(filter %.o,$^) -o $@
 $(BUILD)/KGPROOF.COM: $(BUILD)/proof.elf
