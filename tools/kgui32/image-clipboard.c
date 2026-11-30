@@ -8,12 +8,35 @@ extern int gui_copy(u32,void *,unsigned,int);
 extern u8 loader_map[1024];
 
 static u32 storage,serial,writer,writing_generation,document_serial;
+static u32 channels;
 static unsigned front,width,height,next_width,next_height,offset,total;
 
 int kg_image_clip_register(u32 base,unsigned bytes){
- if(bytes!=sizeof(KgDesktopShared)||!k32_user_access(loader_map,base,bytes,1))return -14;
+ if((bytes!=sizeof(KgDesktopShared)&&bytes!=sizeof(KgDesktopSharedV2))||!k32_user_access(loader_map,base,bytes,1))return -14;
  storage=base;serial=writer=offset=total=document_serial=0;
+ channels=bytes==sizeof(KgDesktopSharedV2)?base+sizeof(KgDesktopShared):0;
  return 0;
+}
+
+int kg_v2_transport(KgRequest *r,unsigned slot,u32 generation,int caps){
+ if(r->operation==KG_CAPABILITIES)return caps|(channels?(int)(KG_CAP_WINDOWS|KG_CAP_DRAW_V2):0);
+ if(!channels)return -38;
+ if(!r->width)return -22;
+ u32 at=channels+slot*sizeof(KgV2Channel);
+ KgV2Mailbox m;
+ int e=gui_copy(at,&m,sizeof m,0);if(e)return e;
+ unsigned same=m.generation==generation&&m.token==r->token;
+ if(r->operation==KG_V2_RESULT){
+  if(!same||m.ticket!=r->width)return -116;
+  if(m.bytes)return -11;
+  r->height=m.result;return 0;
+ }
+ if(r->count<sizeof(KgV2Header)||r->count>KG_V2_PACKET_BYTES||(r->count&3))return -22;
+ if(same&&m.bytes)return -11;
+ if(same&&m.ticket==r->width)return -116;
+ e=gui_copy(at+sizeof m,r->draw,r->count,1);if(e)return e;
+ m=(KgV2Mailbox){r->width,generation,r->token,r->count,0};
+ return gui_copy(at,&m,sizeof m,1);
 }
 
 void kg_image_clip_drop(unsigned owner,u32 generation){

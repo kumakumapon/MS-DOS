@@ -1,3 +1,4 @@
+#include "../sdk/window-ui.h"
 /* Original SDK4 editor. Writes use only the bounded workspace broker. */
 #include "../sdk/preferences.h"
 #include "../sdk/editor.h"
@@ -93,7 +94,12 @@ static void ime_load(void){
  if(!error)ki_dictionary(&ime_dictionary,dictionary_bytes,n);
 }
 static void ime_reload(void){ime_load();int error=ki_store_load(&user_store);if(!error)ki_user_view(&user_store.words,&user_dictionary);notice=error?"User dictionary reload failed / kept":"User dictionary reloaded";}
-static unsigned ime_rows(void){unsigned n=(kg_height()-112)/20;return n>6?6:n?n:1;}
+static KgSheet sheet;
+enum { EDITOR_CANDIDATE_SHEET=9 };
+static unsigned ime_rows(void){
+ unsigned height=sheet.id&&sheet.view==EDITOR_CANDIDATE_SHEET?sheet.height:kg_height();
+ unsigned n=(height-112)/20;return n>6?6:n?n:1;
+}
 static void ime_commit(void){
  char text[KI_TEXT+1];int bytes=ki_commit_text(&ime,text);if(bytes<=0)return;const char *s=text;unsigned n=(unsigned)bytes;
  if(ime_target){if(!kw_insert(ime_target==1?&find_text:&replace_text,s,n)){ime.note="Field limit: 63 bytes / input kept";return;}}
@@ -335,9 +341,12 @@ static void selection_rects(unsigned a,unsigned b){
  if(hi==last&&z<cols){if(z)kg_rect(8,40+(hi-top)*line_height,z*cell_width,line_height,0xb4d6f0);hi--;}
  if(lo<=hi)kg_rect(8,40+(lo-top)*line_height,cols*cell_width,(hi-lo+1)*line_height,0xb4d6f0);
 }
-static int draw(void){
- kg_ime_report(ime.scheme,ki_active(&ime),ime.selecting);
- kg_menu_enable(!mode&&!message&&!ki_active(&ime));layout();budget_rows();report();if(ki_active(&ime))return ime_draw();if(mode==1||mode==3)return kp_draw(&picker);if(mode==5)return search_draw();if(mode==6)return kr_draw(&recovery);if(mode==7)return tools_draw();
+static int draw_content(void){
+ if(ki_active(&ime))return ime_draw();
+ if(mode==1||mode==3)return kp_draw(&picker);
+ if(mode==5)return search_draw();
+ if(mode==6)return kr_draw(&recovery);
+ if(mode==7)return tools_draw();
  if(mode==8){unsigned w=kg_width(),h=kg_height();kg_begin();kg_rect(0,0,w,h,0xeaf0f5);kg_label(8,4,"IME / input settings",0x20344a);
   kg_button(2210,8,30,88,24,"Off");kg_button(2211,104,30,96,24,"Romaji");kg_button(2212,208,30,112,24,"JIS kana");
   kg_label(8,64,ime.scheme==KI_ROMAJI?"Selected: Romaji":ime.scheme==KI_KANA?"Selected: JIS kana":"Selected: Off",0x20344a);
@@ -375,10 +384,22 @@ static int draw(void){
  status[n]=0;kw_text(8,h-32,status,(w-16)/8,0x466581);
  kw_label(8,h-16,notice?notice:"Ctrl F:Find H:Replace T:Recovery / Tools",(w-16)/8,0x466581);return kg_present();
 }
+static int draw(void){
+ kg_ime_report(ime.scheme,ki_active(&ime),ime.selecting);
+ kg_menu_enable(!mode&&!message&&!ki_active(&ime));layout();budget_rows();report();
+ if(ime.selecting){
+  kg_sheet_show(&sheet,EDITOR_CANDIDATE_SHEET,KG_WINDOW_POPUP,KU("IME candidates"),400,240);
+ }else if(mode==3){
+  kg_sheet_show(&sheet,mode,KG_WINDOW_DIALOG,KU("Save As"),kg_width()<480?kg_width():480,kg_height()<264?kg_height():264);
+ }else if(mode==2||mode==4){
+  kg_sheet_show(&sheet,mode,KG_WINDOW_DIALOG,KU(mode==2?"Unsaved text":"Replace workspace file?"),344,168);
+ }else kg_sheet_close(&sheet);
+ int e=draw_content();kg_frame_default();return e;
+}
 static int picker_event(const KgEvent *event,int *dirty){
- char name[13];int selected=kp_event(&picker,event,name);
+ char name[13];kg_sheet_target(&sheet);int selected=kp_event(&picker,event,name);kg_frame_default();
  if(!selected)return 0;
- unsigned opening=mode==1;mode=0;*dirty=1;
+ unsigned opening=mode==1;mode=0;kg_sheet_close(&sheet);*dirty=1;
  if(selected<0){cancel_pending();return 0;}
  if(opening){load_file(name,picker.work,picker.folder[0]||picker.volume>1?picker.target:0,picker.volume);return 0;}
  remember_path(save_path,picker.folder[0]?picker.target:0);
@@ -418,6 +439,7 @@ int main(int argc,char **argv){
  }
  int dirty=1,quit=0;
  while(!quit){KgEvent e;int got=kg_poll(&e);editor_stats.heartbeat++;if(got<0)break;
+  if(got&&!kg_sheet_event(&sheet,&e))got=0;
   if((mode==1||mode==3)&&kp_tick(&picker))dirty=1;
   if(mode==6&&kr_tick(&recovery))dirty=1;
   if(got){editor_stats.events++;dirty=1;
@@ -426,7 +448,7 @@ int main(int argc,char **argv){
     if(e.key==10)e.key=EDIT_GET_TEXT;
    }
    /* Resize/focus apply to the document even while a modal owns input. */
-   if(e.type==KG_RESIZE){editor_scroll.dragging=0;drag=0;index_lines(1);}
+   if(e.type==KG_RESIZE&&!kg_event_window()){editor_scroll.dragging=0;drag=0;index_lines(1);}
    if(e.type==KG_FOCUS&&!e.key){drag=0;editor_scroll.dragging=0;}
    if(ime_event(&e)){index_lines(1);}
    else if(e.type==KG_QUIT){if(mode==1||mode==3)kp_close(&picker);if(mode==6)kr_close(&recovery);mode=0;message=0;pending=0;quit=request(1);}
@@ -444,7 +466,7 @@ int main(int argc,char **argv){
    }
    else if(mode==2){if(kw_button(803,&e)||(e.type==KG_KEY&&e.key=='s')){mode=0;quit=save(0);}else if(kw_button(801,&e)||(e.type==KG_KEY&&e.key=='d')){mode=0;unsigned next=pending;pending=0;quit=perform(next);}else if(kw_button(802,&e)||(e.type==KG_KEY&&e.key==27)){mode=0;cancel_pending();}}
    else if(mode==1||mode==3)quit=picker_event(&e,&dirty);
-   else if(mode==4){if(kw_button(811,&e)||(e.type==KG_KEY&&e.key=='r'))quit=commit_save();else if(kw_button(812,&e)||(e.type==KG_KEY&&e.key==27)){mode=0;cancel_pending();}}
+   else if(mode==4){if(kw_button(811,&e)||(e.type==KG_KEY&&e.key=='r')){kg_sheet_close(&sheet);quit=commit_save();}else if(kw_button(812,&e)||(e.type==KG_KEY&&e.key==27)){mode=0;cancel_pending();}}
    else if(message){if(kw_button(627,&e)||(e.type==KG_KEY&&e.key==20))recover_open();else if(kw_dialog(&e))message=0;}
    else if(e.type==KG_KEY&&e.key==16640){ke_set_eol(&doc,0);index_lines(1);}
    else if(e.type==KG_KEY&&e.key==16641){ke_set_eol(&doc,1);index_lines(1);}
@@ -473,5 +495,6 @@ int main(int argc,char **argv){
  }
  if(mode==1||mode==3)kp_close(&picker);
  if(mode==6)kr_close(&recovery);
+ kg_sheet_close(&sheet);
  return kg_close()?3:0;
 }

@@ -13,6 +13,19 @@ int kg_button_color(u32,int,int,int,int,const char *,u32);
 int kg_present(void);
 int kg_poll(KgEvent *);
 int kg_close(void);
+/* Secondary windows belong to this client. Coordinates are relative to the
+ * primary window; window 0 selects the primary for v2 drawing.
+ * A dismissal is delivered with KG_WINDOW_DISMISSED and kg_event_window(). */
+int kg_window_create(const KgWindowSpec *);
+int kg_window_set(unsigned,const KgWindowSpec *);
+int kg_window_destroy(unsigned);
+unsigned kg_event_window(void);
+int kg_frame_target(unsigned window,unsigned width,unsigned height);
+void kg_frame_default(void);
+int kg_line(int,int,int,int,u32);
+int kg_outline(int,int,int,int,u32);
+int kg_clip(int,int,int,int);
+int kg_clip_reset(void);
 int kg_date(unsigned *,unsigned *,unsigned *);
 int kg_capabilities(void);
 int kg_preferences_changed(void);

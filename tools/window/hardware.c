@@ -196,10 +196,35 @@ void gfx_write_span(int x, int y, unsigned segment, u32 offset, unsigned count) 
  * With offscreen disabled, the same transfer restores the live-drag backdrop. */
 static void restore_background(int x, int y, int w, int h);
 void gfx_target(int buffered) { offscreen = packed && buffered; }
+#ifdef KGUI32_DRIVER
+__attribute__((noinline))
+#endif
 void gfx_present(int x, int y, int w, int h) {
     offscreen = 0;
     if (packed) restore_background(x, y, w, h);
 }
+#ifdef KGUI32_DRIVER
+void gfx_cursor_overlay(u32 position,u32 previous){
+    static const u16 edge[16]={0x8000,0xc000,0xe000,0xf000,0xf800,0xfc00,0xfe00,0xff00,
+        0xff80,0xffc0,0xfc00,0xdc00,0x8e00,0x0600,0x0700,0x0300};
+    static const u16 body[16]={0,0,0x4000,0x6000,0x7000,0x7800,0x7c00,0x7e00,
+        0x7f00,0x7c00,0x5800,0x0800,0x0400,0x0200,0x0200,0};
+    unsigned width=gfx_width(),height=gfx_height(),x=position&65535,y=position>>16;
+    unsigned old_x=previous&65535,old_y=previous>>16;
+    /* Page 1 holds the cursor-free scene, even when the pointer crosses a
+     * bank boundary. Only the old cursor rectangle needs to be restored. */
+    if(position!=previous&&old_x<width&&old_y<height)
+        gfx_present(old_x,old_y,width-old_x<16?width-old_x:16,height-old_y<16?height-old_y:16);
+    for(unsigned row=0;row<16&&y+row<height;row++){
+        for(unsigned col=0;col<16&&x+col<width;col++)if(edge[row]&(0x8000u>>col)){
+            unsigned white=!!(body[row]&(0x8000u>>col));
+            u32 at=(y+row)*width+x+col;
+            if(high)cirrus_fill(at*2,1,white?65535:0x2116);
+            else {select_bank(at>>15);put(0xa800,at&32767,white?7:0);}
+        }
+    }
+}
+#endif
 void gfx_preserve(int x,int y,int w,int h) {
     if(x<0){w+=x;x=0;}if(y<0){h+=y;y=0;}
     if(x+w>gfx_width())w=gfx_width()-x;

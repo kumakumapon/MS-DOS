@@ -152,3 +152,44 @@ the version-1 wire layouts. See [BROWSER-SDK.md](BROWSER-SDK.md) for the control
 capability negotiation and directory ABI. SDK1 packages remain supported.
 
 SDK3 adds the temporary editor and reusable picker; see [EDITOR-SDK.md](EDITOR-SDK.md) for lifecycle, keyboard and clipboard contracts.
+
+## Secondary windows and drawing v2
+
+Check `KG_CAP_WINDOWS` and `KG_CAP_DRAW_V2` after `kg_open`. `KgWindowSpec`
+defines the title, client size and position relative to the primary window.
+`kg_window_create` returns a positive window ID. Use that ID with
+`kg_window_set` to update its title and geometry and with `kg_window_destroy`
+to close it. Each app can open four secondary windows. The desktop can hold
+twelve across all running apps.
+
+Ordinary secondary windows accept focus and can be dragged or resized. A
+dialog blocks input to its owner's other windows. A popup closes on an outside
+click. Tooltips display content without taking focus. Each owner can have one
+dialog and one popup. The taskbar groups secondary windows with their primary
+window. Closing the primary or ending the process also releases its windows and
+any in-progress frame.
+
+`kg_poll` keeps the 32-byte event structure. Call `kg_event_window` after a
+successful poll to identify the recipient. The primary has ID 0 for input and
+drawing. Secondary windows receive their own mouse coordinates and resize
+dimensions. The close button and outside-click dismissal publish
+`KG_WINDOW_DISMISSED` with the dismissed ID.
+
+Call `kg_frame_target(id, width, height)` before `kg_begin` to select a v2
+target. Use ID 0 and dimensions 0 to build a v2 frame for the primary window.
+The existing primitive calls are available on v2 frames. `kg_line` accepts
+two endpoints, `kg_outline` draws a one-pixel rectangular border, and
+`kg_clip` and `kg_clip_reset` control the clipping of subsequent commands.
+Clipping also bounds button hit targets. Call `kg_frame_default` to resume
+v1 drawing on the primary window.
+
+The wire uses aligned, length-prefixed records for up to 256 commands or
+8 KiB per frame. Each 1 KiB message carries a frame start, a contiguous range
+of bytes, or a commit. The desktop checks the actual process generation and
+client token for every message. It replaces the displayed frame after the
+complete command list validates. An incomplete or rejected upload leaves the
+previous frame available.
+
+Editor and Images use independent child windows for Save As and save
+confirmation. Editor uses a popup for IME candidates. Both can use the
+original inline controls when connecting to the v1 SDK on older media.

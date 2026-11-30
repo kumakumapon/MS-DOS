@@ -1,3 +1,4 @@
+#include "../sdk/window-ui.h"
 /* Bounded BMP editor; Work writes use the native revision-checked broker. */
 #include "../sdk/kgui.h"
 #include "../sdk/widgets.h"
@@ -210,7 +211,7 @@ static int dialog(void){
   kg_button(27,w-88,h-64,80,28,"Cancel");
  }
  if(message)kw_text(8,h-24,message,(w-16)/8,0x263e58);
- stats();int e=kg_present();if(!e)image_stats.frames++;return e;
+ int e=kg_present();if(!e)image_stats.frames++;return e;
 }
 static void backup(void){undo_image=image;copy(undo_pixels,pixels,image.width*image.height);undo_valid=1;}
 static int publish_paste(KgBmp next){
@@ -256,11 +257,12 @@ static int change(unsigned key){
  else return 0;
  return upload();
 }
-static int draw(void){
+static KgSheet sheet;
+static int draw_content(void){
  kg_menu_enable(!modal);
- if(modal>=5){stats();int e=kp_draw(&picker);if(!e)image_stats.frames++;return e;}
+ if(modal>=5){int e=kp_draw(&picker);if(!e)image_stats.frames++;return e;}
  if(modal)return dialog();
- stats();unsigned w=kg_width(),h=kg_height();kg_begin();kg_rect(0,0,w,h,0xeaf0f5);
+ unsigned w=kg_width(),h=kg_height();kg_begin();kg_rect(0,0,w,h,0xeaf0f5);
  kw_draw_input((KwRect){8,4,160,kg_large_text()?36:28},&filename,focused);image_button(1,176,4,72,28,"Load");image_button(2,w-80,4,72,28,"Close");
  image_button(3,8,40,72,28,"Invert");image_button(4,88,40,72,28,"Flip H");image_button(5,168,40,72,28,"Undo");image_button(6,248,40,80,28,paintmode?"Painting":"Paint");
  kg_rect(8,80,w-16,h-116,0x182c46);
@@ -277,6 +279,15 @@ static int draw(void){
  image_button(7,w-176,h-32,28,24,"-");image_button(8,w-144,h-32,28,24,"+");image_button(9,w-112,h-32,28,24,"V");
  image_button(10,w-80,h-32,72,24,"Save");
  int e=kg_present();if(!e)image_stats.frames++;return e;
+}
+static int draw(void){
+ stats();
+ if(modal==6)
+  kg_sheet_show(&sheet,modal,KG_WINDOW_DIALOG,KU("Save As"),kg_width()<480?kg_width():480,kg_height()<264?kg_height():264);
+ else if(modal==1||modal==3)
+  kg_sheet_show(&sheet,modal,KG_WINDOW_DIALOG,KU(modal==1?"Replace workspace file?":"Unsaved image"),344,168);
+ else kg_sheet_close(&sheet);
+ int e=draw_content();kg_frame_default();return e;
 }
 int main(int argc,char **argv){
  image_focus=(KwFocus){.current=1,.count=sizeof image_controls/sizeof *image_controls};
@@ -299,7 +310,7 @@ int main(int argc,char **argv){
  if(draw()<0)return 2;
  if(fault)*(volatile unsigned *)0x10000=1;
  for(;;){
-  KgEvent v;int got=kg_poll(&v);if(got<0)return 3;image_stats.heartbeat++;unsigned key=0,dirty=0;e=0;
+  KgEvent v;int got=kg_poll(&v);if(got<0)return 3;if(got&&!kg_sheet_event(&sheet,&v))got=0;image_stats.heartbeat++;unsigned key=0,dirty=0;e=0;
   if(got&&v.type==KG_QUIT){
    if(modal>=5)kp_close(&picker);
    if(!image_stats.dirty)break;
@@ -309,7 +320,7 @@ int main(int argc,char **argv){
   }
   if(modal>=5){
    if(kp_tick(&picker))dirty=1;
-   char name[13];int selected=kp_event(&picker,got?&v:0,name);
+   char name[13];kg_sheet_target(&sheet);int selected=kp_event(&picker,got?&v:0,name);kg_frame_default();
    if(got||selected){
     if(selected<0)modal=0;
     if(selected>0){
@@ -317,7 +328,7 @@ int main(int argc,char **argv){
      namecopy(filename.text,name);filename.length=filename.cursor=k32_len(name);
      work=picker.work;open_volume=picker.volume;
      remember_path(open_path,picker.folder[0]||picker.volume>1?picker.target:"");
-     modal=0;e=opening?load():save(0);
+     modal=0;kg_sheet_close(&sheet);e=opening?load():save(0);
      image_stats.error=e<0?-e:0;if(e<0)message=error_text(e);
     }
     dirty=1;
@@ -330,9 +341,9 @@ int main(int argc,char **argv){
     unsigned action=v.type==KG_KEY?v.key:v.type==KG_MOUSE&&(v.key&1)?v.control:0;
     unsigned old=modal;
     if(action==27){if(closing){kg_cancel_close();closing=0;}modal=pending=0;message=0;}
-    else if(old==1&&(action=='R'||action=='r')){e=save(1);if(!e){modal=0;key=pending;pending=~0u;}}
+    else if(old==1&&(action=='R'||action=='r')){kg_sheet_close(&sheet);e=save(1);if(!e){modal=0;key=pending;pending=~0u;}}
     else if(old==3&&(action=='D'||action=='d')){modal=0;key=pending;pending=~0u;}
-    else if(old==3&&(action=='S'||action=='s')){e=save(0);if(!e){modal=0;key=pending;pending=~0u;}}
+    else if(old==3&&(action=='S'||action=='s')){kg_sheet_close(&sheet);e=save(0);if(!e){modal=0;key=pending;pending=~0u;}}
     else if(old==2&&(action=='T'||action=='t'||action=='B'||action=='b'))e=select_candidate(action=='T'||action=='t'?1:2);
     else if(old==4&&(action=='R'||action=='r')&&v.type==KG_MOUSE)e=restore();
     else if(old==4&&action==13)e=restore();
@@ -385,5 +396,5 @@ int main(int argc,char **argv){
  }
  if(handle)kg_surface_destroy(handle);
  if(secondary)kg_surface_destroy(secondary);
- return kg_close()?5:0;
+ kg_sheet_close(&sheet);return kg_close()?5:0;
 }

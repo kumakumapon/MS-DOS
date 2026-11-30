@@ -10,40 +10,111 @@ void kg_menu_state(unsigned enabled,unsigned checked){menu.disabled=~enabled;men
 void kg_menu_labels(const KuPair *labels,unsigned count){menu.labels=labels;menu.label_count=count;}
 unsigned ku_language;static unsigned language_dirty,large_text;
 static KgRequest request;static unsigned reported_ime,token,width,height,surface_handle[2],surface_width[2],surface_height[2];
+static unsigned ticket,event_window,window_events,draw_v2,draw_window,draw_width,draw_height;
+static unsigned frame_bytes,frame_count;
+static int frame_error;
+static u8 *frame;
 static void copy(char *to,const char *from,unsigned n){unsigned i=0;while(from[i]){unsigned k=kt_unit(from+i,from[i+1]?2:1);if(!k)k=1;if(k>=n-i)break;for(unsigned j=0;j<k;j++)to[i+j]=from[i+j];i+=k;}to[i]=0;}
 static int call(unsigned op){request.version=1;request.size=sizeof request;request.operation=op;request.token=token;return k32_call(13,(u32)&request,sizeof request);}
 int kg_open(const char *title,unsigned w,unsigned h){
  if(!(k32_query()&KG_FEATURE))return -38;
  request=(KgRequest){.width=w,.height=h};copy(request.title,title,sizeof request.title);
- int e=call(KG_OPEN);if(e<0)return e;token=e;reported_ime=0;width=request.width;height=request.height;surface_handle[0]=surface_handle[1]=0;kg_subscribe(0);return e;
+ int e=call(KG_OPEN);if(e<0)return e;token=e;reported_ime=draw_v2=event_window=window_events=0;width=request.width;height=request.height;surface_handle[0]=surface_handle[1]=0;kg_subscribe(0);return e;
 }
-void kg_begin(void){request.count=0;request.width=width;request.height=height;}
-static KgDraw *add(unsigned op,int x,int y,int w,int h,u32 color){
- if(request.count==KG_COMMANDS)return 0;
- KgDraw *d=&request.draw[request.count++];*d=(KgDraw){.op=op,.x=x,.y=y,.w=w,.h=h,.color=color};return d;
+
+static int v2_request(unsigned op,unsigned window,unsigned value,const void *data,unsigned bytes){
+ KgV2Header header={op,window,value};
+ kg_transport_copy(request.draw,&header,sizeof header);
+ if(bytes)kg_transport_copy((u8 *)request.draw+sizeof header,data,bytes);
+ if(!++ticket)ticket++;
+ request.width=ticket;request.count=sizeof header+bytes;
+ int e=call(KG_V2_SUBMIT);if(e<0)return e;window_events=1;
+ for(unsigned i=0;i<256;i++){
+  e=call(KG_V2_RESULT);
+  if(e!=-11)return e<0?e:(int)request.height;
+  k32_wait(K32_WAIT_TIME,16);
+ }
+ return -110;
 }
-int kg_rect(int x,int y,int w,int h,u32 c){return add(KG_RECT,x,y,w,h,c)?0:-28;}
-static int draw_text(unsigned op,int x,int y,const char *s,u32 c){KgDraw *d=add(op,x,y,0,0,c);if(!d)return -28;copy(d->text,s,sizeof d->text);return 0;}
+
+int kg_window_create(const KgWindowSpec *spec){return v2_request(KG_WINDOW_CREATE,0,0,spec,sizeof *spec);}
+int kg_window_set(unsigned window,const KgWindowSpec *spec){return v2_request(KG_WINDOW_SET,window,0,spec,sizeof *spec);}
+int kg_window_destroy(unsigned window){return v2_request(KG_WINDOW_DESTROY,window,0,0,0);}
+unsigned kg_event_window(void){return event_window;}
+int kg_frame_target(unsigned window,unsigned w,unsigned h){
+ if(!frame){frame=k32_alloc(KG_V2_FRAME_BYTES);if(!frame)return -12;}
+ draw_v2=1;draw_window=window;draw_width=w?w:width;draw_height=h?h:height;
+ return 0;
+}
+void kg_frame_default(void){draw_v2=0;}
+void kg_begin(void){
+ request.count=frame_bytes=frame_count=0;frame_error=0;
+ request.width=width;request.height=height;
+}
+static int emit(const KgDraw *d){
+ if(!draw_v2){
+  if(request.count==KG_COMMANDS)return -28;
+  request.draw[request.count++]=*d;return 0;
+ }
+ unsigned op=d->op,bytes=sizeof(KgDrawRecord),payload=0;
+ if(op==KG_CLIP_RESET)bytes=4;
+ if(op==KG_TEXT||op==KG_TEXT_DOUBLE||op==KG_BUTTON)payload=(k32_len(d->text)+4)&~3u;
+ if(op==KG_BITMAP_SCALE)payload=12;
+ if(d->x < -32768||d->x>32767||d->y < -32768||d->y>32767||
+    d->w < -32768||d->w>32767||d->h < -32768||d->h>32767)return frame_error=-22;
+ if(frame_count==KG_V2_COMMANDS||bytes+payload>KG_V2_FRAME_BYTES-frame_bytes)return frame_error=-28;
+ KgDrawRecord r={op,bytes+payload,d->x,d->y,d->w,d->h,d->color,d->id};
+ kg_transport_copy(frame+frame_bytes,&r,bytes);
+ if(payload)kg_transport_copy(frame+frame_bytes+bytes,d->text,payload);
+ frame_bytes+=bytes+payload;frame_count++;return 0;
+}
+int kg_rect(int x,int y,int w,int h,u32 c){return emit(&(KgDraw){.op=KG_RECT,.x=x,.y=y,.w=w,.h=h,.color=c});}
+static int draw_text(unsigned op,int x,int y,const char *s,u32 color){
+ KgDraw d={.op=op,.x=x,.y=y,.color=color};copy(d.text,s,sizeof d.text);return emit(&d);
+}
 int kg_text(int x,int y,const char *s,u32 c){return draw_text(KG_TEXT,x,y,s,c);}
 int kg_text_double(int x,int y,const char *s,u32 c){return draw_text(KG_TEXT_DOUBLE,x,y,s,c);}
 unsigned kg_large_text(void){return large_text;}
-int kg_button_color(u32 id,int x,int y,int w,int h,const char *s,u32 color){KgDraw *d=add(KG_BUTTON,x,y,w,h,color);if(!d)return -28;d->id=id;copy(d->text,s,sizeof d->text);return 0;}
+int kg_button_color(u32 id,int x,int y,int w,int h,const char *s,u32 color){
+ KgDraw d={.op=KG_BUTTON,.x=x,.y=y,.w=w,.h=h,.color=color,.id=id};copy(d.text,s,sizeof d.text);return emit(&d);
+}
 int kg_button(u32 id,int x,int y,int w,int h,const char *s){return kg_button_color(id,x,y,w,h,s,DESKTOP_COLOR_SECONDARY_BUTTON);}
-int kg_present(void){if(menu.open)km_draw(&menu);return call(KG_FRAME);}
+static int primitive(unsigned op,int x,int y,int w,int h,u32 c){
+ return draw_v2?emit(&(KgDraw){.op=op,.x=x,.y=y,.w=w,.h=h,.color=c}):-38;
+}
+int kg_line(int x,int y,int x2,int y2,u32 c){return primitive(KG_LINE,x,y,x2,y2,c);}
+int kg_outline(int x,int y,int w,int h,u32 c){return primitive(KG_OUTLINE,x,y,w,h,c);}
+int kg_clip(int x,int y,int w,int h){return primitive(KG_CLIP,x,y,w,h,0);}
+int kg_clip_reset(void){return primitive(KG_CLIP_RESET,0,0,0,0,0);}
+int kg_present(void){
+ if(menu.open&&(!draw_v2||!draw_window))km_draw(&menu);
+ if(!draw_v2)return call(KG_FRAME);
+ if(frame_error)return frame_error;
+ int e=v2_request(KG_DRAW_START,draw_window,frame_bytes,0,0);
+ if(e<0)return e;
+ for(unsigned at=0;at<frame_bytes;){
+  unsigned n=frame_bytes-at;
+  if(n>KG_V2_PACKET_BYTES-sizeof(KgV2Header))n=KG_V2_PACKET_BYTES-sizeof(KgV2Header);
+  e=v2_request(KG_DRAW_PART,draw_window,at,frame+at,n);
+  if(e<0){v2_request(KG_DRAW_CANCEL,draw_window,0,0,0);return e;}
+  at+=n;
+ }
+ return v2_request(KG_DRAW_COMMIT,draw_window,0,0,0);
+}
 int kg_poll(KgEvent *e){int n=call(KG_POLL);if(n>=0){
- *e=request.event;width=request.width;height=request.height;
+ *e=request.event;event_window=n&&window_events?request.count:0;width=request.width;height=request.height;
  unsigned language=!!(e->control&KG_LANGUAGE_JA),large=!!(e->control&KG_LARGE_TEXT);e->control&=~(KG_LANGUAGE_JA|KG_LARGE_TEXT);
  if(large!=large_text){large_text=menu.large=large;language_dirty=1;}
  if(menu.open)km_layout(&menu,height);
  if(language!=ku_language){ku_language=language;language_dirty=1;}
  if(!n&&language_dirty){language_dirty=0;*e=(KgEvent){.type=KG_RESIZE,.width=width,.height=height,.seconds=e->seconds};return 1;}
- if(n){unsigned was=menu.open;int handled=km_event(&menu,e,height);
+ if(n&&!event_window){unsigned was=menu.open;int handled=km_event(&menu,e,height);
   if(was!=menu.open)kg_subscribe(input_flags);
   if(was&&!menu.open&&!handled)language_dirty=1;
   if(handled==1)*e=(KgEvent){.type=KG_RESIZE,.width=width,.height=height,.seconds=e->seconds};
  }
  }return n;}
-int kg_close(void){int e=call(KG_CLOSE);if(!e){token=0;surface_handle[0]=surface_handle[1]=0;}return e;}
+int kg_close(void){int e=call(KG_CLOSE);if(!e){token=draw_v2=0;surface_handle[0]=surface_handle[1]=0;if(frame){k32_free(frame);frame=0;}}return e;}
 int kg_date(unsigned *year,unsigned *month,unsigned *day){
  int result=call(KG_DATE);
  if(result<0)return result;
@@ -60,10 +131,10 @@ void kg_ime_report(unsigned scheme,unsigned composing,unsigned candidates){
  if(value==reported_ime)return;
  request.count=value;if(!call(KG_IME_REPORT))reported_ime=value;
 }
-int kg_capabilities(void){return call(KG_CAPABILITIES);}
+int kg_capabilities(void){int e=call(KG_CAPABILITIES);if(e>=0)window_events=!!(e&KG_CAP_WINDOWS);return e;}
 int kg_subscribe(unsigned flags){input_flags=flags;request.count=flags|KG_INPUT_LANGUAGE|(menu.count?KG_INPUT_MENU:0)|(menu.open?KG_INPUT_TAB|KG_INPUT_MODIFIERS:0);int e=call(KG_SUBSCRIBE);if(e==-22){request.count=flags;e=call(KG_SUBSCRIBE);}return e;}
-unsigned kg_width(void){return width;}
-unsigned kg_height(void){return height;}
+unsigned kg_width(void){return draw_v2?draw_width:width;}
+unsigned kg_height(void){return draw_v2?draw_height:height;}
 
 int kg_clip_set(const char *s,unsigned n){if(n>1024)return -22;for(unsigned i=0;i<n;i++)((char *)request.draw)[i]=s[i];request.count=n;return call(KG_CLIP_SET);}
 int kg_clip_get(char *s,unsigned n){if(n>1024)n=1024;request.count=n;int e=call(KG_CLIP_GET);if(e>0)for(int i=0;i<e;i++)s[i]=((char *)request.draw)[i];return e;}
@@ -147,16 +218,21 @@ int kg_surface_destroy(unsigned handle){int index=surface_index(handle);if(index
 int kg_bitmap(unsigned handle,int x,int y,unsigned sx,unsigned sy,unsigned w,unsigned h){
  int index=surface_index(handle);if(index<0)return -116;
  if(sx>=surface_width[index]||sy>=surface_height[index]||!w||w>surface_width[index]-sx||!h||h>surface_height[index]-sy)return -22;
- KgDraw *d=add(KG_BITMAP,x,y,w,h,sy<<16|sx);if(!d)return -28;d->id=handle;return 0;
+ return emit(&(KgDraw){.op=KG_BITMAP,.x=x,.y=y,.w=w,.h=h,.id=handle,.color=sy<<16|sx});
 }
-
-int kg_bitmap_scaled(unsigned handle,int x,int y,unsigned sx,unsigned sy,unsigned sw,unsigned sh,unsigned dw,unsigned dh){
+static int bitmap_scaled(unsigned handle,int x,int y,unsigned sx,unsigned sy,unsigned sw,unsigned sh,unsigned dw,unsigned dh,const unsigned *clip){
  int index=surface_index(handle);if(index<0)return -116;
  if(sx>=surface_width[index]||sy>=surface_height[index]||!sw||!sh||sw>surface_width[index]-sx||sh>surface_height[index]-sy||!dw||dw>4096||!dh||dh>4096)return -22;
- KgDraw *d=add(KG_BITMAP_SCALE,x,y,dw,dh,sy<<16|sx);if(!d)return -28;d->id=handle;d->text[0]=sw;d->text[1]=sw>>8;d->text[2]=sh;d->text[3]=sh>>8;return 0;
+ KgDraw d={.op=KG_BITMAP_SCALE,.x=x,.y=y,.w=dw,.h=dh,.color=sy<<16|sx,.id=handle};
+ d.text[0]=sw;d.text[1]=sw>>8;d.text[2]=sh;d.text[3]=sh>>8;
+ if(clip)for(unsigned i=0;i<4;i++){d.text[4+i*2]=clip[i];d.text[5+i*2]=clip[i]>>8;}
+ return emit(&d);
+}
+int kg_bitmap_scaled(unsigned handle,int x,int y,unsigned sx,unsigned sy,unsigned sw,unsigned sh,unsigned dw,unsigned dh){
+ return bitmap_scaled(handle,x,y,sx,sy,sw,sh,dw,dh,0);
 }
 int kg_bitmap_scaled_clip(unsigned handle,int x,int y,unsigned sx,unsigned sy,unsigned sw,unsigned sh,unsigned dw,unsigned dh,unsigned cx,unsigned cy,unsigned cw,unsigned ch){
- if(!cw||!ch||cx>=width||cy>=height||cw>width-cx||ch>height-cy)return -22;
- int e=kg_bitmap_scaled(handle,x,y,sx,sy,sw,sh,dw,dh);if(e)return e;
- KgDraw *d=&request.draw[request.count-1];unsigned clip[4]={cx,cy,cw,ch};for(unsigned i=0;i<4;i++){d->text[4+i*2]=clip[i];d->text[5+i*2]=clip[i]>>8;}return 0;
+ unsigned w=kg_width(),h=kg_height();
+ if(!cw||!ch||cx>=w||cy>=h||cw>w-cx||ch>h-cy)return -22;
+ unsigned clip[4]={cx,cy,cw,ch};return bitmap_scaled(handle,x,y,sx,sy,sw,sh,dw,dh,clip);
 }
