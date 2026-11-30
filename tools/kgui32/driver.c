@@ -7,12 +7,12 @@
 #include "../window/hardware.h"
 #include "../window/k386_client.h"
 extern u8 results[1024];extern u32 context[19],loader_request,xms_entry,initialized;
-extern K32Plan loader_plan;extern K32Args loader_args;
+extern K32Plan loader_plan;
 extern int loader_open(void),services_dispatch(void),services_wait(void),host_acquire(void);
 extern void loader_close(void),services_close(void),host_enter(void),host_drop_xms(void);
 extern int gui_copy(u32,void *,unsigned,int),gui_copy_far(u32,unsigned,unsigned),gfx_font_copy(unsigned);
 extern int gfx_glyph_copy(unsigned,u8 [32]);
-extern void gfx_driver_release(void);
+extern void gfx_driver_release(void),gfx_cursor_overlay(u32,u32);
 extern char host_command[128];
 /* Parsed before loader I/O starts; no second conventional command buffer. */
 
@@ -228,6 +228,10 @@ static int dispatch(void){
  case GUI_NOTICE:{extern int kg_take_notice(void);error=b||c?-22:kg_take_notice();break;}
  case GUI_TICKS:error=b||c?-22:(int)input_ticks();break;
  case GUI_PERFORMANCE:error=performance_sample(b,c);break;
+ case GUI_CURSOR:
+  error=(b&65535)>=info.width||(b>>16)>=info.height?-22:0;
+  if(!error)gfx_cursor_overlay(b,c);
+  break;
  case GUI_CAPACITY:error=b>1||c?-22:b?kg_clients_grow():(int)k386_capacity();break;
  case GUI_DISK_ACTIVITY:{
   unsigned ax=0xd39f,activity=0;
@@ -242,6 +246,23 @@ static int dispatch(void){
  case GUI_LANGUAGE:{extern unsigned kg_language;error=b>3||c?-22:0;if(!error)kg_language=b;break;}
  default:gui_record.unknown++;return -38;
  }if(error<0)gui_record.rejected++;return error;
+}
+/* Retire the argument array after the CPL3 information page is built. */
+static __attribute__((noinline)) int prepare_desktop(unsigned *profile){
+ K32Args args;
+ gui_startup_args=&args;
+ if(loader_open()||!(loader_plan.features&16))return 4;
+ const char *option=loader_args.arg[loader_args.argc-1];
+ *profile=4;
+ if(loader_args.argc>1&&option[0]=='/'&&option[1]&&!option[2]){
+  if(option[1]=='4')*profile=K386_CAPACITY_COMPACT4;
+  if((option[1]&~32)=='N')*profile=K386_CAPACITY_DYNAMIC;
+ }
+ tables=mem_alloc(16384);scratch=mem_alloc(GUI_SCRATCH_BYTES+GUI_QUEUE_BYTES+GUI_INPUT_STORAGE);gui_record.tables=tables;gui_record.scratch=scratch;
+ if(!tables||!scratch)return 8;
+ input_far_storage(scratch+(GUI_SCRATCH_BYTES+GUI_QUEUE_BYTES)/16,segment);
+ put(24,((u32)tables*16+4095)&~4095u);
+ return host_acquire()?(int)get(16):0;
 }
 int gui_main(void){
  for(unsigned i=0;i<16;i++)*(volatile u8 *)(0xd500+i)=0xa5;
@@ -261,18 +282,9 @@ int gui_main(void){
  for(unsigned i=0;i<n;i++)host_command[i]=mem_get(bx,0x81+i);
  host_command[n]=0;
  if(!n){const char *s="KGUI32.EXE";for(unsigned i=0;;i++){host_command[i]=s[i];if(!s[i])break;}}
- if(loader_open()||!(loader_plan.features&16)){gui_record.error=4;goto cleanup;}
- const char *option=loader_args.arg[loader_args.argc-1];
- unsigned profile=4;
- if(loader_args.argc>1&&option[0]=='/'&&option[1]&&!option[2]){
-  if(option[1]=='4')profile=K386_CAPACITY_COMPACT4;
-  if((option[1]&~32)=='N')profile=K386_CAPACITY_DYNAMIC;
- }
- tables=mem_alloc(16384);scratch=mem_alloc(GUI_SCRATCH_BYTES+GUI_QUEUE_BYTES+GUI_INPUT_STORAGE);gui_record.tables=tables;gui_record.scratch=scratch;
- if(!tables||!scratch){gui_record.error=8;goto cleanup;}
- input_far_storage(scratch+(GUI_SCRATCH_BYTES+GUI_QUEUE_BYTES)/16,segment);
- put(24,((u32)tables*16+4095)&~4095u);
- if(host_acquire()){gui_record.error=get(16);goto cleanup;}
+ unsigned profile;
+ int load=prepare_desktop(&profile);gui_startup_args=0;
+ if(load){gui_record.error=load;goto cleanup;}
  manager=k386_probe();
  if(k386_capacity()==2&&(manager||profile!=4)){
   int error=k386_capacity_request(profile);

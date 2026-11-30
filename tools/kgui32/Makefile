@@ -51,7 +51,9 @@ $(BUILD)/crt.o: $(K32)/sdk/crt1.S | $(BUILD)
 	as --32 $< -o $@
 $(BUILD)/shell-ui.o: shell-ui.c shell-ui.h scene.h | $(BUILD)
 	$(CC) $(CFLAGS) -m32 -c $< -o $@
-$(BUILD)/desktop.elf: $(BUILD)/shell-ui.o $(BUILD)/terminal-video.o $(BUILD)/desktop.o $(BUILD)/scene.o $(BUILD)/gallery.o $(BUILD)/surface.app.o $(BUILD)/crt.o $(K32)/sdk/app.ld
+$(BUILD)/draw-v2.o: draw-v2.c draw-v2.h | $(BUILD)
+	$(CC) $(CFLAGS) -m32 -c $< -o $@
+$(BUILD)/desktop.elf: $(BUILD)/draw-v2.o $(BUILD)/shell-ui.o $(BUILD)/terminal-video.o $(BUILD)/desktop.o $(BUILD)/scene.o $(BUILD)/gallery.o $(BUILD)/surface.app.o $(BUILD)/crt.o $(K32)/sdk/app.ld
 	ld -m elf_i386 --gc-sections -T $(K32)/sdk/app.ld $(filter %.o,$^) -o $@
 $(BUILD)/KGUI32.EXE: $(BUILD)/desktop.elf $(K32)/package.py Makefile
 	python3 $(K32)/package.py $< $@ --abi 257 --features 23 --gui --compact --heap-budget 2097152
@@ -322,3 +324,20 @@ $(BUILD)/layout.o: layout.c layout.h | $(BUILD)
 $(BUILD)/desktop.elf: $(BUILD)/layout.o
 
 $(addprefix $(BUILD)/,driver.o clients.o client-policy.o sessions.o loader.broker.o elf.broker.o services.broker.o services-dos.broker.o hardware.o memory.o cirrus.o dos.o core.o client.o verified-disk.o image-clipboard.native.o proof.o document.o surface.native.o video-policy.o): Makefile
+
+$(BUILD)/window-ui.o: sdk/window-ui.c sdk/window-ui.h | $(BUILD)
+	$(CC) $(CFLAGS) -m32 -c $< -o $@
+$(BUILD)/editor.elf $(BUILD)/image.elf: $(BUILD)/window-ui.o
+
+$(BUILD)/window-test.elf: $(BUILD)/window-test.app.o $(BUILD)/sdk.o $(BUILD)/crt.o $(BUILD)/i18n.o $(BUILD)/menu.o $(BUILD)/menu-draw.o $(BUILD)/widgets.o $(BUILD)/widgets-draw.o $(K32)/sdk/app.ld
+	ld -m elf_i386 --gc-sections -T $(K32)/sdk/app.ld $(filter %.o,$^) -o $@
+$(BUILD)/KGWTEST.EXE: $(BUILD)/window-test.elf $(K32)/package.py
+	python3 $(K32)/package.py $< $@ --abi 257 --features 39 --client --compact --heap-budget 65536
+all: $(BUILD)/KGWTEST.EXE
+
+$(BUILD)/test-draw-v2: test-draw-v2.c draw-v2.c draw-v2.h sdk/protocol.h sdk/text.h | $(BUILD)
+	$(CC) -Wall -Wextra -Werror -fsanitize=address,undefined test-draw-v2.c draw-v2.c -o $@
+test-draw-v2-run: $(BUILD)/test-draw-v2
+	$(BUILD)/test-draw-v2
+test: test-draw-v2-run
+.PHONY: test-draw-v2-run

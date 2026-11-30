@@ -8,6 +8,13 @@
 #endif
 enum {K32_INFO=0xbfd000,K32_ALLOCS=64,K32_FILES=8};
 typedef struct {u32 argc;char arg[8][64];u32 budget;} K32Args;
+#ifdef K32_GUI
+/* Only the dedicated desktop uses these arguments once, before it runs. */
+extern K32Args *gui_startup_args;
+#define loader_args (*gui_startup_args)
+#else
+extern K32Args loader_args;
+#endif
 /* Window page index of the first page and page count; 16 bits keep the resident task state small. */
 typedef struct {u16 first,pages;} K32Allocation;
 typedef struct {u32 base,limit;K32Allocation block[K32_ALLOCS];} K32Heap;

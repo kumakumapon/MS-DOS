@@ -1,6 +1,10 @@
 /* Real-mode file and XMS broker. User code never calls DOS directly. */
 #include "services.h"
+#ifdef K32_GUI
+K32Args *gui_startup_args;
+#else
 K32Args loader_args K32_STATE;
+#endif
 extern u8 results[1024];
 extern u32 xms_entry;
 extern int services_start(void);

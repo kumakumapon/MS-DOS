@@ -64,8 +64,8 @@ int main(void){
   filename=(KwInput){.text="SAMPLE.BMP",.length=10,.cursor=10};
   rescue=(KwInput){.text="RESCUED.BMP",.length=11,.cursor=11};
   for(unsigned mode=0;mode<=4;mode++){
-   modal=mode;message=0;assert(!draw());
-   message="Inspect TMP/BAK / original kept";assert(!draw());
+   modal=mode;message=0;assert(!draw_content());
+   message="Inspect TMP/BAK / original kept";assert(!draw_content());
   }
  }
  KmItem items[KM_MAX];for(unsigned i=0;i<KM_MAX;i++)items[i]=(KmItem){"Save As",KG_KEY,19,0};

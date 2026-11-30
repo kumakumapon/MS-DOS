@@ -24,6 +24,8 @@ static Rect damage_bounds(Scene *s){
 }
 static void check(int width,int height){
  Scene s;scene_init(&s,width,height);s.damage_count=0;
+ mouse(&s,GUI_MOTION,20,60,0);
+ assert(s.mx==20&&s.my==60&&!s.damage_count);
  /* A release can carry the last motion: never leave a stuck drag or an old
   * rectangle, including odd indexed-colour coordinates. */
  mouse(&s,GUI_BUTTON,70,75,1);assert(s.drag==1);

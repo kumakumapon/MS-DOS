@@ -95,3 +95,19 @@ High moves validate both ranges, lock any low handle, pair the old driver's A20
 reference, and use 386 protected copies of at most 32 KiB with exact restoration
 of CR0/GDTR/segments/IF. No DOS/BIOS is called in protected mode. XMS 2 total and
 largest queries combine the two pools without claiming they are contiguous.
+
+## Window composition
+
+The desktop retains native-colour pixels for graphical client areas in a
+448 KiB cache within its existing XMS heap. Moving a window can reuse these
+pixels. Frame commits, image changes, resizing and theme changes refresh the
+affected entries. The desktop evicts the least recently used canvases when
+the cache fills or another desktop allocation needs room. Retained commands
+remain available for replay. Large canvases can render directly into a
+composition stripe.
+
+The hardware back page holds the composition without the mouse cursor. A
+pointer-only move restores the old cursor rectangle from that page and draws
+the new cursor on the visible page. Scene paints and cursor moves have separate
+diagnostic counters, with scene painting and input latency reported through
+`KGPERF01`.

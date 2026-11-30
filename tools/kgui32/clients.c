@@ -30,7 +30,10 @@ void kg_process_tick(void){
  for(unsigned id=0;id<k386_capacity();id++)if(mask&(1u<<id)){K386Usage u;if(k386_usage(id,&u)){owned[id]=1;owned_generation[id]=u.generation;kg_clients_command(id,"",1);}}
 }
 
-static KgClient client;static unsigned arena,self,host_segment,installed,base_slots;
+/* The request and client staging record share the loader page. Reload this
+ * staging record after DOS or scheduling calls that may reenter the bridge. */
+#define client (*(KgClient *)(loader_buffer+KG_CLIENT_META))
+static unsigned arena,self,host_segment,installed,base_slots;
 static u16 client_page[K386_SLOT_LIMIT];
 #define META KG_CLIENT_META
 _Static_assert(sizeof(KgRequest)<=META&&sizeof(KgClient)<=4096-META,"private per-slot far metadata");
@@ -133,7 +136,7 @@ void kg_dispatch(void){
  if(!owned[id]||owned_generation[id]!=p.generation){p.result=-1;goto done;}
  KgRequest *r=(KgRequest *)loader_buffer;
  mem_copy(self,(unsigned)r,host_segment,p.request,KG_REQUEST_HEADER);
- unsigned input=kg_request_bytes(r->operation);if(input>KG_REQUEST_HEADER)mem_copy(self,(unsigned)r+KG_REQUEST_HEADER,host_segment,p.request+KG_REQUEST_HEADER,input-KG_REQUEST_HEADER);
+ unsigned input=kg_input_bytes(r);if(input>KG_REQUEST_HEADER)mem_copy(self,(unsigned)r+KG_REQUEST_HEADER,host_segment,p.request+KG_REQUEST_HEADER,input-KG_REQUEST_HEADER);
  kg_transfer.request_bytes+=input;
  extern volatile GuiDriverRecord gui_record;
  p.result=kg_policy(&client,r,p.generation,&serial,gui_record.width,gui_record.height);
@@ -146,6 +149,8 @@ void kg_dispatch(void){
   if(r->operation==KG_DATE)p.result=(int)dos_date;
   if(r->operation==KG_CLOSE)kg_image_clip_drop(id+1,p.generation);
   if(r->operation>=KG_IMAGE_COPY_BEGIN&&r->operation<=KG_RECENT_MOVE)p.result=kg_image_clip_request(r,id+1,p.generation);
+  extern int kg_v2_transport(KgRequest *,unsigned,u32,int);
+  if(r->operation>=KG_V2_SUBMIT||r->operation==KG_CAPABILITIES)p.result=kg_v2_transport(r,id,p.generation,p.result);
   if(r->operation==KG_UI_FORMAT)p.result=(int)kg_ui_format;
   if(r->operation==KG_NOTIFY){
    if(notice_count==sizeof notices)kg_take_notice();
@@ -194,11 +199,11 @@ int kg_clients_event(u32 pointer,unsigned bytes){
  if(!owned[id]||owned_generation[id]!=r->generation)return -1;
  if(c->generation!=r->generation||!c->token||c->token!=r->token)return -116;
  KgEvent v=r->event;
- if(v.type<KG_KEY||v.type>KG_QUIT)return -22;
+ if(v.type<KG_KEY||v.type>KG_WINDOW_DISMISSED)return -22;
  if(v.type==KG_KEY&&(v.control&~7u))return -22;
  if(v.type==KG_RESIZE&&(v.width<1||v.width>784||v.height<1||v.height>416))return -22;
  if((v.type==KG_POINTER||v.type==KG_MOUSE)&&(v.x < -800||v.x>800||v.y < -600||v.y>600||v.key>7))return -22;
- v.seconds=seconds;kg_enqueue(c,&v);save(id);publish(id);return 0;
+ v.seconds=r->count;kg_enqueue(c,&v);save(id);publish(id);return 0;
 }
 
 int kg_clients_close_guard(void){for(unsigned i=0;i<k386_capacity();i++){load(i);if(client.token&&(client.input_flags&KG_INPUT_CLOSE))return 1;}return 0;}

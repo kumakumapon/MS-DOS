@@ -220,8 +220,7 @@ int scene_event(Scene *s,const GuiEvent *e){
   return ACT_NONE;
  }
  int down=(e->buttons&1)&&!(s->buttons&1);
- scene_damage(s,(Rect){s->mx,s->my,17,19});s->mx=e->x;s->my=e->y;
- scene_damage(s,(Rect){s->mx,s->my,17,19});s->buttons=e->buttons;
+ s->mx=e->x;s->my=e->y;s->buttons=e->buttons;
  if(s->resize){
   GuiWindow *w=&s->window[s->resize-1];scene_damage(s,covered(w));
   w->r.w=clamp(s->mx-w->r.x+s->dx,360,s->width-w->r.x-8);

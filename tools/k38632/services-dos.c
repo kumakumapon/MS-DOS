@@ -9,7 +9,6 @@ extern u8 results[1024],loader_buffer[4096];
 extern u32 context[19],loader_request,xms_entry;
 extern u8 loader_map[1024];
 extern K32Plan loader_plan;
-extern K32Args loader_args;
 extern int loader_write(void);
 static K32Heap heap K32_STATE;
 static struct {u32 token,position,size;int handle;} files[K32_FILES] K32_STATE;
@@ -465,7 +464,7 @@ int services_dispatch(void){
   if(c!=sizeof(KgRequest))return -22;
   if(!k32_user_access(loader_map,b,c,1))return -14;
   if(!transfer(b-K32_BASE,loader_buffer,KG_REQUEST_HEADER,0))return -5;
-  unsigned input=kg_request_bytes(((KgRequest *)loader_buffer)->operation);
+  unsigned input=kg_input_bytes((KgRequest *)loader_buffer);
   if(input>KG_REQUEST_HEADER&&!transfer(b-K32_BASE+KG_REQUEST_HEADER,loader_buffer+KG_REQUEST_HEADER,input-KG_REQUEST_HEADER,0))return -5;
   int e=host_graphics(loader_buffer,1);
   if(e>=0&&!transfer(b-K32_BASE,loader_buffer,kg_reply_bytes(((KgRequest *)loader_buffer)->operation),1))return -5;

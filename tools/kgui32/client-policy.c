@@ -4,7 +4,7 @@
 #include "sdk/text.h"
 static int text(const char *p,unsigned n){return kt_cstr(p,n)>=0;}
 int kg_validate(const KgRequest *r,unsigned width,unsigned height){
- if(r->version!=1||r->size!=sizeof *r||r->operation<KG_OPEN||r->operation>KG_UI_FORMAT)return -22;
+ if(r->version!=1||r->size!=sizeof *r||r->operation<KG_OPEN||r->operation>KG_V2_RESULT)return -22;
  if(r->operation==KG_OPEN)return r->width<160||r->width>640||r->height<80||r->height>400||!r->title[0]||!text(r->title,32)?-22:0;
  if(r->operation==KG_SUBSCRIBE&&(r->count&~(KG_CAP_SUPPORTED|KG_INPUT_LANGUAGE|KG_INPUT_MENU)))return -22;
  if(r->operation==KG_EDIT_DOCUMENT){char command[64];return kg_document_command(r->count,r->title,command);}
@@ -82,18 +82,19 @@ int kg_policy(KgClient *c,KgRequest *r,u32 generation,u32 *serial,unsigned width
  }
  r->event=(KgEvent){0};
  if(c->count){r->event=c->event[c->head];c->head=(c->head+1)%KG_EVENTS;c->count--;}
- r->width=c->width;r->height=c->height;return r->event.type?1:0;
+ r->width=c->width;r->height=c->height;r->count=r->event.seconds;return r->event.type?1:0;
 }
 void kg_enqueue(KgClient *c,const KgEvent *e){
  if(!c->token)return;
- if(e->type==KG_RESIZE){c->width=e->width;c->height=e->height;}
- /* Coalesce motion and reserve space for releases/keys. SDK1 never opts in. */
- if(e->type==KG_POINTER){
-  if(!(c->input_flags&KG_INPUT_MOTION))return;
-  if(c->count&&c->event[(c->head+c->count-1)%KG_EVENTS].type==KG_POINTER){c->event[(c->head+c->count-1)%KG_EVENTS]=*e;return;}
-  if(c->count>=KG_EVENTS-2){c->dropped++;return;}
+ if(e->type==KG_RESIZE&&!e->seconds){c->width=e->width;c->height=e->height;}
+ /* Coalesce adjacent events only when addressed to the same window. */
+ int motion=e->type==KG_POINTER;
+ if(motion&&!(c->input_flags&KG_INPUT_MOTION))return;
+ if(c->count&&(motion||e->type==KG_RESIZE)){
+  KgEvent *last=&c->event[(c->head+c->count-1)%KG_EVENTS];
+  if(last->type==e->type&&last->seconds==e->seconds){*last=*e;return;}
  }
- if(c->count&&e->type==KG_RESIZE&&c->event[(c->head+c->count-1)%KG_EVENTS].type==KG_RESIZE){c->event[(c->head+c->count-1)%KG_EVENTS]=*e;return;}
+ if(motion&&c->count>=KG_EVENTS-2){c->dropped++;return;}
  if(c->count==KG_EVENTS){c->head=(c->head+1)%KG_EVENTS;c->count--;c->dropped++;}
  unsigned at=(c->head+c->count++)%KG_EVENTS;c->event[at]=*e;
  if(e->type==KG_KEY&&!(c->input_flags&KG_INPUT_MODIFIERS))c->event[at].control=0;

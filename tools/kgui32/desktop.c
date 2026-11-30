@@ -1,6 +1,7 @@
 /* Original flat-pointer GUI: composition, cursor, hit testing and window state
  * execute only in CPL3 protected mode. No physical VRAM or I/O mapping. */
 #include "scene.h"
+#include "draw-v2.h"
 #include "shell-ui.h"
 #include "layout.h"
 #include "sdk/preferences.h"
@@ -24,6 +25,8 @@ typedef struct {u32 magic,version,frames,events,mx,my,x0,y0,x1,y1,active,drag,pr
  u32 video_magic,video_cache,video_stride,video_generation,video_revision,video_valid;
  u32 surfaces_version,extra_meta,extra_pixels,extra_stride,surface_budget;
  u32 window_magic,window_table,window_stride,window_count,window_result;
+ u32 layers_magic,layers,layers_stride,layers_capacity,primary_frames,layer_focus;
+ u32 cache_magic,cache_bytes,cache_hits,cache_builds,cache_evictions,cursor_updates,scene_paints;
 } GuiState;
 volatile GuiState gui_state __attribute__((used,section(".data.gui_state")))={.magic=0x3147554b,.version=1,.terminal_magic=0x3254474b};
 static GuiInfo info;static Scene scene;static u8 font[95*16];
@@ -38,7 +41,10 @@ static GuiStatus desktop_status;
 static unsigned desktop_slots,desktop_ime,input_pending,input_sample;
 static KgPreferences preferences;
 static const Rect status_rect={96,0,180,32};
+static void invalidate_canvases(void);
+static void *desktop_alloc(unsigned);
 static void apply_preferences(void){
+ invalidate_canvases();
  ku_language=preferences.language;
  k32_call(GUI_LANGUAGE,ku_language|(preferences.large<<1),0);
  k32_call(GUI_OPTIONS,preferences.keyboard,preferences.mouse|(preferences.date<<2)|(preferences.time<<4));
@@ -62,10 +68,11 @@ static struct {u32 code;u8 bitmap[32];} glyph_cache[128];
 static unsigned glyph_slot;
 enum { PAINT_ROWS=128 };
 static u8 framebuffer[800*PAINT_ROWS*2] __attribute__((aligned(2)));
+static u8 *paint_target;
 static u8 bitmap_cube5[32],bitmap_cube6[64];
 static Rect clip,tile;
 static unsigned tile_pitch;
-static inline u8 *pixel(int x,int y){return framebuffer+(y-tile.y)*tile_pitch+(x-tile.x)*info.bpp;}
+static inline u8 *pixel(int x,int y){return paint_target+(y-tile.y)*tile_pitch+(x-tile.x)*info.bpp;}
 static int in_clip(Rect r){return r.w>0&&r.h>0&&r.x<clip.x+clip.w&&r.y<clip.y+clip.h&&r.x+r.w>clip.x&&r.y+r.h>clip.y;}
 static GuiSessionView initial_views[4],*views,session_stage;
 static int errors[K386_SLOT_LIMIT],editing[K386_SLOT_LIMIT],lengths[K386_SLOT_LIMIT];
@@ -95,7 +102,7 @@ static void refresh_video(unsigned id,const GuiSessionView *v){
  if(video_read(id,v,0,&meta,sizeof meta)||meta.version!=1||meta.size!=sizeof meta)return;
  KvCanvas *old=video_cache[id];
  if(kt_video_extra(&meta)){
-  if(!video_stage)video_stage=k32_alloc(sizeof *video_stage);
+  if(!video_stage)video_stage=desktop_alloc(sizeof *video_stage);
   if(!video_stage)return;
   meta.text_cursor=(meta.text_start+v->row*meta.text_pitch+v->column)&4095;
   video_stage->meta=meta;
@@ -117,10 +124,54 @@ static KgRequest initial_clients[4],*clients,client_io;
 static KgImage images[K386_SLOT_LIMIT],extra_images[K386_SLOT_LIMIT];
 static u16 *image_pixels[K386_SLOT_LIMIT][2],*extra_pixels[K386_SLOT_LIMIT][2];
 static unsigned exit_pending,closing_slot;
-static KgDesktopShared shared;
+static KgDesktopSharedV2 shared;
+_Static_assert((unsigned)KG_V2_SLOTS==(unsigned)K386_SLOT_LIMIT,"mailboxes cover every owned process");
+
+enum { CHILD_LIMIT=12, CHILD_PER_OWNER=4, CHILD_BORDER=4, CHILD_TITLE=30 };
+typedef struct {
+ u32 id,owner,generation,token,kind,z;
+ Rect relative,bounds;
+ KgDrawFrame frame;
+ char title[32];
+} ChildWindow;
+static ChildWindow children[CHILD_LIMIT];
+static KgDrawFrame primary_frames[K386_SLOT_LIMIT];
+static u32 child_focus[K386_SLOT_LIMIT],child_z;
+static int layers_active;
+static unsigned child_capture,child_capture_owner,child_pointer,child_swallow;
+static int child_dx,child_dy;
+enum { CHILD_INPUT=1,CHILD_DRAG,CHILD_RESIZE };
+
 static unsigned scale_xmap[800];
 static u32 close_generation[K386_SLOT_LIMIT],close_token[K386_SLOT_LIMIT],close_cancel[K386_SLOT_LIMIT];
 static unsigned capture,capture_generation,capture_token;
+enum { CANVAS_CACHE_LIMIT=448*1024, CANVAS_CACHE_COUNT=K386_SLOT_LIMIT+CHILD_LIMIT };
+typedef struct {u8 *pixels;unsigned bytes,width,height,last,dirty;} CanvasCache;
+static CanvasCache canvas_cache[CANVAS_CACHE_COUNT];
+static unsigned canvas_used,canvas_clock;
+static void drop_canvas(CanvasCache *c){
+ if(!c->pixels)return;
+ k32_free(c->pixels);canvas_used-=c->bytes;*c=(CanvasCache){0};
+}
+static int evict_canvas(void){
+ CanvasCache *old=0;
+ for(unsigned i=0;i<CANVAS_CACHE_COUNT;i++){
+  CanvasCache *c=&canvas_cache[i];
+  if(c->pixels&&(!old||c->last<old->last))old=c;
+ }
+ if(!old)return 0;
+ drop_canvas(old);gui_state.cache_evictions++;return 1;
+}
+static void invalidate_canvases(void){for(unsigned i=0;i<CANVAS_CACHE_COUNT;i++)canvas_cache[i].dirty=1;}
+static void invalidate_owner(unsigned owner){
+ canvas_cache[owner].dirty=1;
+ for(unsigned i=0;i<CHILD_LIMIT;i++)if(children[i].id&&children[i].owner==owner)canvas_cache[K386_SLOT_LIMIT+i].dirty=1;
+}
+static void *desktop_alloc(unsigned bytes){
+ void *p;
+ while(!(p=k32_alloc(bytes))&&evict_canvas()){}
+ return p;
+}
 static int equal(const char *,const char *);
 static void restore_app_layout(unsigned id,const char *program){
  if(!layout_available)return;
@@ -130,6 +181,11 @@ static void restore_app_layout(unsigned id,const char *program){
 }
 static void refresh_graphical(unsigned);
 static int client_event(unsigned,const KgEvent *);
+static int client_event_to(unsigned,unsigned,const KgEvent *);
+static void drop_child_owner(unsigned);
+static void sync_children(void);
+static int process_mailboxes(void);
+static int handle_child_event(const GuiEvent *);
 static void follow_cursor(unsigned);
 /* Grow the UI's private table before claiming a slot. Existing window IDs,
  * Z order and retained frames survive reallocating the table. */
@@ -139,7 +195,7 @@ static int reserve_windows(unsigned count){
  unsigned limit=(scene.reserved_windows-2)*2;
  if(limit<count)limit=count;
  if(limit>K386_SLOT_LIMIT)limit=K386_SLOT_LIMIT;
- GuiWindow *rows=k32_alloc((limit+2)*(sizeof(GuiWindow)+sizeof(int))+limit*(sizeof(GuiSessionView)+sizeof(KgRequest)));
+ GuiWindow *rows=desktop_alloc((limit+2)*(sizeof(GuiWindow)+sizeof(int))+limit*(sizeof(GuiSessionView)+sizeof(KgRequest)));
  if(!rows)return -8;
  int *order=(int *)(rows+limit+2);
  GuiSessionView *new_views=(GuiSessionView *)(order+limit+2);
@@ -237,8 +293,9 @@ static void refresh(void){
  }
  terminal_report();
 }
-static int client_event(unsigned id,const KgEvent *e){
- client_io=(KgRequest){.version=1,.size=sizeof client_io,.slot=id,.generation=views[id].generation,.token=clients[id].token,.event=*e};
+static int client_event(unsigned id,const KgEvent *e){return client_event_to(id,0,e);}
+static int client_event_to(unsigned id,unsigned window,const KgEvent *e){
+ client_io=(KgRequest){.version=1,.size=sizeof client_io,.slot=id,.generation=views[id].generation,.token=clients[id].token,.count=window,.event=*e};
  return k32_call(GUI_CLIENT_EVENT,(u32)&client_io,sizeof client_io);
 }
 static void discard_pixels(u16 **banks){
@@ -250,7 +307,7 @@ static int receive_surface(unsigned id,unsigned secondary){
  unsigned back=1-im->front,op=client_io.operation;
  if(op==KG_SURFACE_UPLOAD&&im->revision!=client_io.revision&&!banks[back]&&
     im->handle==kg_surface_word(&client_io,0)&&im->token==client_io.token&&im->generation==client_io.generation)
-  banks[back]=k32_alloc(im->width*im->height*2);
+  banks[back]=desktop_alloc(im->width*im->height*2);
  int e=kg_surface_receive_n(im,banks[back],secondary?KG_SURFACE_EXTRA_PIXELS:KG_SURFACE_PIXELS,&client_io,views[id].generation,client_io.token);
  if(!e){
   if(op==KG_SURFACE_CREATE||op==KG_SURFACE_DESTROY)discard_pixels(banks);
@@ -270,13 +327,18 @@ static void refresh_graphical(unsigned id){
   int e=receive_surface(id,secondary);
   if(!e){GuiSurfaceAck ack={1,sizeof ack,id,client_io.generation,client_io.token,client_io.revision};e=k32_call(GUI_SURFACE_ACK,(u32)&ack,sizeof ack);}
   if(e)errors[id]=e;
-  else if(client_io.operation==KG_SURFACE_DESTROY||(image->valid&&image->uploaded==image->width*image->height*2))scene_window_damage(&scene,id+2,scene.window[id+2].r);
+  else if(client_io.operation!=KG_SURFACE_UPLOAD||(image->valid&&image->uploaded==image->width*image->height*2)){
+   invalidate_owner(id);scene_window_damage(&scene,id+2,scene.window[id+2].r);
+   for(unsigned i=0;i<CHILD_LIMIT;i++)if(children[i].id&&children[i].owner==id)scene_damage(&scene,children[i].bounds);
+  }
   return;
  }
  if(!client_io.token||client_io.generation!=views[id].generation||!views[id].owned){
   discard_pixels(image_pixels[id]);discard_pixels(extra_pixels[id]);
   images[id]=extra_images[id]=(KgImage){0};
  }
+ if(clients[id].token&&(clients[id].token!=client_io.token||clients[id].generation!=client_io.generation))
+  drop_child_owner(id);
  if(close_token[id]){
   if(close_generation[id]!=views[id].generation||close_generation[id]!=client_io.generation||close_cancel[id]!=client_io.event.key||(client_io.token&&client_io.token!=close_token[id]))close_token[id]=0;
   else if(!client_io.token){scene_close(&scene,id+2);close_token[id]=0;capture=0;}
@@ -298,9 +360,172 @@ static void refresh_graphical(unsigned id){
  if(!client_io.operation&&clients[id].token==client_io.token&&clients[id].generation==client_io.generation&&client_io.token){clients[id].event=client_io.event;return;}
  if(clients[id].revision!=client_io.revision||clients[id].generation!=client_io.generation||clients[id].token!=client_io.token){
   if(yes&&scene.window[id+2].open&&!scene.window[id+2].hidden)scene_window_damage(&scene,id+2,scene.window[id+2].r);
+  if(client_io.operation==KG_FRAME&&primary_frames[id].front){
+   k32_free(primary_frames[id].front);primary_frames[id].front=0;primary_frames[id].bytes=0;
+  }
+  canvas_cache[id].dirty=1;
   clients[id]=client_io;
  }
 }
+static Rect child_content(const ChildWindow *w){
+ return (Rect){w->bounds.x+CHILD_BORDER,w->bounds.y+CHILD_TITLE,w->relative.w,w->relative.h};
+}
+static Rect child_damage(Rect r){
+ if(r.w){r.w+=5;r.h+=5;}
+ return r;
+}
+static int point_in(Rect r,int x,int y){return x>=r.x&&y>=r.y&&x-r.x<r.w&&y-r.y<r.h;}
+static int limit(int n,int low,int high){return n<low?low:n>high?high:n;}
+static ChildWindow *find_child(unsigned id,unsigned owner){
+ if(id)for(unsigned i=0;i<CHILD_LIMIT;i++)if(children[i].id==id&&children[i].owner==owner)return &children[i];
+ return 0;
+}
+static Rect locate_child(const ChildWindow *w){
+ const GuiWindow *root=&scene.window[w->owner+2];
+ if(!root->open||root->hidden)return (Rect){0};
+ int width=w->relative.w+2*CHILD_BORDER,height=w->relative.h+CHILD_TITLE+CHILD_BORDER;
+ int x=limit(root->r.x+w->relative.x,8,(int)info.width-width-8);
+ int y=limit(root->r.y+w->relative.y,40,(int)info.height-height-40);
+ return (Rect){x,y,width,height};
+}
+static void sync_children(void){
+ for(unsigned i=0;i<CHILD_LIMIT;i++)if(children[i].id){
+  ChildWindow *w=&children[i];
+  Rect next=locate_child(w);
+  if(!same_rect(w->bounds,next)||layers_active!=scene.active){
+   scene_damage(&scene,child_damage(w->bounds));w->bounds=next;
+   scene_damage(&scene,child_damage(next));
+  }
+ }
+ layers_active=scene.active;
+ gui_state.layer_focus=scene.active>=2?child_focus[scene.active-2]:0;
+}
+static void drop_frame(KgDrawFrame *f){
+ if(f->front)k32_free(f->front);
+ if(f->staging)k32_free(f->staging);
+ *f=(KgDrawFrame){0};
+}
+static void destroy_child(ChildWindow *w){
+ unsigned owner=w->owner,id=w->id;
+ scene_damage(&scene,child_damage(w->bounds));
+ if(child_focus[owner]==id)child_focus[owner]=0;
+ if(child_capture==id)child_capture=0;
+ drop_canvas(&canvas_cache[K386_SLOT_LIMIT+(w-children)]);
+ drop_frame(&w->frame);*w=(ChildWindow){0};
+}
+static void drop_child_owner(unsigned owner){
+ for(unsigned i=0;i<CHILD_LIMIT;i++)if(children[i].id&&children[i].owner==owner)destroy_child(&children[i]);
+ drop_canvas(&canvas_cache[owner]);
+ drop_frame(&primary_frames[owner]);
+}
+static unsigned child_min_width(unsigned kind){return kind==KG_WINDOW_DIALOG?328:96;}
+static unsigned child_min_height(unsigned kind){return kind==KG_WINDOW_DIALOG?168:48;}
+static int window_spec(const KgWindowSpec *spec){
+ if(spec->kind<KG_WINDOW_NORMAL||spec->kind>KG_WINDOW_TOOLTIP||kt_cstr(spec->title,sizeof spec->title)<1||
+    spec->x < -800||spec->x>800||spec->y < -600||spec->y>600||
+    spec->width<child_min_width(spec->kind)||spec->width>info.width-24||
+    spec->height<child_min_height(spec->kind)||spec->height>info.height-80-CHILD_TITLE-CHILD_BORDER)return -22;
+ return 0;
+}
+static int configure_child(unsigned owner,const KgV2Header *r,const KgWindowSpec *spec){
+ int e=window_spec(spec);if(e)return e;
+ ChildWindow *w=find_child(r->window,owner);
+ if(r->op==KG_WINDOW_CREATE){
+  unsigned count=0;ChildWindow *free=0;
+  for(unsigned i=0;i<CHILD_LIMIT;i++){
+   ChildWindow *q=&children[i];
+   if(!q->id){if(!free)free=q;continue;}
+   if(q->owner!=owner)continue;
+   count++;
+   if(q->kind==spec->kind&&(q->kind==KG_WINDOW_DIALOG||q->kind==KG_WINDOW_POPUP))return -16;
+  }
+  if(!free||count>=CHILD_PER_OWNER)return -28;
+  w=free;
+  if(++scene.window_serial>0x7fffffffu)scene.window_serial=3;
+  w->id=scene.window_serial;w->owner=owner;w->generation=views[owner].generation;w->token=clients[owner].token;w->kind=spec->kind;
+ }else if(!w||w->kind!=spec->kind||w->generation!=views[owner].generation||
+           w->token!=clients[owner].token)return -116;
+ w->relative=(Rect){spec->x,spec->y,(int)spec->width,(int)spec->height};
+ w->z=++child_z;
+ kg_transport_copy(w->title,spec->title,sizeof w->title);
+ if(w->kind!=KG_WINDOW_TOOLTIP)child_focus[owner]=w->id;
+ scene_damage(&scene,child_damage(w->bounds));
+ return r->op==KG_WINDOW_CREATE?(int)w->id:0;
+}
+static void cancel_frame(KgDrawFrame *f){
+ if(f->staging)k32_free(f->staging);
+ f->staging=0;f->total=f->received=0;
+}
+static int frame_request(KgDrawFrame *f,const KgV2Header *r,const u8 *data,unsigned bytes){
+ if(r->op==KG_DRAW_PART){
+  if(!f->staging||r->value!=f->received||!bytes||bytes>f->total-f->received){cancel_frame(f);return -22;}
+  kg_transport_copy(f->staging+f->received,data,bytes);f->received+=bytes;return 0;
+ }
+ if(bytes)return -22;
+ if(r->op==KG_DRAW_START){
+  cancel_frame(f);
+  if(!r->value||r->value>KG_V2_FRAME_BYTES||(r->value&3))return -22;
+  f->staging=desktop_alloc(r->value);
+  if(!f->staging)return -12;
+  f->total=r->value;return 0;
+ }
+ if(r->value)return -22;
+ if(r->op==KG_DRAW_CANCEL){cancel_frame(f);return 0;}
+ if(r->op!=KG_DRAW_COMMIT)return -22;
+ int e=f->staging&&f->received==f->total?kg_draw_validate(f->staging,f->total):-22;
+ if(e){cancel_frame(f);return e;}
+ if(f->front)k32_free(f->front);
+ f->front=f->staging;f->bytes=f->total;f->staging=0;f->total=f->received=0;f->revision++;
+ return 0;
+}
+static int window_request(unsigned owner,const KgV2Header *r,unsigned bytes){
+ const u8 *data=(const u8 *)(r+1);bytes-=sizeof *r;
+ if(r->op==KG_WINDOW_CREATE||r->op==KG_WINDOW_SET){
+  if(bytes!=sizeof(KgWindowSpec)||r->value||((r->op==KG_WINDOW_CREATE)!=(!r->window)))return -22;
+  return configure_child(owner,r,(const KgWindowSpec *)data);
+ }
+ ChildWindow *w=find_child(r->window,owner);
+ if(r->window&&(!w||w->generation!=views[owner].generation||w->token!=clients[owner].token))return -116;
+ if(r->op==KG_WINDOW_DESTROY){
+  if(!w||bytes||r->value)return -22;
+  destroy_child(w);return 0;
+ }
+ KgDrawFrame *f=w?&w->frame:&primary_frames[owner];
+ int e=frame_request(f,r,data,bytes);
+ if(!e&&r->op==KG_DRAW_COMMIT){
+  canvas_cache[w?K386_SLOT_LIMIT+(unsigned)(w-children):owner].dirty=1;
+  if(w)scene_damage(&scene,child_damage(w->bounds));
+  else scene_window_damage(&scene,owner+2,scene.window[owner+2].r);
+ }
+ return e;
+}
+static int process_mailboxes(void){
+ int processed=0;
+ static u32 packet[KG_V2_PACKET_BYTES/4];
+ for(unsigned id=0;id<(unsigned)scene.slots;id++){
+  KgV2Channel *c=&shared.channel[id];
+  /* K32HOST publishes the exact byte count last and does not replace a
+   * pending request of this owner. A later process may reuse the slot. */
+  unsigned bytes=*(volatile u32 *)&c->header.bytes;
+  if(!bytes||!views[id].owned||c->header.generation!=views[id].generation||
+     !clients[id].token||c->header.token!=clients[id].token)continue;
+  KgV2Mailbox owner=c->header;
+  int result=-22;
+  if(bytes>=sizeof(KgV2Header)&&bytes<=sizeof c->packet&&!(bytes&3)){
+   kg_transport_copy(packet,c->packet,bytes);
+   if(c->header.ticket!=owner.ticket||c->header.generation!=owner.generation||c->header.token!=owner.token||c->header.bytes!=bytes)continue;
+   result=window_request(id,(const KgV2Header *)packet,bytes);
+  }
+  if(c->header.ticket==owner.ticket&&c->header.generation==owner.generation&&c->header.token==owner.token){
+   c->header.result=result;
+   __asm__ volatile("":::"memory");
+   *(volatile u32 *)&c->header.bytes=0;
+   processed=1;
+  }
+ }
+ return processed;
+}
+
 static void launch_app(int act,const char *document){
  /* An app can finish between GUI timer events. Decide from the monitor's
   * current state rather than rejecting an available slot from the cache. */
@@ -378,7 +603,7 @@ static void save_history(void){
  }else scene_notice_set(&scene,GN_HISTORY_SAVE_FAILED);
 }
 static void collect_history(void){
- const volatile KgRecentDocument *docs=shared.documents;
+ const volatile KgRecentDocument *docs=shared.legacy.documents;
  for(;;){
   unsigned serial=~0u,index=KG_RECENT_COUNT;
   for(unsigned i=0;i<KG_RECENT_COUNT;i++)if(docs[i].serial>history_serial&&docs[i].serial<serial){
@@ -591,7 +816,7 @@ static void terminal_video(unsigned id,Rect area){
  if(video_composed_slot!=id||video_composed_revision!=video_revision[id]||video_composed_generation!=video_generation[id]||video_composed_phase!=terminal_phase){
   if(!video_pixels||video_pixel_bytes<w*h){
    if(video_pixels)k32_free(video_pixels);
-   video_pixels=k32_alloc(w*h);video_pixel_bytes=video_pixels?w*h:0;video_composed_slot=~0u;
+   video_pixels=desktop_alloc(w*h);video_pixel_bytes=video_pixels?w*h:0;video_composed_slot=~0u;
   }
   if(!video_pixels)return;
   kt_video_compose(v,video_pixels,terminal_phase,video_glyph,0);video_composed_slot=id;video_composed_revision=video_revision[id];video_composed_generation=video_generation[id];video_composed_phase=terminal_phase;
@@ -713,19 +938,25 @@ static void client_button_label(int x,int y,const KgDraw *d){
  }
  text(x+(d->w-8*n)/2,y+(d->h-16)/2,d->text,color(0));
 }
-static void graphical(unsigned id,int x,int y,int width,int height){
- const char *names[]={"Run","Stop","Resume","End","Again"};
- for(int i=0;i<5;i++)button(x+8+i*64,y+36,60,names[i]);
- Rect saved=clip;int left=x+8,top=y+70,right=x+width-8,bottom=y+height-34;
- if(clip.x>left)left=clip.x;
- if(clip.y>top)top=clip.y;
- if(clip.x+clip.w<right)right=clip.x+clip.w;
- if(clip.y+clip.h<bottom)bottom=clip.y+clip.h;
- clip=(Rect){left,top,right>left?right-left:0,bottom>top?bottom-top:0};
- box(x+8,y+70,width-16,height-104,rgb(234,240,245));
- KgRequest *r=&clients[id];
- for(unsigned i=0;r->token&&i<r->count;i++){
-  KgDraw *d=&r->draw[i];int xx=x+8+d->x,yy=y+70+d->y;u32 c=rgb(d->color>>16,(d->color>>8)&255,d->color&255);
+static Rect intersect(Rect a,Rect b){
+ int x=a.x>b.x?a.x:b.x,y=a.y>b.y?a.y:b.y;
+ int right=a.x+a.w<b.x+b.w?a.x+a.w:b.x+b.w;
+ int bottom=a.y+a.h<b.y+b.h?a.y+a.h:b.y+b.h;
+ return (Rect){x,y,right>x?right-x:0,bottom>y?bottom-y:0};
+}
+static void line(int x,int y,int x2,int y2,u32 c){
+ int dx=x<x2?x2-x:x-x2,dy=y<y2?y-y2:y2-y;
+ int sx=x<x2?1:-1,sy=y<y2?1:-1,error=dx+dy;
+ for(;;){
+  if(point_in(clip,x,y)){u8 *p=pixel(x,y);p[0]=c;if(info.bpp==2)p[1]=c>>8;}
+  if(x==x2&&y==y2)break;
+  int twice=error*2;
+  if(twice>=dy){error+=dy;x+=sx;}
+  if(twice<=dx){error+=dx;y+=sy;}
+ }
+}
+static void render_draw(unsigned id,Rect area,const KgRequest *r,const KgDraw *d){
+  int xx=area.x+d->x,yy=area.y+d->y;u32 c=rgb(d->color>>16,(d->color>>8)&255,d->color&255);
   if(d->op==KG_RECT)box(xx,yy,d->w,d->h,c);
   if(d->op==KG_TEXT)text(xx,yy,d->text,c);
   if(d->op==KG_TEXT_DOUBLE)text_double(xx,yy,d->text,c);
@@ -737,8 +968,8 @@ static void graphical(unsigned id,int x,int y,int width,int height){
     if(sx<im->width&&sy<im->height&&sw&&sh&&sw<=im->width-sx&&sh<=im->height-sy){
      const u16 *p=secondary?extra_pixels[id][im->front]:image_pixels[id][im->front];
      int l=xx>clip.x?xx:clip.x,t=yy>clip.y?yy:clip.y,right=xx+d->w<clip.x+clip.w?xx+d->w:clip.x+clip.w,bottom=yy+d->h<clip.y+clip.h?yy+d->h:clip.y+clip.h;
-     if(d->op==KG_BITMAP_SCALE){unsigned cw=dimensions[8]|(unsigned)dimensions[9]<<8,ch=dimensions[10]|(unsigned)dimensions[11]<<8;if(cw&&ch){int cx=x+8+(dimensions[4]|(unsigned)dimensions[5]<<8),cy=y+70+(dimensions[6]|(unsigned)dimensions[7]<<8);if(l<cx)l=cx;if(t<cy)t=cy;if(right>cx+(int)cw)right=cx+cw;if(bottom>cy+(int)ch)bottom=cy+ch;}}
-     if(l>=right||t>=bottom)continue;
+     if(d->op==KG_BITMAP_SCALE){unsigned cw=dimensions[8]|(unsigned)dimensions[9]<<8,ch=dimensions[10]|(unsigned)dimensions[11]<<8;if(cw&&ch){int cx=area.x+(dimensions[4]|(unsigned)dimensions[5]<<8),cy=area.y+(dimensions[6]|(unsigned)dimensions[7]<<8);if(l<cx)l=cx;if(t<cy)t=cy;if(right>cx+(int)cw)right=cx+cw;if(bottom>cy+(int)ch)bottom=cy+ch;}}
+     if(l>=right||t>=bottom)return;
      for(int col=l;col<right;col++)scale_xmap[col-l]=sx+(unsigned)(col-xx)*sw/(unsigned)d->w;
      /* The viewport and damage intersection already bounds this entire row.
       * Store it directly and use the exact existing cube quantization. */
@@ -754,9 +985,67 @@ static void graphical(unsigned id,int x,int y,int width,int height){
    box(xx,yy,d->w,d->h,color(11));box(xx+1,yy+1,d->w-2,d->h-2,preferences.theme==KG_THEME_CONTRAST?color(7):c);box(xx+2,yy+2,d->w-4,1,color(7));
    client_button_label(xx,yy,d);
   }
+ if(d->op==KG_LINE)line(xx,yy,area.x+d->w,area.y+d->h,c);
+ if(d->op==KG_OUTLINE)style_outline(xx,yy,d->w,d->h,1,d->color);
+}
+static void raster_canvas(unsigned id,Rect area,const KgDrawFrame *f,int primary){
+ Rect saved=clip,viewport=intersect(saved,area);
+ if(!viewport.w||!viewport.h)return;
+ clip=viewport;
+ box(area.x,area.y,area.w,area.h,rgb(234,240,245));
+ KgRequest *r=&clients[id];
+ if(f->front){
+  for(unsigned at=0;at<f->bytes;){
+   KgDraw d;int n=kg_draw_decode(&d,f->front+at,f->bytes-at);if(n<0)break;
+   at+=n;
+   if(d.op==KG_CLIP)clip=intersect(viewport,(Rect){area.x+d.x,area.y+d.y,d.w,d.h});
+   else if(d.op==KG_CLIP_RESET)clip=viewport;
+   else render_draw(id,area,r,&d);
+  }
+ }else if(primary){
+  for(unsigned i=0;r->token&&i<r->count;i++)render_draw(id,area,r,&r->draw[i]);
+  if(!r->token)ui_label(area.x+16,area.y+16,views[id].state==4?"Application faulted":"Application ended",color(10));
  }
- if(!r->token)ui_label(x+24,y+86,views[id].state==4?"Application faulted":"Application ended",color(10));
  clip=saved;
+}
+static void client_canvas(unsigned id,Rect area,const KgDrawFrame *f,unsigned window,CanvasCache *cache){
+ Rect visible=intersect(clip,area);
+ if(!visible.w||!visible.h)return;
+ unsigned pitch=area.w*info.bpp,bytes=(pitch*area.h+4095)&~4095u;
+ if(cache->pixels&&(cache->width!=(unsigned)area.w||cache->height!=(unsigned)area.h))drop_canvas(cache);
+ if(!cache->pixels&&bytes<=CANVAS_CACHE_LIMIT&&scene.active==(int)id+2&&clients[id].token&&child_focus[id]==window&&(!window||f->front)){
+  while(bytes>CANVAS_CACHE_LIMIT-canvas_used&&evict_canvas()){}
+  u8 *pixels=desktop_alloc(bytes);
+  if(pixels){*cache=(CanvasCache){pixels,bytes,area.w,area.h,0,1};canvas_used+=bytes;}
+ }
+ if(!cache->pixels){raster_canvas(id,area,f,!window);return;}
+ if(!cache->last||(scene.active==(int)id+2&&child_focus[id]==window))cache->last=++canvas_clock;
+ if(cache->dirty){
+  Rect old_clip=clip,old_tile=tile;unsigned old_pitch=tile_pitch;
+  paint_target=cache->pixels;clip=tile=area;tile_pitch=pitch;
+  raster_canvas(id,area,f,!window);
+  paint_target=framebuffer;clip=old_clip;tile=old_tile;tile_pitch=old_pitch;
+  cache->dirty=0;gui_state.cache_builds++;
+ }else gui_state.cache_hits++;
+ const u8 *src=cache->pixels+(visible.y-area.y)*pitch+(visible.x-area.x)*info.bpp;
+ for(int y=0;y<visible.h;y++,src+=pitch)
+  kg_transport_copy(pixel(visible.x,visible.y+y),src,visible.w*info.bpp);
+}
+static unsigned frame_button(const KgDrawFrame *f,Rect area,int x,int y){
+ unsigned control=0;Rect clip=area;
+ for(unsigned at=0;at<f->bytes;){
+  KgDraw d;int n=kg_draw_decode(&d,f->front+at,f->bytes-at);if(n<0)break;
+  at+=n;
+  if(d.op==KG_CLIP)clip=intersect(area,(Rect){d.x,d.y,d.w,d.h});
+  else if(d.op==KG_CLIP_RESET)clip=area;
+  else if(d.op==KG_BUTTON&&point_in(clip,x,y)&&point_in((Rect){d.x,d.y,d.w,d.h},x,y))control=d.id;
+ }
+ return control;
+}
+static void graphical(unsigned id,int x,int y,int width,int height){
+ const char *names[]={"Run","Stop","Resume","End","Again"};
+ for(int i=0;i<5;i++)button(x+8+i*64,y+36,60,names[i]);
+ client_canvas(id,(Rect){x+8,y+70,width-16,height-104},&primary_frames[id],0,&canvas_cache[id]);
  ui_label(x+16,y+height-22,views[id].state==3?"Stopped":views[id].state==4?"Faulted":views[id].state==0?"Ended":"PM32 GUI client",color(10));
  text(x+width-18,y+height-18,"/",color(10));
  if(editing[id]){
@@ -782,10 +1071,153 @@ static void client_mouse(const GuiEvent *e){
  }
  KgEvent event={.type=e->type==GUI_MOTION?KG_POINTER:KG_MOUSE,.x=x,.y=y,.key=e->buttons};
  KgRequest *r=&clients[id];
- for(unsigned i=0;i<r->count;i++){KgDraw *d=&r->draw[i];if(d->op==KG_BUTTON&&x>=d->x&&y>=d->y&&x-d->x<d->w&&y-d->y<d->h)event.control=d->id;}
+ if(primary_frames[id].front)event.control=frame_button(&primary_frames[id],(Rect){0,0,w->r.w-16,w->r.h-104},x,y);
+ else for(unsigned i=0;i<r->count;i++){KgDraw *d=&r->draw[i];if(d->op==KG_BUTTON&&x>=d->x&&y>=d->y&&x-d->x<d->w&&y-d->y<d->h)event.control=d->id;}
  errors[id]=client_event(id,&event);
  if(!(e->buttons&1))capture=0;
 }
+/* Secondary windows share their owner's taskbar group. Dialogs and
+ * popups stay above the group's ordinary windows. */
+static unsigned child_level(const ChildWindow *w){return w->kind==KG_WINDOW_TOOLTIP?2:w->kind-1;}
+static ChildWindow *top_child(unsigned owner,unsigned kind,int x,int y,int hit){
+ ChildWindow *top=0;
+ for(unsigned i=0;i<CHILD_LIMIT;i++){
+  ChildWindow *w=&children[i];
+  if(!w->id||w->owner!=owner||!w->bounds.w||w->kind==KG_WINDOW_TOOLTIP||
+     (kind&&w->kind!=kind)||(hit&&!point_in(w->bounds,x,y)))continue;
+  if(!top||child_level(w)>child_level(top)||(w->kind==top->kind&&w->z>top->z))top=w;
+ }
+ return top;
+}
+static void dismiss_child(ChildWindow *w){
+ unsigned id=w->id,owner=w->owner;
+ destroy_child(w);
+ client_event_to(owner,id,&(KgEvent){.type=KG_WINDOW_DISMISSED});
+}
+static void child_mouse(ChildWindow *w,const GuiEvent *e){
+ Rect a=child_content(w);
+ int x=(int)e->x-a.x,y=(int)e->y-a.y;
+ KgEvent event={.type=e->type==GUI_MOTION?KG_POINTER:KG_MOUSE,.x=x,.y=y,.key=e->buttons,
+                .control=frame_button(&w->frame,(Rect){0,0,a.w,a.h},x,y)};
+ client_event_to(w->owner,w->id,&event);
+}
+static void child_pointer_update(const GuiEvent *e){
+ scene.mx=e->x;scene.my=e->y;scene.buttons=e->buttons;
+ capture=0;
+}
+static int handle_child_event(const GuiEvent *e){
+ int active=scene.active-2;
+ if(scene.shell_page)return 0;
+ sync_children();
+ if(e->type==GUI_KEY){
+  if(active<0||e->key==281||e->key==289||
+     ((e->buttons&KG_MOD_ALT)&&(e->key==9||(e->key>=256&&e->key<=259))))return 0;
+  ChildWindow *w=top_child(active,KG_WINDOW_POPUP,0,0,0);
+  if(!w)w=top_child(active,KG_WINDOW_DIALOG,0,0,0);
+  if(!w)w=find_child(child_focus[active],active);
+  if(!w||!w->bounds.w)return 0;
+  if((e->buttons&KG_MOD_ALT)&&e->key==283)dismiss_child(w);
+  else client_event_to(active,w->id,&(KgEvent){.type=KG_KEY,.key=e->key,.control=e->buttons&7u});
+  return 1;
+ }
+ if(e->type!=GUI_MOTION&&e->type!=GUI_BUTTON)return 0;
+ int x=e->x,y=e->y,down=(e->buttons&1)&&!(scene.buttons&1);
+ if(child_swallow){child_pointer_update(e);if(!(e->buttons&1))child_swallow=0;return 1;}
+ if(child_capture){
+  ChildWindow *w=find_child(child_capture,child_capture_owner);
+  if(w&&w->bounds.w&&active==(int)w->owner){
+   Rect root=scene.window[w->owner+2].r;
+   if(child_pointer==CHILD_DRAG){w->relative.x=x-root.x-child_dx;w->relative.y=y-root.y-child_dy;}
+   if(child_pointer==CHILD_RESIZE){
+    int width=limit(x-w->bounds.x+child_dx,child_min_width(w->kind),(int)info.width-w->bounds.x-16);
+    int height=limit(y-w->bounds.y+child_dy,child_min_height(w->kind),(int)info.height-w->bounds.y-40-CHILD_TITLE-CHILD_BORDER);
+    if(width!=w->relative.w||height!=w->relative.h){
+     w->relative.w=width;w->relative.h=height;
+     client_event_to(w->owner,w->id,&(KgEvent){.type=KG_RESIZE,.width=width,.height=height});
+    }
+   }
+   if(child_pointer==CHILD_INPUT&&(e->type==GUI_BUTTON||(clients[w->owner].event.control&KG_INPUT_MOTION)))child_mouse(w,e);
+   child_pointer_update(e);
+   if(!(e->buttons&1))child_capture=0;
+   return 1;
+  }
+  child_capture=0;
+ }
+ if(!down||scene.drag||scene.resize)return 0;
+ ChildWindow *popup=active>=0?top_child(active,KG_WINDOW_POPUP,0,0,0):0;
+ if(popup&&!point_in(popup->bounds,x,y)){
+  dismiss_child(popup);child_swallow=1;child_pointer_update(e);return 1;
+ }
+ if(y<32||y>=scene.height-32)return 0;
+ for(int z=scene.slots+1;z>=0;z--){
+  int n=scene.order[z];GuiWindow *root=&scene.window[n];
+  if(!root->open||root->hidden)continue;
+  if(n<2){if(point_in(root->r,x,y))return 0;continue;}
+  unsigned owner=n-2;
+  ChildWindow *w=top_child(owner,0,x,y,1);
+  if(!w&&!point_in(root->r,x,y))continue;
+  ChildWindow *modal=top_child(owner,KG_WINDOW_DIALOG,0,0,0);
+  if(modal&&w!=modal&&(!w||w->kind!=KG_WINDOW_POPUP)){
+   scene_focus(&scene,n);child_swallow=1;child_pointer_update(e);return 1;
+  }
+  if(!w){
+   ChildWindow *focused=find_child(child_focus[owner],owner);
+   if(focused)scene_damage(&scene,child_damage(focused->bounds));
+   child_focus[owner]=0;return 0;
+  }
+  scene_focus(&scene,n);
+  w->z=++child_z;child_focus[owner]=w->id;
+  Rect r=w->bounds;
+  scene_damage(&scene,child_damage(r));
+  child_pointer_update(e);
+  if(y<r.y+CHILD_TITLE&&x>=r.x+r.w-28){
+   dismiss_child(w);child_swallow=1;return 1;
+  }
+  child_capture=w->id;child_capture_owner=owner;
+  child_pointer=CHILD_INPUT;
+  if(y<r.y+CHILD_TITLE&&w->kind!=KG_WINDOW_POPUP){
+   child_pointer=CHILD_DRAG;child_dx=x-r.x;child_dy=y-r.y;
+  }else if(w->kind!=KG_WINDOW_POPUP&&x>=r.x+r.w-12&&y>=r.y+r.h-12){
+   child_pointer=CHILD_RESIZE;child_dx=w->relative.w-(x-r.x);child_dy=w->relative.h-(y-r.y);
+  }else if(point_in(child_content(w),x,y))child_mouse(w,e);
+  return 1;
+ }
+ return 0;
+}
+static void child_window(ChildWindow *w){
+ Rect r=w->bounds;if(!r.w||!in_clip(child_damage(r)))return;
+ int active=scene.active==(int)w->owner+2&&child_focus[w->owner]==w->id;
+ u32 border=color(11),shadow=rgb(8,16,28);
+ box(r.x+5,r.y+5,r.w,r.h,shadow);
+ box(r.x,r.y,r.w,r.h,border);
+ box(r.x+1,r.y+1,r.w-2,r.h-2,color(2));
+ box(r.x+2,r.y+2,r.w-4,CHILD_TITLE-3,color(active?4:9));
+ Rect saved=clip;
+ clip=intersect(clip,(Rect){r.x+8,r.y+4,r.w-40,22});
+ text(r.x+8,r.y+7,w->title,color(active?7:0));
+ clip=saved;
+ if(w->kind!=KG_WINDOW_TOOLTIP){
+  box(r.x+r.w-26,r.y+4,22,22,color(3));
+  text(r.x+r.w-19,r.y+7,"x",color(0));
+ }
+ client_canvas(w->owner,child_content(w),&w->frame,w->id,&canvas_cache[K386_SLOT_LIMIT+(w-children)]);
+ if(w->kind==KG_WINDOW_NORMAL||w->kind==KG_WINDOW_DIALOG)text(r.x+r.w-11,r.y+r.h-14,"/",color(10));
+}
+static void child_windows(unsigned owner){
+ for(unsigned level=0;level<3;level++){
+  u32 previous=0;
+  for(;;){
+   ChildWindow *next=0;
+   for(unsigned i=0;i<CHILD_LIMIT;i++){
+    ChildWindow *w=&children[i];
+    if(w->id&&w->owner==owner&&w->bounds.w&&child_level(w)==level&&w->z>previous&&(!next||w->z<next->z))next=w;
+   }
+   if(!next)break;
+   child_window(next);previous=next->z;
+  }
+ }
+}
+
 static void window(int id){
  GuiWindow *w=&scene.window[id];if(!w->open||w->hidden)return;
  int x=w->r.x,y=w->r.y,width=w->r.w,height=w->r.h;
@@ -852,12 +1284,6 @@ static void window(int id){
   styled_button(x+124,y+168+(scene.slots-2)*24,94,28,KU("Stop"),DESKTOP_BUTTON_DANGER,0);
   styled_button(x+16,y+198+(scene.slots-2)*24,202,24,KU("Settings  F9"),DESKTOP_BUTTON_SECONDARY,0);
  }
-}
-static void cursor(void){
- if(!in_clip((Rect){scene.mx,scene.my,16,16}))return;
- static const u16 edge[16]={0x8000,0xc000,0xe000,0xf000,0xf800,0xfc00,0xfe00,0xff00,0xff80,0xffc0,0xfc00,0xdc00,0x8e00,0x0600,0x0700,0x0300};
- static const u16 body[16]={0,0,0x4000,0x6000,0x7000,0x7800,0x7c00,0x7e00,0x7f00,0x7c00,0x5800,0x0800,0x0400,0x0200,0x0200,0};
- for(int y=0;y<16;y++)for(int x=0;x<16;x++)if(edge[y]&(0x8000>>x))box(scene.mx+x,scene.my+y,1,1,color(body[y]&(0x8000>>x)?7:0));
 }
 static void draw_shell(void){
  if(!scene.shell_page)return;
@@ -987,7 +1413,10 @@ static void compose(void){
   for(int i=0;i<dos;i++){char label[]="DOS 1";label[4]+=i;if(dos==2)button(info.width-312+i*92,3,84,i?"New DOS 2":"New DOS 1");else button(info.width-360+i*56,3,52,label);}
   button(info.width-128,3,120,"Exit to DOS");
  }
- for(int i=0;i<scene.slots+2;i++)window(scene.order[i]);
+ for(int i=0;i<scene.slots+2;i++){
+  int id=scene.order[i];window(id);
+  if(id>=2)child_windows(id-2);
+ }
  if(clip.y+clip.h>(int)info.height-32){
  box(0,info.height-32,info.width,32,color(0));box(0,info.height-32,info.width,1,color(4));
  button(6,info.height-29,136,"Welcome");button(152,info.height-29,136,"System");
@@ -1021,9 +1450,10 @@ static void compose(void){
  }
  }
  draw_notice();draw_shell();
- cursor();
 }
+static u32 pointer;
 static int paint(void){
+ sync_children();
  unsigned cached=0;
  for(int id=0;id<scene.slots&&id<4;id++){
   GuiWindow *w=&scene.window[id+2];
@@ -1035,7 +1465,13 @@ static int paint(void){
   if(video_stage){k32_free(video_stage);video_stage=0;}
   if(video_pixels){k32_free(video_pixels);video_pixels=0;video_pixel_bytes=0;}
  }
- if(!scene.damage_count)return 0;
+ u32 position=(u32)scene.mx|(u32)scene.my<<16;
+ int cursor_dirty=pointer!=position;
+ for(unsigned i=0;i<scene.damage_count&&!cursor_dirty;i++){
+  Rect overlap=intersect(scene.damage[i],(Rect){scene.mx,scene.my,16,16});
+  cursor_dirty=overlap.w&&overlap.h;
+ }
+ if(!scene.damage_count&&!cursor_dirty)return 0;
  unsigned started=(unsigned)k32_call(GUI_TICKS,0,0),pixels=0;
  for(unsigned i=0;i<scene.damage_count;i++){
   Rect r=scene.damage[i];
@@ -1048,6 +1484,13 @@ static int paint(void){
    int e=k32_call(GUI_PRESENT,(u32)&p,sizeof p);if(e)return e;
   }
  }
+ if(cursor_dirty){
+  int e=k32_call(GUI_CURSOR,position,pointer);if(e)return e;
+  pointer=position;gui_state.cursor_updates++;
+ }
+ gui_state.cache_bytes=canvas_used;
+ if(!pixels){gui_state.presents++;gui_state.frames++;return 0;}
+ gui_state.scene_paints++;
  unsigned ended=(unsigned)k32_call(GUI_TICKS,0,0);
  GuiPaintSample sample={(ended-started)&0xffffff,pixels,
                        input_pending?(ended-input_sample)&0xffffff:0,input_pending};
@@ -1124,7 +1567,7 @@ static int startup_japanese(int argc,char **argv){
  return desktop_japanese(value,length);
 }
 int main(int argc,char **argv){
- terminal_phase=1;
+ terminal_phase=1;paint_target=framebuffer;pointer=~0u;
  if((k32_query()&23)!=23)return 1;
  int e=k32_call(GUI_INFO,(u32)&info,sizeof info);if(e)return 2;
  if(info.magic!=0x3149474b||info.version!=1||info.width>800||info.height>600||(info.bpp!=1&&info.bpp!=2)||info.pitch!=info.width*info.bpp)return 3;
@@ -1135,6 +1578,8 @@ int main(int argc,char **argv){
  gui_state.bitmap_magic=0x3153474b;gui_state.bitmap_meta=(u32)images;gui_state.bitmap_pixels=(u32)image_pixels;gui_state.bitmap_stride=sizeof image_pixels[0];gui_state.bitmap_frames=(u32)clients;
  gui_state.surfaces_version=3;gui_state.extra_meta=(u32)extra_images;gui_state.extra_pixels=(u32)extra_pixels;gui_state.extra_stride=sizeof extra_pixels[0];gui_state.surface_budget=k32_info()->heap_limit-k32_info()->heap_base;
  views=initial_views;clients=initial_clients;
+ gui_state.layers_magic=0x3257474b;gui_state.layers=(u32)children;gui_state.layers_stride=sizeof(ChildWindow);
+ gui_state.cache_magic=0x3143474b;gui_state.layers_capacity=CHILD_LIMIT;gui_state.primary_frames=(u32)primary_frames;
  scene_init(&scene,info.width,info.height);scene.dynamic=!!(info.features&GUI_VARIABLE_SLOTS);scene_slots(&scene,info.features&GUI_FOUR_SLOTS?4:2);gui_state.x0=scene.window[0].r.x;gui_state.y0=scene.window[0].r.y;gui_state.x1=scene.window[1].r.x;gui_state.y1=scene.window[1].r.y;
  preferences.language=startup_japanese(argc,argv);
  K32Revision prefs_file;kg_preferences_load(&preferences,&prefs_file);
@@ -1163,7 +1608,7 @@ int main(int argc,char **argv){
  for(;;){
   GuiEvent4 event4={0};int got=k32_call(GUI_EVENT,(u32)&event4,sizeof event4);GuiEvent event=event4.base;
   if(got<0){gui_state.error=7;return 7;}
-  if(!got){k32_wait(K32_WAIT_TIME,16);continue;}
+  if(!got){if(process_mailboxes()&&paint()){gui_state.error=8;return 8;}k32_wait(K32_WAIT_TIME,16);continue;}
   scene_notice_tick(&scene,event.ticks);
   if(event.type==GUI_TIMER&&!scene.notice){
    int note=k32_call(GUI_NOTICE,0,0);
@@ -1174,7 +1619,7 @@ int main(int argc,char **argv){
   }
   collect_history();
   gui_state.events++;gui_state.heartbeat++;key_modifiers=event.type==GUI_KEY?event.buttons:0;if(event.type==GUI_KEY)gui_state.last_key=event.key;
-  if(event.type==GUI_KEY&&event.key==287){ku_language^=1;k32_call(GUI_LANGUAGE,ku_language|(preferences.large<<1),0);scene_damage(&scene,(Rect){0,0,info.width,info.height});if(paint())return 7;continue;}
+  if(event.type==GUI_KEY&&event.key==287){invalidate_canvases();ku_language^=1;k32_call(GUI_LANGUAGE,ku_language|(preferences.large<<1),0);scene_damage(&scene,(Rect){0,0,info.width,info.height});if(paint())return 7;continue;}
   if(event.type==GUI_TIMER){
    int revision=k32_call(GUI_PREFERENCES_REV,0,0);
    if(revision>=0&&(unsigned)revision!=preference_revision){
@@ -1217,7 +1662,8 @@ int main(int argc,char **argv){
    scene.shell[id]=views[id].owned&&views[id].kind==1&&equal(views[id].program,"KSH32.EXE");
    scene.command[id]=editing[id];
   }
-  if(event.type==GUI_KEY&&!scene.shell_page&&!((event.buttons&KG_MOD_ALT)&&(event.key==9||event.key==283||(event.key>=256&&event.key<=259)))&&scene.active>=2&&event.key!=281&&event.key!=11&&event.key!=289&&
+  if(handle_child_event(&event))act=ACT_NOTICE_INPUT;
+  else if(event.type==GUI_KEY&&!scene.shell_page&&!((event.buttons&KG_MOD_ALT)&&(event.key==9||event.key==283||(event.key>=256&&event.key<=259)))&&scene.active>=2&&event.key!=281&&event.key!=11&&event.key!=289&&
      ((editing[scene.active-2]&&event.key!=9)||(!editing[scene.active-2]&&clients[scene.active-2].token&&event.key!=289&&((event.key==9&&(clients[scene.active-2].event.control&KG_INPUT_TAB))||((clients[scene.active-2].event.control&KG_INPUT_KEYS)&&event.key!=9))))){
    scene.slot=scene.active-2;scene.key=event.key;act=ACT_KEY;
   }else act=scene_event4(&scene,&event4);
@@ -1237,6 +1683,7 @@ int main(int argc,char **argv){
    KgEvent q={.type=KG_QUIT,.key=1};if(!client_event(id,&q)){close_generation[id]=views[id].generation;close_token[id]=clients[id].token;close_cancel[id]=clients[id].event.key;}act=ACT_NONE;
   }
   action(act);if(event.type==GUI_TIMER)refresh();
+  process_mailboxes();
   update_status(&event);
   if(exit_pending){
    if(closing_slot&&(!clients[closing_slot-1].token||clients[closing_slot-1].token!=close_token[closing_slot-1]))closing_slot=0;
