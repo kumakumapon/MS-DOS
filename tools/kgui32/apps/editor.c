@@ -341,6 +341,7 @@ static void selection_rects(unsigned a,unsigned b){
  if(hi==last&&z<cols){if(z)kg_rect(8,40+(hi-top)*line_height,z*cell_width,line_height,0xb4d6f0);hi--;}
  if(lo<=hi)kg_rect(8,40+(lo-top)*line_height,cols*cell_width,(hi-lo+1)*line_height,0xb4d6f0);
 }
+static int draw_document(void);
 static int draw_content(void){
  if(ki_active(&ime))return ime_draw();
  if(mode==1||mode==3)return kp_draw(&picker);
@@ -351,6 +352,7 @@ static int draw_content(void){
   kg_button(2210,8,30,88,24,"Off");kg_button(2211,104,30,96,24,"Romaji");kg_button(2212,208,30,112,24,"JIS kana");
   kg_label(8,64,ime.scheme==KI_ROMAJI?"Selected: Romaji":ime.scheme==KI_KANA?"Selected: JIS kana":"Selected: Off",0x20344a);
   kg_button(2213,8,88,128,24,"Hiragana / F6");kg_button(2214,144,88,128,24,"Katakana / F7");kg_button(2215,8,h-40,80,24,"Back");kg_button(2216,104,h-40,216,24,"Reload words / F9");return kg_present();}
+ if(!mode&&!message)return draw_document();
  unsigned w=kg_width(),h=kg_height();kg_begin();kg_rect(0,0,w,h,0xffffff);
  if(mode==2){
   kg_label(8,8,"Unsaved text",DESKTOP_COLOR_INK);
@@ -367,7 +369,10 @@ static int draw_content(void){
   kw_draw_button((KwRect){8,104,100,DESKTOP_CONTROL_HEIGHT},812,KU("Cancel"),KW_SECONDARY,0);
   return kg_present();
  }
- if(message){kw_draw_dialog(w,h,"Editor",message);if(recovery_suggested)kg_button(627,8,4,104,24,"Recovery");return kg_present();}
+ kw_draw_dialog(w,h,"Editor",message);if(recovery_suggested)kg_button(627,8,4,104,24,"Recovery");return kg_present();
+}
+static int draw_document(void){
+ unsigned w=kg_width(),h=kg_height();kg_begin();kg_rect(0,0,w,h,0xffffff);
  kg_button(601,8,4,64,28,"New");kg_button(602,80,4,64,28,"Open");if(w>=224)kg_button(603,152,4,64,28,"Save");if(w>=312)kg_button(604,224,4,80,28,"Save As");kg_button(605,308,4,w>=380?64:28,28,w>=380?"Tools":"..");
  KeVersion *v=ke_view(&doc);unsigned a=v->anchor<v->cursor?v->anchor:v->cursor,b=v->anchor>v->cursor?v->anchor:v->cursor;
  selection_rects(a,b);
@@ -387,6 +392,7 @@ static int draw_content(void){
 static int draw(void){
  kg_ime_report(ime.scheme,ki_active(&ime),ime.selecting);
  kg_menu_enable(!mode&&!message&&!ki_active(&ime));layout();budget_rows();report();
+ unsigned previous=sheet.id;
  if(ime.selecting){
   kg_sheet_show(&sheet,EDITOR_CANDIDATE_SHEET,KG_WINDOW_POPUP,KU("IME candidates"),400,240);
  }else if(mode==3){
@@ -394,6 +400,12 @@ static int draw(void){
  }else if(mode==2||mode==4){
   kg_sheet_show(&sheet,mode,KG_WINDOW_DIALOG,KU(mode==2?"Unsaved text":"Replace workspace file?"),344,168);
  }else kg_sheet_close(&sheet);
+ if(sheet.id&&sheet.id!=previous&&sheet.view!=EDITOR_CANDIDATE_SHEET){
+  /* Replace the parent's last frame, which may still show the app menu. */
+  kg_frame_default();
+  int e=draw_document();if(e<0){kg_sheet_close(&sheet);return e;}
+  kg_sheet_target(&sheet);
+ }
  int e=draw_content();kg_frame_default();return e;
 }
 static int picker_event(const KgEvent *event,int *dirty){

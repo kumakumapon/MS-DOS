@@ -258,10 +258,7 @@ static int change(unsigned key){
  return upload();
 }
 static KgSheet sheet;
-static int draw_content(void){
- kg_menu_enable(!modal);
- if(modal>=5){int e=kp_draw(&picker);if(!e)image_stats.frames++;return e;}
- if(modal)return dialog();
+static int draw_image(void){
  unsigned w=kg_width(),h=kg_height();kg_begin();kg_rect(0,0,w,h,0xeaf0f5);
  kw_draw_input((KwRect){8,4,160,kg_large_text()?36:28},&filename,focused);image_button(1,176,4,72,28,"Load");image_button(2,w-80,4,72,28,"Close");
  image_button(3,8,40,72,28,"Invert");image_button(4,88,40,72,28,"Flip H");image_button(5,168,40,72,28,"Undo");image_button(6,248,40,80,28,paintmode?"Painting":"Paint");
@@ -280,13 +277,24 @@ static int draw_content(void){
  image_button(10,w-80,h-32,72,24,"Save");
  int e=kg_present();if(!e)image_stats.frames++;return e;
 }
+static int draw_content(void){
+ if(modal>=5){int e=kp_draw(&picker);if(!e)image_stats.frames++;return e;}
+ return modal?dialog():draw_image();
+}
 static int draw(void){
  stats();
+ kg_menu_enable(!modal);
+ unsigned previous=sheet.id;
  if(modal==6)
   kg_sheet_show(&sheet,modal,KG_WINDOW_DIALOG,KU("Save As"),kg_width()<480?kg_width():480,kg_height()<264?kg_height():264);
  else if(modal==1||modal==3)
   kg_sheet_show(&sheet,modal,KG_WINDOW_DIALOG,KU(modal==1?"Replace workspace file?":"Unsaved image"),344,168);
  else kg_sheet_close(&sheet);
+ if(sheet.id&&sheet.id!=previous){
+  kg_frame_default();
+  int e=draw_image();if(e<0){kg_sheet_close(&sheet);return e;}
+  kg_sheet_target(&sheet);
+ }
  int e=draw_content();kg_frame_default();return e;
 }
 int main(int argc,char **argv){
