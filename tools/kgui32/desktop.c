@@ -1,6 +1,7 @@
 /* Original flat-pointer GUI: composition, cursor, hit testing and window state
  * execute only in CPL3 protected mode. No physical VRAM or I/O mapping. */
 #include "scene.h"
+#include "chrome.h"
 #include "draw-v2.h"
 #include "shell-ui.h"
 #include "layout.h"
@@ -135,6 +136,7 @@ typedef struct {
  char title[32];
 } ChildWindow;
 static ChildWindow children[CHILD_LIMIT];
+static char document_titles[K386_SLOT_LIMIT][32];
 static KgDrawFrame primary_frames[K386_SLOT_LIMIT];
 static u32 child_focus[K386_SLOT_LIMIT],child_z;
 static int layers_active;
@@ -348,9 +350,10 @@ static void refresh_graphical(unsigned id){
   scene_damage(&scene,(Rect){300,(int)info.height-32,(int)info.width-300,32});
  scene.graphical[id]=yes;scene.menu[id]=yes&&client_io.token&&(client_io.event.control&KG_INPUT_MENU);
  if(yes&&client_io.token&&(clients[id].token!=client_io.token||clients[id].generation!=client_io.generation)){
+  document_titles[id][0]=0;
   GuiWindow *w=&scene.window[id+2];scene_damage(&scene,(Rect){w->r.x,w->r.y,w->r.w+6,w->r.h+6});
   scene.restored[id]=(Rect){0};scene.placement[id]=0;
-  w->r.w=client_io.width+16;w->r.h=client_io.height+104;
+  w->r.w=client_io.width+16;w->r.h=client_io.height+KG_CLIENT_TRIM;
   w->r.x=id?scene.width-w->r.w-16:16;w->r.y=id?scene.height-w->r.h-40:40;
   if(w->r.y<40)w->r.y=40;
   restore_app_layout(id,views[id].program);
@@ -414,6 +417,7 @@ static void destroy_child(ChildWindow *w){
  drop_frame(&w->frame);*w=(ChildWindow){0};
 }
 static void drop_child_owner(unsigned owner){
+ document_titles[owner][0]=0;
  for(unsigned i=0;i<CHILD_LIMIT;i++)if(children[i].id&&children[i].owner==owner)destroy_child(&children[i]);
  drop_canvas(&canvas_cache[owner]);
  drop_frame(&primary_frames[owner]);
@@ -478,8 +482,22 @@ static int frame_request(KgDrawFrame *f,const KgV2Header *r,const u8 *data,unsig
  f->front=f->staging;f->bytes=f->total;f->staging=0;f->total=f->received=0;f->revision++;
  return 0;
 }
+static int launch_document(const ShellDocument *);
 static int window_request(unsigned owner,const KgV2Header *r,unsigned bytes){
  const u8 *data=(const u8 *)(r+1);bytes-=sizeof *r;
+ if(r->op==KG_WINDOW_DOCUMENT){
+  if(r->window||bytes!=KG_RECENT_PATH||(r->value&~0x1ffu))return -22;
+  ShellDocument doc={.volume=r->value&255,.bitmap=r->value>>8};
+  kg_transport_copy(doc.path,data,bytes);
+  if(!shell_valid_document(&doc))return -22;
+  return launch_document(&doc);
+ }
+ if(r->op==KG_WINDOW_TITLE){
+  if(bytes!=32||r->window||r->value||kt_cstr((const char *)data,32)<1)return -22;
+  kg_transport_copy(document_titles[owner],data,32);
+  scene_window_damage(&scene,owner+2,scene.window[owner+2].r);
+  return 0;
+ }
  if(r->op==KG_WINDOW_CREATE||r->op==KG_WINDOW_SET){
   if(bytes!=sizeof(KgWindowSpec)||r->value||((r->op==KG_WINDOW_CREATE)!=(!r->window)))return -22;
   return configure_child(owner,r,(const KgWindowSpec *)data);
@@ -553,16 +571,19 @@ static void launch_app(int act,const char *document){
  }
  refresh();
 }
-static void launch_recent(void){
- const ShellDocument *d=shell_document(&scene,scene.document_index);
- if(!d||d->volume>26||d->bitmap>1)return;
+static int launch_document(const ShellDocument *d){
  char command[64];const char *program=d->bitmap?"KGIMAGE.EXE":"KGEDIT.EXE";unsigned n=0;
  while(*program)command[n++]=*program++;
  command[n++]=' ';command[n++]='@';command[n++]=d->volume?'A'+d->volume-1:'-';command[n++]=' ';
  for(unsigned i=0;i<KG_RECENT_PATH;i++){
   char ch=d->path[i];command[n++]=ch;
-  if(!ch){launch_app(d->bitmap?ACT_IMAGE:ACT_EDITOR,command);return;}
+  if(!ch){scene.action_result=-16;launch_app(d->bitmap?ACT_IMAGE:ACT_EDITOR,command);return scene.action_result;}
  }
+ return -22;
+}
+static void launch_recent(void){
+ const ShellDocument *d=shell_document(&scene,scene.document_index);
+ if(d&&shell_valid_document(d))launch_document(d);
 }
 enum { PINS_MAGIC=0x3150474b };
 static void load_pins(void){
@@ -922,7 +943,7 @@ static void terminal(unsigned id,int x,int y,int width,int height){
 static void client_button_label(int x,int y,const KgDraw *d){
  int n=k32_len(d->text),cols=(d->w-4)/16;
  if(preferences.large&&d->h>=34&&n<=cols){
-  text_double(x+(d->w-16*n)/2,y+(d->h-32)/2,d->text,color(0));return;
+  text_double(x+(d->w-16*n)/2,y+(d->h-32)/2,d->text,style_color(kg_chrome_themes[preferences.theme].ink));return;
  }
  if(preferences.large&&d->h>=64&&cols>=2&&d->id>=KM_ITEM&&d->id<KM_ITEM+KM_MAX){
   unsigned split=kt_prefix(d->text,n,cols),rest=split;
@@ -933,10 +954,10 @@ static void client_button_label(int x,int y,const KgDraw *d){
   unsigned size=kt_prefix(d->text+rest,n-rest,cols);
   for(unsigned i=0;i<size;i++)last[i]=d->text[rest+i];
   last[size]=0;
-  text_double(x+(d->w-16*(int)split)/2,y,first,color(0));
-  text_double(x+(d->w-16*(int)size)/2,y+32,last,color(0));return;
+  text_double(x+(d->w-16*(int)split)/2,y,first,style_color(kg_chrome_themes[preferences.theme].ink));
+  text_double(x+(d->w-16*(int)size)/2,y+32,last,style_color(kg_chrome_themes[preferences.theme].ink));return;
  }
- text(x+(d->w-8*n)/2,y+(d->h-16)/2,d->text,color(0));
+ text(x+(d->w-8*n)/2,y+(d->h-16)/2,d->text,style_color(kg_chrome_themes[preferences.theme].ink));
 }
 static Rect intersect(Rect a,Rect b){
  int x=a.x>b.x?a.x:b.x,y=a.y>b.y?a.y:b.y;
@@ -955,8 +976,43 @@ static void line(int x,int y,int x2,int y2,u32 c){
   if(twice<=dx){error+=dx;y+=sy;}
  }
 }
+static unsigned gradient_channel(unsigned a,unsigned b,unsigned offset,unsigned span){
+ return (a*(span-offset)+b*offset)/span;
+}
+static void shade_rect(const KgDraw *d,int x,int y){
+ int start=clip.y>y?clip.y-y:0,end=clip.y+clip.h-y;
+ if(end>d->h)end=d->h;
+ unsigned span=d->h>1?(unsigned)d->h-1:1;
+ for(int row=start;row<end;row++){
+  if(d->op==KG_GRADIENT){
+   unsigned a=d->color,b=d->id;
+   box(x,y+row,d->w,1,rgb(gradient_channel(a>>16,b>>16,row,span),
+    gradient_channel((a>>8)&255,(b>>8)&255,row,span),gradient_channel(a&255,b&255,row,span)));
+  }else{
+   int radius=d->id,edge=row<d->h-1-row?row:d->h-1-row,inset=0;
+   if(edge<radius){
+    int dy=radius-edge-1;
+    while(inset<radius&&(radius-inset-1)*(radius-inset-1)+dy*dy>radius*radius)inset++;
+   }
+   box(x+inset,y+row,d->w-2*inset,1,style_color(d->color));
+  }
+ }
+}
+static u32 client_color(u32 value){
+ if(preferences.theme!=KG_THEME_CLASSIC){
+  const KgChromeTheme *t=&kg_chrome_themes[preferences.theme];
+  switch(value){
+   case DESKTOP_COLOR_INK:case 0x263e58:case 0x466581:case DESKTOP_COLOR_MUTED:value=t->ink;break;
+   case DESKTOP_COLOR_PAPER:case DESKTOP_COLOR_SURFACE:value=t->face;break;
+   case DESKTOP_COLOR_BORDER:value=t->edge;break;
+   case DESKTOP_COLOR_PRIMARY_BUTTON:case DESKTOP_COLOR_SECONDARY_BUTTON:value=t->button;break;
+  }
+ }
+ return style_color(value);
+}
 static void render_draw(unsigned id,Rect area,const KgRequest *r,const KgDraw *d){
-  int xx=area.x+d->x,yy=area.y+d->y;u32 c=rgb(d->color>>16,(d->color>>8)&255,d->color&255);
+  int xx=area.x+d->x,yy=area.y+d->y;
+  u32 c=d->op<=KG_BUTTON||d->op==KG_TEXT_DOUBLE?client_color(d->color):style_color(d->color);
   if(d->op==KG_RECT)box(xx,yy,d->w,d->h,c);
   if(d->op==KG_TEXT)text(xx,yy,d->text,c);
   if(d->op==KG_TEXT_DOUBLE)text_double(xx,yy,d->text,c);
@@ -985,6 +1041,7 @@ static void render_draw(unsigned id,Rect area,const KgRequest *r,const KgDraw *d
    box(xx,yy,d->w,d->h,color(11));box(xx+1,yy+1,d->w-2,d->h-2,preferences.theme==KG_THEME_CONTRAST?color(7):c);box(xx+2,yy+2,d->w-4,1,color(7));
    client_button_label(xx,yy,d);
   }
+ if(d->op==KG_GRADIENT||d->op==KG_ROUND_RECT)shade_rect(d,xx,yy);
  if(d->op==KG_LINE)line(xx,yy,area.x+d->w,area.y+d->h,c);
  if(d->op==KG_OUTLINE)style_outline(xx,yy,d->w,d->h,1,d->color);
 }
@@ -1043,16 +1100,33 @@ static unsigned frame_button(const KgDrawFrame *f,Rect area,int x,int y){
  return control;
 }
 static void graphical(unsigned id,int x,int y,int width,int height){
- const char *names[]={"Run","Stop","Resume","End","Again"};
- for(int i=0;i<5;i++)button(x+8+i*64,y+36,60,names[i]);
- client_canvas(id,(Rect){x+8,y+70,width-16,height-104},&primary_frames[id],0,&canvas_cache[id]);
- ui_label(x+16,y+height-22,views[id].state==3?"Stopped":views[id].state==4?"Faulted":views[id].state==0?"Ended":"PM32 GUI client",color(10));
+ client_canvas(id,(Rect){x+8,y+KG_CLIENT_TOP,width-16,height-KG_CLIENT_TRIM},&primary_frames[id],0,&canvas_cache[id]);
+ button(x+8,y+height-32,72,"Tasks");
+ ui_label(x+88,y+height-22,views[id].state==3?"Stopped":views[id].state==4?"Faulted":views[id].state==0?"Ended":"PM32 GUI client",style_color(kg_chrome_themes[preferences.theme].ink));
+ if(scene.task_menu==id+3){
+  static const char *const actions[]={"Run","Stop","Resume","End","Again"};
+  for(int item=0;item<5;item++)button(x+8+item*64,y+height-64,60,actions[item]);
+ }
+ if(scene.faulted[id])button(x+width-108,y+height-32,80,"Again");
  text(x+width-18,y+height-18,"/",color(10));
  if(editing[id]){
   box(x+8,y+70,width-16,72,color(3));ui_label(x+16,y+78,"Run (End current first):",color(0));
   int n=lengths[id],visible=(width-40)/8,start=n>visible?n-visible:0;
   text(x+16,y+102,paths[id]+start,color(0));ui_label(x+16,y+126,"Enter: start   Esc: cancel",color(10));
  }
+}
+typedef struct {unsigned valid,owner,window,token,ticks;int x,y;} ClickTarget;
+static ClickTarget last_click;
+static unsigned pointer_down;
+static void send_mouse(unsigned owner,unsigned window,const GuiEvent *e,KgEvent *event){
+ client_event_to(owner,window,event);
+ if(!pointer_down||event->type!=KG_MOUSE||!(clients[owner].event.control&KG_INPUT_GESTURES))return;
+ unsigned elapsed=(e->ticks-last_click.ticks)&0xffffff;
+ int dx=(int)e->x-last_click.x,dy=(int)e->y-last_click.y;
+ if(last_click.valid&&last_click.owner==owner&&last_click.window==window&&last_click.token==clients[owner].token&&
+    elapsed<=153600&&dx>=-5&&dx<=5&&dy>=-5&&dy<=5){
+  event->type=KG_DOUBLE_CLICK;client_event_to(owner,window,event);last_click.valid=0;
+ }else last_click=(ClickTarget){1,owner,window,clients[owner].token,e->ticks,e->x,e->y};
 }
 static void client_mouse(const GuiEvent *e){
  if(e->type!=GUI_BUTTON&&e->type!=GUI_MOTION)return;
@@ -1062,8 +1136,8 @@ static void client_mouse(const GuiEvent *e){
  if(scene.active<2||scene.drag||scene.resize)return;
  unsigned id=capture?capture-1:(unsigned)scene.active-2;
  if(!scene.graphical[id]||!clients[id].token||editing[id])return;
- GuiWindow *w=&scene.window[id+2];int x=(int)e->x-w->r.x-8,y=(int)e->y-w->r.y-70;
- if(!w->open||w->hidden||(!capture&&(x<0||y<0||x>=w->r.w-16||y>=w->r.h-104)))return;
+ GuiWindow *w=&scene.window[id+2];int x=(int)e->x-w->r.x-8,y=(int)e->y-w->r.y-KG_CLIENT_TOP;
+ if(!w->open||w->hidden||(!capture&&(x<0||y<0||x>=w->r.w-16||y>=w->r.h-KG_CLIENT_TRIM)))return;
  unsigned flags=clients[id].event.control;
  if(e->type==GUI_MOTION&&(!(flags&KG_INPUT_MOTION)||!capture))return;
  if(e->type==GUI_BUTTON&&(e->buttons&1)&&(flags&KG_INPUT_MOTION)){
@@ -1071,9 +1145,9 @@ static void client_mouse(const GuiEvent *e){
  }
  KgEvent event={.type=e->type==GUI_MOTION?KG_POINTER:KG_MOUSE,.x=x,.y=y,.key=e->buttons};
  KgRequest *r=&clients[id];
- if(primary_frames[id].front)event.control=frame_button(&primary_frames[id],(Rect){0,0,w->r.w-16,w->r.h-104},x,y);
+ if(primary_frames[id].front)event.control=frame_button(&primary_frames[id],(Rect){0,0,w->r.w-16,w->r.h-KG_CLIENT_TRIM},x,y);
  else for(unsigned i=0;i<r->count;i++){KgDraw *d=&r->draw[i];if(d->op==KG_BUTTON&&x>=d->x&&y>=d->y&&x-d->x<d->w&&y-d->y<d->h)event.control=d->id;}
- errors[id]=client_event(id,&event);
+ send_mouse(id,0,e,&event);
  if(!(e->buttons&1))capture=0;
 }
 /* Secondary windows share their owner's taskbar group. Dialogs and
@@ -1099,7 +1173,29 @@ static void child_mouse(ChildWindow *w,const GuiEvent *e){
  int x=(int)e->x-a.x,y=(int)e->y-a.y;
  KgEvent event={.type=e->type==GUI_MOTION?KG_POINTER:KG_MOUSE,.x=x,.y=y,.key=e->buttons,
                 .control=frame_button(&w->frame,(Rect){0,0,a.w,a.h},x,y)};
- client_event_to(w->owner,w->id,&event);
+ send_mouse(w->owner,w->id,e,&event);
+}
+/* Wheel and context actions follow the topmost eligible window under the
+ * pointer. A modal also blocks gestures aimed at its owner. */
+static void gesture_at(const GuiEvent *e,unsigned type){
+ if(scene.shell_page||e->y<32||e->y>=info.height-32)return;
+ for(int z=scene.slots+1;z>=0;z--){
+  int n=scene.order[z];GuiWindow *root=&scene.window[n];
+  if(!root->open||root->hidden)continue;
+  if(n<2){if(point_in(root->r,e->x,e->y))return;continue;}
+  unsigned owner=n-2;
+  ChildWindow *w=top_child(owner,0,e->x,e->y,1);
+  if(!w&&!point_in(root->r,e->x,e->y))continue;
+  ChildWindow *modal=top_child(owner,KG_WINDOW_POPUP,0,0,0);
+  if(!modal)modal=top_child(owner,KG_WINDOW_DIALOG,0,0,0);
+  if((modal&&modal!=w)||!(clients[owner].event.control&KG_INPUT_GESTURES))return;
+  Rect area=w?child_content(w):(Rect){root->r.x+8,root->r.y+KG_CLIENT_TOP,root->r.w-16,root->r.h-KG_CLIENT_TRIM};
+  if(!point_in(area,e->x,e->y))return;
+  if(type==KG_CONTEXT){scene_focus(&scene,n);child_focus[owner]=w?w->id:0;}
+  client_event_to(owner,w?w->id:0,&(KgEvent){.type=type,.x=e->x-area.x,.y=e->y-area.y,
+   .key=type==KG_WHEEL?(u32)(int)(short)e->key:2});
+  return;
+ }
 }
 static void child_pointer_update(const GuiEvent *e){
  scene.mx=e->x;scene.my=e->y;scene.buttons=e->buttons;
@@ -1184,26 +1280,40 @@ static int handle_child_event(const GuiEvent *e){
  }
  return 0;
 }
+static void chrome_icon(int x,int y,unsigned id,unsigned size,u32 ink){
+ unsigned step=size/8;
+ for(unsigned row=0;row<8;row++)for(unsigned col=0;col<8;col++)
+  if(kg_chrome_icons[id][row]&(0x80>>col))box(x+col*step,y+row*step,step,step,ink);
+}
+static void chrome_control(Rect r,unsigned icon){
+ const KgChromeTheme *t=&kg_chrome_themes[preferences.theme];
+ style_box(r.x,r.y,r.w,r.h,t->button);
+ chrome_icon(r.x+(r.w-16)/2,r.y+(r.h-16)/2,icon,16,style_color(t->ink));
+}
 static void child_window(ChildWindow *w){
  Rect r=w->bounds;if(!r.w||!in_clip(child_damage(r)))return;
  int active=scene.active==(int)w->owner+2&&child_focus[w->owner]==w->id;
- u32 border=color(11),shadow=rgb(8,16,28);
+ const KgChromeTheme *t=&kg_chrome_themes[preferences.theme];
+ u32 border=style_color(t->edge),shadow=style_color(t->shadow);
  box(r.x+5,r.y+5,r.w,r.h,shadow);
  box(r.x,r.y,r.w,r.h,border);
- box(r.x+1,r.y+1,r.w-2,r.h-2,color(2));
- box(r.x+2,r.y+2,r.w-4,CHILD_TITLE-3,color(active?4:9));
+ style_box(r.x+1,r.y+1,r.w-2,r.h-2,t->face);
+ style_box(r.x+1,r.y+1,r.w-2,DESKTOP_TITLE_HEIGHT,active?t->active:t->inactive);
  Rect saved=clip;
  clip=intersect(clip,(Rect){r.x+8,r.y+4,r.w-40,22});
- text(r.x+8,r.y+7,w->title,color(active?7:0));
+ text(r.x+8,r.y+7,w->title,style_color(active?t->active_ink:t->idle_ink));
  clip=saved;
  if(w->kind!=KG_WINDOW_TOOLTIP){
-  box(r.x+r.w-26,r.y+4,22,22,color(3));
-  text(r.x+r.w-19,r.y+7,"x",color(0));
+  chrome_control((Rect){r.x+r.w-26,r.y+4,22,22},KG_ICON_CLOSE);
  }
  client_canvas(w->owner,child_content(w),&w->frame,w->id,&canvas_cache[K386_SLOT_LIMIT+(w-children)]);
  if(w->kind==KG_WINDOW_NORMAL||w->kind==KG_WINDOW_DIALOG)text(r.x+r.w-11,r.y+r.h-14,"/",color(10));
 }
-static void child_windows(unsigned owner){
+enum { PAINT_LAYERS=K386_SLOT_LIMIT+2+CHILD_LIMIT, VISIBLE_PARTS=16 };
+typedef struct {Rect opaque;int root;ChildWindow *child;} PaintLayer;
+static PaintLayer paint_layers[PAINT_LAYERS];
+static unsigned paint_layer_count;
+static void append_children(unsigned owner){
  for(unsigned level=0;level<3;level++){
   u32 previous=0;
   for(;;){
@@ -1213,7 +1323,7 @@ static void child_windows(unsigned owner){
     if(w->id&&w->owner==owner&&w->bounds.w&&child_level(w)==level&&w->z>previous&&(!next||w->z<next->z))next=w;
    }
    if(!next)break;
-   child_window(next);previous=next->z;
+   paint_layers[paint_layer_count++]=(PaintLayer){next->bounds,-1,next};previous=next->z;
   }
  }
 }
@@ -1222,27 +1332,26 @@ static void window(int id){
  GuiWindow *w=&scene.window[id];if(!w->open||w->hidden)return;
  int x=w->r.x,y=w->r.y,width=w->r.w,height=w->r.h;
  if(x+width+6<=clip.x||x>=clip.x+clip.w||y+height+6<=clip.y||y>=clip.y+clip.h)return;
- u32 shadow=rgb(8,16,28),border=color(11);
+ const KgChromeTheme *t=&kg_chrome_themes[preferences.theme];
+ u32 shadow=style_color(t->shadow),border=style_color(t->edge);
  box(x+width,y+5,5,height-5,shadow);box(x+5,y+height,width,5,shadow);
  box(x,y,width,1,border);box(x,y+height-1,width,1,border);
  box(x,y+1,1,height-2,border);box(x+width-1,y+1,1,height-2,border);
- box(x+1,y+1,width-2,height-2,color(2));
- box(x+2,y+2,width-4,DESKTOP_TITLE_HEIGHT,color(scene.active==id?4:9));box(x+3,y+3,width-6,1,color(scene.active==id?13:3));
+ box(x+1,y+1,width-2,height-2,id>=2&&scene.graphical[id-2]?style_color(t->face):color(2));
+ style_box(x+1,y+1,width-2,DESKTOP_TITLE_HEIGHT,scene.active==id?t->active:t->inactive);
  char label[6]="DOS 1";if(id>=2){if(scene.graphical[id-2]){label[0]='A';label[1]='p';label[2]='p';}label[4]='1'+id-2;}
  if(id>=2&&scene.menu[id-2]){box(x+8,y+3,56,26,color(3));ui_label(x+12,y+9,"Menu",color(0));}
- else ui_label(x+12,y+9,id>=2?label:id?"System":"Welcome",color(scene.active==id?7:0));
- box(x+width-47,y+6,18,18,color(3));box(x+width-25,y+6,18,18,color(3));
- text(x+width-43,y+7,"_",color(0));text(x+width-21,y+7,"x",color(0));
+ else ui_label(x+12,y+9,id>=2?label:id?"System":"Welcome",style_color(scene.active==id?t->active_ink:t->idle_ink));
+ chrome_control((Rect){x+width-47,y+6,18,18},KG_ICON_MINIMIZE);
+ chrome_control((Rect){x+width-25,y+6,18,18},KG_ICON_CLOSE);
  if(id>=2){
   Rect saved=clip;
   int title_right=x+width-126;
   if(clip.x+clip.w>title_right)clip.w=title_right>clip.x?title_right-clip.x:0;
-  ui_label(x+72,y+9,scene.graphical[id-2]?clients[id-2].title:views[id-2].program,color(preferences.theme==KG_THEME_CONTRAST&&scene.active!=id?0:7));
+  ui_label(x+72,y+9,scene.graphical[id-2]?(document_titles[id-2][0]?document_titles[id-2]:clients[id-2].title):views[id-2].program,style_color(scene.active==id?t->active_ink:t->idle_ink));
   clip=saved;
-  box(x+width-120,y+3,32,26,color(3));
-  text(x+width-108,y+8,scene.placement[id-2]==2?">":scene.placement[id-2]==3?"=":"<",color(0));
-  box(x+width-84,y+3,32,26,color(3));
-  text(x+width-72,y+8,scene.placement[id-2]==1?"=":"+",color(0));
+  chrome_control((Rect){x+width-120,y+2,32,26},KG_ICON_TILE);
+  chrome_control((Rect){x+width-84,y+2,32,26},scene.placement[id-2]==1?KG_ICON_RESTORE:KG_ICON_MAXIMIZE);
   if(scene.graphical[id-2])graphical(id-2,x,y,width,height);else terminal(id-2,x,y,width,height);
  }else if(!id){
   static const char *const apps[LAUNCHER_BUTTONS]={"Shortcuts","User dictionary",
@@ -1396,8 +1505,44 @@ static void update_status(const GuiEvent *event){
   desktop_status=next;scene_damage(&scene,status_rect);
  }
 }
+static void collect_layers(void){
+ paint_layer_count=0;
+ for(int i=0;i<scene.slots+2;i++){
+  int id=scene.order[i];GuiWindow *w=&scene.window[id];
+  if(!w->open||w->hidden)continue;
+  paint_layers[paint_layer_count++]=(PaintLayer){w->r,id,0};
+  if(id>=2)append_children(id-2);
+ }
+}
+static void compose_windows(void){
+ Rect saved=clip,parts[VISIBLE_PARTS],next[VISIBLE_PARTS];
+ for(unsigned i=0;i<paint_layer_count;i++){
+  PaintLayer *layer=&paint_layers[i];
+  Rect area=intersect(saved,child_damage(layer->opaque));
+  if(!area.w||!area.h)continue;
+  unsigned count=1;parts[0]=area;
+  for(unsigned j=i+1;j<paint_layer_count&&count;j++){
+   unsigned used=0;
+   for(unsigned k=0;k<count;k++){
+    Rect fragments[4];
+    unsigned n=scene_subtract(parts[k],paint_layers[j].opaque,fragments);
+    if(n>VISIBLE_PARTS-used){used=VISIBLE_PARTS+1;break;}
+    for(unsigned f=0;f<n;f++)next[used++]=fragments[f];
+   }
+   /* Overdraw is safe if the bounded clipping list fills up. */
+   if(used>VISIBLE_PARTS)break;
+   for(unsigned k=0;k<used;k++)parts[k]=next[k];
+   count=used;
+  }
+  for(unsigned k=0;k<count;k++){
+   clip=parts[k];
+   if(layer->child)child_window(layer->child);else window(layer->root);
+  }
+ }
+ clip=saved;
+}
 static void compose(void){
- unsigned dark=preferences.theme==KG_THEME_CONTRAST;
+ unsigned dark=preferences.theme!=KG_THEME_CLASSIC;
  if(preferences.wallpaper==KG_WALL_GRADIENT&&!dark)
   for(int y=clip.y;y<clip.y+clip.h;y++)box(clip.x,y,clip.w,1,rgb(18+y*14/info.height,30+y*34/info.height,58+y*40/info.height));
  else box(clip.x,clip.y,clip.w,clip.h,dark?color(0):rgb(22,50,69));
@@ -1413,13 +1558,12 @@ static void compose(void){
   for(int i=0;i<dos;i++){char label[]="DOS 1";label[4]+=i;if(dos==2)button(info.width-312+i*92,3,84,i?"New DOS 2":"New DOS 1");else button(info.width-360+i*56,3,52,label);}
   button(info.width-128,3,120,"Exit to DOS");
  }
- for(int i=0;i<scene.slots+2;i++){
-  int id=scene.order[i];window(id);
-  if(id>=2)child_windows(id-2);
- }
+ compose_windows();
  if(clip.y+clip.h>(int)info.height-32){
  box(0,info.height-32,info.width,32,color(0));box(0,info.height-32,info.width,1,color(4));
  button(6,info.height-29,136,"Welcome");button(152,info.height-29,136,"System");
+ chrome_icon(12,info.height-23,KG_ICON_WINDOW,16,color(0));
+ chrome_icon(158,info.height-23,KG_ICON_TILE,16,color(0));
  if(scene.active<=1)box(10+146*scene.active,info.height-5,128,DESKTOP_ACTIVE_MARKER_HEIGHT,color(6));
  int step=scene_task_step(&scene);
  for(int i=0;i<scene.slots;i++)if(scene.window[i+2].open){
@@ -1473,6 +1617,7 @@ static int paint(void){
  }
  if(!scene.damage_count&&!cursor_dirty)return 0;
  unsigned started=(unsigned)k32_call(GUI_TICKS,0,0),pixels=0;
+ if(scene.damage_count)collect_layers();
  for(unsigned i=0;i<scene.damage_count;i++){
   Rect r=scene.damage[i];
   pixels+=r.w*r.h;
@@ -1660,9 +1805,16 @@ int main(int argc,char **argv){
   int act;
   for(unsigned id=0;id<(unsigned)scene.slots;id++){
    scene.shell[id]=views[id].owned&&views[id].kind==1&&equal(views[id].program,"KSH32.EXE");
-   scene.command[id]=editing[id];
+   scene.command[id]=editing[id];scene.faulted[id]=views[id].state==4;
   }
-  if(handle_child_event(&event))act=ACT_NOTICE_INPUT;
+  pointer_down=event.type==GUI_BUTTON&&(event.buttons&1)&&!(scene.buttons&1);
+  if(event.type==GUI_MOTION&&last_click.valid&&
+     ((int)event.x-last_click.x>5||last_click.x-(int)event.x>5||
+      (int)event.y-last_click.y>5||last_click.y-(int)event.y>5))last_click.valid=0;
+  if(event.type==GUI_WHEEL||(event.type==GUI_BUTTON&&(event.buttons&2)&&!(scene.buttons&2))){
+   gesture_at(&event,event.type==GUI_WHEEL?KG_WHEEL:KG_CONTEXT);
+   scene.buttons=event.buttons;act=ACT_NOTICE_INPUT;last_click.valid=0;
+  }else if(handle_child_event(&event))act=ACT_NOTICE_INPUT;
   else if(event.type==GUI_KEY&&!scene.shell_page&&!((event.buttons&KG_MOD_ALT)&&(event.key==9||event.key==283||(event.key>=256&&event.key<=259)))&&scene.active>=2&&event.key!=281&&event.key!=11&&event.key!=289&&
      ((editing[scene.active-2]&&event.key!=9)||(!editing[scene.active-2]&&clients[scene.active-2].token&&event.key!=289&&((event.key==9&&(clients[scene.active-2].event.control&KG_INPUT_TAB))||((clients[scene.active-2].event.control&KG_INPUT_KEYS)&&event.key!=9))))){
    scene.slot=scene.active-2;scene.key=event.key;act=ACT_KEY;
@@ -1708,7 +1860,7 @@ int main(int argc,char **argv){
   }
   for(unsigned id=0;id<(unsigned)scene.slots;id++)if(scene.graphical[id]&&clients[id].token){
    Rect r=scene.window[id+2].r;
-   if(id<(unsigned)previous_slots&&(r.w!=previous_rect[id].w||r.h!=previous_rect[id].h)){capture=0;KgEvent change={.type=KG_RESIZE,.width=r.w-16,.height=r.h-104};client_event(id,&change);}
+   if(id<(unsigned)previous_slots&&(r.w!=previous_rect[id].w||r.h!=previous_rect[id].h)){capture=0;KgEvent change={.type=KG_RESIZE,.width=r.w-16,.height=r.h-KG_CLIENT_TRIM};client_event(id,&change);}
    if(previous_focus!=scene.active&&(previous_focus==(int)id+2||scene.active==(int)id+2)){KgEvent focus={.type=KG_FOCUS,.key=scene.active==(int)id+2};client_event(id,&focus);capture=0;}
   }
   if(act==ACT_NONE)client_mouse(&event);

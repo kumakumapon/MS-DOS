@@ -20,6 +20,11 @@ int main(void){
  assert(kg_draw_validate(&line,sizeof line)==0);
  line.x=5000;assert(kg_draw_validate(&line,sizeof line)==-22);
  line.x=0;line.op=99;assert(kg_draw_validate(&line,sizeof line)==-22);
+ KgDrawRecord shape={KG_ROUND_RECT,sizeof shape,0,0,20,12,0xff0000,6};
+ assert(kg_draw_validate(&shape,sizeof shape)==0);
+ shape.id=7;assert(kg_draw_validate(&shape,sizeof shape)==-22);
+ shape.op=KG_GRADIENT;shape.id=0x77ff88;assert(!kg_draw_validate(&shape,sizeof shape));
+ shape.id=0x1000000;assert(kg_draw_validate(&shape,sizeof shape)==-22);
  const u16 reset[]={KG_CLIP_RESET,4};
  assert(kg_draw_validate(reset,sizeof reset)==0);
  KgDrawRecord frame[KG_V2_COMMANDS+1];

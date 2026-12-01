@@ -1,12 +1,13 @@
 /* No DOS, physical pointers or rendering. Shared with native policy tests. */
 #include "client-policy.h"
 #include "document.h"
+#include "chrome.h"
 #include "sdk/text.h"
 static int text(const char *p,unsigned n){return kt_cstr(p,n)>=0;}
 int kg_validate(const KgRequest *r,unsigned width,unsigned height){
  if(r->version!=1||r->size!=sizeof *r||r->operation<KG_OPEN||r->operation>KG_V2_RESULT)return -22;
  if(r->operation==KG_OPEN)return r->width<160||r->width>640||r->height<80||r->height>400||!r->title[0]||!text(r->title,32)?-22:0;
- if(r->operation==KG_SUBSCRIBE&&(r->count&~(KG_CAP_SUPPORTED|KG_INPUT_LANGUAGE|KG_INPUT_MENU)))return -22;
+ if(r->operation==KG_SUBSCRIBE&&(r->count&~(KG_CAP_SUPPORTED|KG_INPUT_LANGUAGE|KG_INPUT_MENU|KG_INPUT_GESTURES)))return -22;
  if(r->operation==KG_EDIT_DOCUMENT){char command[64];return kg_document_command(r->count,r->title,command);}
  if(r->operation==KG_IME_REPORT&&(r->count<1||r->count>11||(r->count&3)==0))return -22;
  if(r->operation==KG_NOTIFY&&(r->count<KG_NOTICE_SAVED||r->count>KG_NOTICE_CANCELLED))return -22;
@@ -42,12 +43,12 @@ int kg_policy(KgClient *c,KgRequest *r,u32 generation,u32 *serial,unsigned width
  int e=kg_validate(r,c->width,c->height);if(e)return e;
  if(r->operation==KG_OPEN){
   if(c->token&&c->generation==generation)return -16;
-  unsigned w=r->width+16,h=r->height+104;
+  unsigned w=r->width+16,h=r->height+KG_CLIENT_TRIM;
   if(w<360)w=360;
   if(w>width-32)w=width-32;
-  if(h<272)h=272;
+  if(h<168+KG_CLIENT_TRIM)h=168+KG_CLIENT_TRIM;
   if(h>height-80)h=height-80;
-  *c=(KgClient){.generation=generation,.token=++*serial,.revision=c->revision+1,.width=w-16,.height=h-104};
+  *c=(KgClient){.generation=generation,.token=++*serial,.revision=c->revision+1,.width=w-16,.height=h-KG_CLIENT_TRIM};
   if(!c->token)c->token=++*serial;
   for(unsigned i=0;i<32;i++)c->title[i]=r->title[i];
   r->token=c->token;r->width=c->width;r->height=c->height;return (int)c->token;

@@ -41,7 +41,7 @@ $(BUILD)/driver.elf: $(BUILD)/image-clipboard.native.o $(BUILD)/video-policy.o $
 	$(CC) $(NATIVE) -nostdlib -no-pie -Wl,--build-id=none,--gc-sections,-T,driver.ld,-Map,$(BUILD)/driver.map $(filter %.o,$^) -o $@
 $(BUILD)/KGUILDR.EXE: $(BUILD)/driver.elf ../mz/build.py
 	python3 ../mz/build.py --desktop-app 'KGUI32 native loader' $< $@
-$(BUILD)/desktop.o: desktop.c gui.h ../desktop-style.h | $(BUILD)
+$(BUILD)/desktop.o: desktop.c gui.h chrome.h ../desktop-style.h | $(BUILD)
 	$(CC) $(CFLAGS) -fstack-usage -m32 -I$(K32)/sdk -c $< -o $@
 $(BUILD)/gallery.o: gallery.c gallery.h ../desktop-style.h $(BUILD)/ui-gallery.h | $(BUILD)
 	$(CC) $(CFLAGS) -m32 -c $< -o $@

@@ -42,7 +42,7 @@ int kw_draw_button(KwRect r,unsigned id,const char *text,unsigned role,unsigned 
  int error;
  if(state&KW_DISABLED){
   error=kg_rect(r.x,r.y,r.w,r.h,fill);
-  if(!error)error=kg_text(r.x+(r.w-8*n)/2,r.y+(r.h-16)/2,label,DESKTOP_COLOR_MUTED);
+  if(!error)error=kg_text(r.x+(r.w-(int)kg_text_width(label,n,KG_FONT_ROM))/2,r.y+(r.h-16)/2,label,DESKTOP_COLOR_MUTED);
  }else{
   error=kg_button_color(id,r.x,r.y,r.w,r.h,label,fill);
  }

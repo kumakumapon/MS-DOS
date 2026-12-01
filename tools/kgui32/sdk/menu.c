@@ -9,6 +9,7 @@ int km_event(KmMenu *m,KgEvent *e,unsigned height){
  km_layout(m,height);
  if(e->type==KG_QUIT){m->open=0;return 0;}
  if(e->type==KG_FOCUS&&!e->key){m->open=0;return 0;}
+ if(e->type==KG_CONTEXT&&m->enabled){m->open=1;m->selected=m->keyboard=0;return 1;}
  if(e->type==KG_KEY&&(e->key==KG_MENU_KEY||e->key==280)){m->open=!m->open;m->selected=0;m->keyboard=e->key==280;return 1;}
  if(!m->open)return 0;
  unsigned id=e->type==KG_MOUSE&&(e->key&1)?e->control:0;

@@ -19,7 +19,7 @@ int kg_image_clip_register(u32 base,unsigned bytes){
 }
 
 int kg_v2_transport(KgRequest *r,unsigned slot,u32 generation,int caps){
- if(r->operation==KG_CAPABILITIES)return caps|(channels?(int)(KG_CAP_WINDOWS|KG_CAP_DRAW_V2):0);
+ if(r->operation==KG_CAPABILITIES)return caps|(channels?(int)(KG_CAP_WINDOWS|KG_CAP_DRAW_V2|KG_CAP_CHROME_INPUT):0);
  if(!channels)return -38;
  if(!r->width)return -22;
  u32 at=channels+slot*sizeof(KgV2Channel);

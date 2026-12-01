@@ -30,11 +30,13 @@ static const KmItem app_menu[]={
  {"Paste image",KG_KEY,22,0},
  {"Copy to KDESK",KG_KEY,2,0},
  {"Paste from KDESK",KG_KEY,10,0},
+ {"Open in new window",KG_KEY,16647,0},
 };
 volatile ImageStats image_stats __attribute__((section(".data.gui_stats")))={.magic=0x3149474b,.version=1};
 static u16 pixels[KG_BITMAP_PIXELS],original[KG_BITMAP_PIXELS],undo_pixels[KG_BITMAP_PIXELS],candidate[KG_BITMAP_PIXELS],load_backup[KG_BITMAP_PIXELS],thumbnail[64*48];
 static KgBmp image,baseline,undo_image;static KwInput filename;static unsigned handle,sw,sh,undo_valid,focused,paintmode,painting;static int panx,pany,lastx,lasty;
 static const char *message;
+static unsigned open_another;
 static unsigned work,loaded_work,modal,pending,kind,closing;
 static unsigned common_read,generic_recovery,zoom,preview,secondary;
 static char current[13],recovery_base[13],current_path[K32_FS_PATH],open_path[K32_FS_PATH];
@@ -122,6 +124,7 @@ static int load(void){
  baseline=image;copy(original,pixels,image.width*image.height);undo_valid=painting=zoom=0;panx=pany=0;
  revision=next_revision;loaded_work=work;namecopy(current,filename.text);remember_path(current_path,work?open_path:"");
  image_stats.original_hash=hash(original,image.width*image.height);if(preview&&preview_upload())preview=0;
+ kg_document_title("Images",current);
  kg_note_document(open_path[0]?open_path:filename.text,work?0:open_volume?open_volume:1,1);return 0;
 }
 static int save_image(unsigned approved){
@@ -156,6 +159,7 @@ static int save_image(unsigned approved){
  revision=request(K32_WORK_STAT,r.name);revision.exists=1;revision.length=bytes;revision.hash=raw_hash(encoded,bytes);
  namecopy(current,r.name);remember_path(current_path,open_path);loaded_work=1;baseline=image;copy(original,pixels,image.width*image.height);image_stats.original_hash=hash(original,image.width*image.height);
  if(preview&&preview_upload())preview=0;
+ kg_document_title("Images",filename.text);
  kg_note_document(open_path[0]?open_path:filename.text,0,1);
  message=e?"Saved / BAK retained: inspect recovery":"Saved to Work";return 0;
 }
@@ -330,8 +334,12 @@ int main(int argc,char **argv){
    if(kp_tick(&picker))dirty=1;
    char name[13];kg_sheet_target(&sheet);int selected=kp_event(&picker,got?&v:0,name);kg_frame_default();
    if(got||selected){
-    if(selected<0)modal=0;
-    if(selected>0){
+    if(selected<0){modal=0;open_another=0;}
+    if(selected>0&&open_another){
+     open_another=modal=0;
+     e=kg_document_window(picker.folder[0]||picker.volume>1?picker.target:name,picker.work?0:picker.volume?picker.volume:1,1);
+     if(e<0)message="Cannot open another document window";
+    }else if(selected>0){
      unsigned opening=modal==5;
      namecopy(filename.text,name);filename.length=filename.cursor=k32_len(name);
      work=picker.work;open_volume=picker.volume;
@@ -384,6 +392,7 @@ int main(int argc,char **argv){
   if((key=='q'||key=='Q'||key=='o'||key=='O'||key==15)&&image_stats.dirty&&pending!=~0u){pending=key;modal=3;message=0;draw();continue;}
   if(key=='q'||key=='Q')break;
   if(pending==~0u)pending=0;
+  if(key==16647){open_another=1;key=15;}
   if(key==15){kp_open_kind(&picker,K32_WORK_BMP);modal=5;dirty=1;}
   else if(key==25){kp_save_kind(&picker,filename.text,54+((image.width*3+3)&~3u)*image.height,K32_WORK_BMP);modal=6;dirty=1;}
   else if(key==3){e=kg_clip_image_copy(pixels,image.width,image.height);dirty=1;}

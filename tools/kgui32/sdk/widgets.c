@@ -50,6 +50,11 @@ int kw_list(KwList *l,KwRect r,const KgEvent *e){
 }
 /* Scroll position uses total-minus-visible, so the final page reaches EOF. */
 int kw_scroll(KwScroll *s,const KgEvent *e){
+ if(e->type==KG_WHEEL&&e->y>=s->r.y&&e->y<s->r.y+s->r.h){
+  int next=(int)s->top+(int)e->key*3;
+  s->top=limit(next<0?0:(unsigned)next,s->total,s->rows);
+  return 1;
+ }
  if(s->r.h<48||s->r.w<12||!s->rows){s->dragging=0;return 0;}
  if(e->type==KG_FOCUS&&!e->key){int changed=s->dragging;s->dragging=0;return changed;}
  if(e->type==KG_RESIZE){int changed=s->dragging;s->dragging=0;return changed;}

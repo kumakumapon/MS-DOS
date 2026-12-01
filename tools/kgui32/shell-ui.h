@@ -22,4 +22,5 @@ int shell_history_valid(const ShellHistory *);
 void shell_timer(Scene *,unsigned modifiers);
 int shell_key(Scene *s, const GuiEvent *e);
 int shell_mouse(Scene *s, const GuiEvent *e, int down);
+int shell_valid_document(const ShellDocument *);
 #endif
