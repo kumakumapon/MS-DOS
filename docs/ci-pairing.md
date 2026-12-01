@@ -1,8 +1,11 @@
 # Paired MS-DOS / webnp2 CI references
 
 Status: maintained. Native workflows currently use webnp2 master-line commit
-`b5234437f27bd1377d050150da075b68cb5d632e`. CI checks its ancestry against master.
+`60e4fd59d6b7f915647fcf054d9514b6b59c5375`. CI checks its ancestry against master.
 Never pin a development-only branch: it may disappear after branch deletion/GC.
+
+The KGUI32 window and input release builds its HDD and FD images from MS-DOS
+`0cb26c21de8bb518345cb62ed84fed1199660bf1`. [Paired webnp2 PR](https://github.com/kumakumapon/webnp2/pull/93)
 
 1. Choose an immutable webnp2 commit reachable from `origin/master` and set the
    same full SHA in both `pc98.yml` and `pc98-dos4.yml`. Fetch master history and
