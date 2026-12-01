@@ -1002,7 +1002,9 @@ static u32 client_color(u32 value){
  if(preferences.theme!=KG_THEME_CLASSIC){
   const KgChromeTheme *t=&kg_chrome_themes[preferences.theme];
   switch(value){
-   case DESKTOP_COLOR_INK:case 0x263e58:case 0x466581:case DESKTOP_COLOR_MUTED:value=t->ink;break;
+   case DESKTOP_COLOR_INK:case 0x263e58:case 0x466581:value=t->ink;break;
+   case DESKTOP_COLOR_MUTED:value=t->muted;break;
+   case DESKTOP_COLOR_DISABLED:value=t->disabled;break;
    case DESKTOP_COLOR_PAPER:case DESKTOP_COLOR_SURFACE:value=t->face;break;
    case DESKTOP_COLOR_BORDER:value=t->edge;break;
    case DESKTOP_COLOR_PRIMARY_BUTTON:case DESKTOP_COLOR_SECONDARY_BUTTON:value=t->button;break;
