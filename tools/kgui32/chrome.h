@@ -6,11 +6,11 @@
 enum { KG_CLIENT_LEFT=8, KG_CLIENT_TOP=DESKTOP_TITLE_HEIGHT+2,
        KG_CLIENT_BOTTOM=34, KG_CLIENT_TRIM=KG_CLIENT_TOP+KG_CLIENT_BOTTOM };
 
-typedef struct { unsigned face,active,inactive,ink,active_ink,idle_ink,edge,button,shadow; } KgChromeTheme;
+typedef struct { unsigned face,active,inactive,ink,active_ink,idle_ink,edge,button,shadow,disabled,muted; } KgChromeTheme;
 static const KgChromeTheme kg_chrome_themes[]={
- {0xdce7ef,0x3366aa,0xb4c2d0,0x20344a,0xffffff,0x20344a,0x34485c,0xeaf0f5,0x08101c},
- {0xffffff,0x000000,0xffffff,0x000000,0xffffff,0x000000,0x000000,0xffffff,0x000000},
- {0x273446,0x394e72,0x303d50,0xeff5ff,0xffffff,0xeff5ff,0x8799ac,0x36485d,0x10151c}
+ {0xdce7ef,0x3366aa,0xb4c2d0,0x20344a,0xffffff,0x20344a,0x34485c,0xeaf0f5,0x08101c,DESKTOP_COLOR_DISABLED,DESKTOP_COLOR_MUTED},
+ {0xffffff,0x000000,0xffffff,0x000000,0xffffff,0x000000,0x000000,0xffffff,0x000000,0xffffff,0x333333},
+ {0x273446,0x394e72,0x303d50,0xeff5ff,0xffffff,0xeff5ff,0x8799ac,0x36485d,0x10151c,0x303d50,0xcbd6e0}
 };
 enum { KG_ICON_CLOSE,KG_ICON_MINIMIZE,KG_ICON_MAXIMIZE,KG_ICON_RESTORE,KG_ICON_TILE,KG_ICON_WINDOW };
 /* Original 8-unit grid, rendered at multiples of the grid. */
