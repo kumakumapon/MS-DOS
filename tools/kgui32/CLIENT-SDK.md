@@ -193,3 +193,34 @@ previous frame available.
 Editor and Images use independent child windows for Save As and save
 confirmation. Editor uses a popup for IME candidates. Both can use the
 original inline controls when connecting to the v1 SDK on older media.
+
+### Window chrome, text measurement and gestures
+
+Graphical windows start the canvas 30 pixels below the outer top. The DOS
+terminal keeps its process toolbar. Classic, High contrast and Dark use the
+same window control geometry. The Settings preference keeps its existing
+on-disk values for Classic and High contrast.
+
+Check `KG_CAP_CHROME_INPUT` before using the extended v2 commands.
+`kg_round_rect(x,y,w,h,radius,color)` fills a rounded rectangle. A radius up
+to 64 must fit both dimensions. `kg_gradient(x,y,w,h,top,bottom)` interpolates
+RGB channels vertically, including both endpoints. Both commands honor clipping
+and replay on cache eviction. PEGC quantizes each row to its palette.
+
+`sdk/text.h` exposes `kg_text_width(text,bytes,font)` in pixels and
+`kg_wrap_line(text,bytes,pixels,font)` in bytes. The ROM and large font IDs
+use the existing raster widths. Wrapping keeps Shift-JIS pairs intact, keeps
+opening brackets with the next character and avoids starting a line with
+common closing punctuation when there is another legal break. The caller
+consumes the newline. A glyph wider than the available width occupies one line.
+
+`KG_INPUT_GESTURES` subscribes to `KG_WHEEL`, `KG_DOUBLE_CLICK` and
+`KG_CONTEXT`. Events use the receiving window's local coordinates. Wheel
+`key` is a signed number of steps. Two left presses on the same window within
+500 ms and five guest pixels produce a double click. Right click and the
+webnp2 canvas's stationary long press open an app menu. Menu and F1 also
+open it. Holding and then moving still starts a drag.
+
+`kg_document_window(path,volume,bitmap)` opens a validated TXT or BMP in
+its own Editor or Images process. Each document has independent undo, save
+state and a task window. A failed launch preserves the current document.

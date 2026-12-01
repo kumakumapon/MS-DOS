@@ -234,6 +234,9 @@ int main(int argc,char **argv){
     if(e.type==KG_KEY&&e.key==27&&mode)command=1;
     if(e.type==KG_KEY&&e.key==23)command=5;
     if(e.type==KG_KEY&&e.key==15)command=6;
+    if(e.type==KG_DOUBLE_CLICK&&!mode&&focus.current==1&&
+       kw_inside((KwRect){8,list_y(),(int)kg_width()-40,(int)(list.rows*list.line_height)},e.x,e.y)&&
+       list.top+(unsigned)(e.y-list_y())/list.line_height<list.count)command=1;
     if(command==5){switch_root();dirty=1;}
     if(command==6){edit_selected();dirty=1;}
     if(command==1){if(mode)back();else open_preview();dirty=1;}

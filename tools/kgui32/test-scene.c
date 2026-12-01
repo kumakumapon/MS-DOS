@@ -188,7 +188,7 @@ static void clients(int width,int height){
  scene_focus(&s,2);r=s.window[2].r;
  mouse(&s,GUI_BUTTON,r.x+r.w-8,r.y+r.h-8,1);
  assert(s.resize==3);mouse(&s,GUI_BUTTON,r.x+100,r.y+100,0);
- assert(!s.resize&&s.window[2].r.w==360&&s.window[2].r.h==272);
+ assert(!s.resize&&s.window[2].r.w==360&&s.window[2].r.h==232);
  scene_focus(&s,3);r=s.window[3].r;
  mouse(&s,GUI_BUTTON,r.x+r.w-8,r.y+r.h-8,1);
  mouse(&s,GUI_BUTTON,r.x+100,r.y+100,0);
@@ -264,5 +264,16 @@ static void document_history(void){
  s.history.documents[0]=bad;
  assert(!shell_history_valid(&s.history));
 }
+static void occlusion(void){
+ Rect r={2,3,12,9},out[4];
+ assert(!scene_subtract(r,r,out));
+ assert(scene_subtract(r,(Rect){14,4,3,2},out)==1&&out[0].w==12);
+ Rect cover={5,5,3,4};
+ assert(scene_subtract(r,cover,out)==4);
+ for(int y=r.y;y<r.y+r.h;y++)for(int x=r.x;x<r.x+r.w;x++){
+  int hits=0;for(unsigned i=0;i<4;i++)hits+=x>=out[i].x&&x<out[i].x+out[i].w&&y>=out[i].y&&y<out[i].y+out[i].h;
+  assert(hits==!(x>=5&&x<8&&y>=5&&y<9));
+ }
+}
 int main(void){
- document_history();shell_and_layout();four(640,400);four(800,600);launcher(640,400);launcher(800,600);notices();check(640,400);check(800,600);sessions(640,400);sessions(800,600);clients(640,400);clients(800,600);return 0;}
+ occlusion();document_history();shell_and_layout();four(640,400);four(800,600);launcher(640,400);launcher(800,600);notices();check(640,400);check(800,600);sessions(640,400);sessions(800,600);clients(640,400);clients(800,600);return 0;}

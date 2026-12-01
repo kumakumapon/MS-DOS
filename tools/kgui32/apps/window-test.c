@@ -15,6 +15,8 @@ static int pattern(unsigned window,unsigned color){
  kg_rect(10,64,64,64,color);
  kg_clip_reset();
  for(int i=0;i<94;i++)kg_rect(116+i%16*10,12+i/16*10,6,6,color);
+ kg_gradient(182,86,40,33,0xff0000,0x0000ff);
+ kg_round_rect(232,86,40,32,12,color);
  kg_text(8,132,"Variable drawing and clipping",0x112233);
  kg_button(4500,8,154,104,24,"Change title");
  e=kg_present();kg_frame_default();return e;

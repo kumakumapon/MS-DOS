@@ -109,7 +109,7 @@ static void draw_preferences(unsigned w){
  int half=(w-24)/2,right=16+half;
  preference_button(8,34,half,S_LANG,next_prefs.language?"Language: Japanese":"Language: English",prefs_error);
  preference_button(right,34,half,S_IME,next_prefs.ime==KI_ROMAJI?"Input: Romaji":next_prefs.ime==KI_KANA?"Input: JIS kana":"Input: IME off",prefs_error);
- preference_button(8,74,half,S_THEME,next_prefs.theme?"Display: High contrast":"Display: Classic",prefs_error);
+ preference_button(8,74,half,S_THEME,next_prefs.theme==KG_THEME_DARK?"Display: Dark":next_prefs.theme?"Display: High contrast":"Display: Classic",prefs_error);
  preference_button(right,74,half,S_SIZE,next_prefs.large?"Text: Large":"Text: Standard",prefs_error);
  preference_button(8,114,half,S_APPLY,"Apply preferences",prefs_error||!preferences_dirty());
  preference_button(right,114,half,S_BACK,"Boot settings",0);
@@ -118,7 +118,7 @@ static void draw_preferences(unsigned w){
 }
 static void preference_command(unsigned cmd){
  if(cmd==S_LANG&&!prefs_error)next_prefs.language^=1;
- if(cmd==S_THEME&&!prefs_error)next_prefs.theme^=1;
+ if(cmd==S_THEME&&!prefs_error)next_prefs.theme=(next_prefs.theme+1)%3;
  if(cmd==S_SIZE&&!prefs_error)next_prefs.large^=1;
  if(cmd==S_IME&&!prefs_error)next_prefs.ime=(next_prefs.ime+1)%3;
  if(cmd==S_OPTIONS){page=2;focus=(KwFocus){.count=8};return;}

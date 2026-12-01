@@ -14,6 +14,8 @@ static KeDocument doc;static KpPicker picker;static KrRecovery recovery;
 static KwInput find_text,replace_text;static KwFocus find_focus;static unsigned replacing,recovery_suggested;
 static const char *notice,*find_note;
 static unsigned lines[KE_BYTES+1],line_count,top,cols,rows,drag,mark,mode,pending;
+static unsigned open_another;
+static const char *editor_name;
 static unsigned in_work;static K32Work revision,save_request;
 static K32WorkInfo destination;
 static char filename[13],file_path[K32_FS_PATH],save_path[K32_FS_PATH],clipboard[1024],load_buffer[KE_BYTES];
@@ -46,6 +48,7 @@ static const KmItem app_menu[]={
  {"Share text with KDESK",KG_KEY,EDIT_SHARE_TEXT,0},
  {"Get text from KDESK",KG_KEY,EDIT_GET_TEXT,0},
  {"Close",KG_QUIT,1,0},
+ {"Open in new window",KG_KEY,16647,0},
 };
 volatile struct {u32 magic,version,frames,events,bytes,hash,cursor,anchor,dirty,mode,top,heartbeat,error,history,redo,workspace;
  u32 ime_magic,ime_scheme,ime_script,ime_bytes,ime_pending,ime_cursor,ime_candidates,ime_selected,ime_selecting,ime_target,ime_dictionary,ime_hash;
@@ -66,11 +69,14 @@ static void budget_rows(void){
 }
 static unsigned row_at(unsigned at){unsigned r=0;while(r+1<line_count&&lines[r+1]<=at)r++;return r;}
 static void index_lines(int follow){
- layout();KeVersion *v=ke_view(&doc);unsigned col=0;line_count=1;lines[0]=0;
- for(unsigned i=0;i<v->n;){unsigned n=kt_next(v->text,v->n,i)-i;
-  if(v->text[i]=='\n'){i++;lines[line_count++]=i;col=0;continue;}
-  if(col+n>cols){lines[line_count++]=i;col=0;}
-  i+=n;col+=n;if(col==cols){lines[line_count++]=i;col=0;}
+ layout();KeVersion *v=ke_view(&doc);line_count=1;lines[0]=0;
+ for(unsigned at=0;at<v->n;){
+  unsigned font=cell_width==16?KG_FONT_LARGE:KG_FONT_ROM;
+  unsigned bytes=kg_wrap_line(v->text+at,v->n-at,cols*cell_width,font);
+  at+=bytes;
+  if(at<v->n&&v->text[at]=='\n')at++;
+  else if(at==v->n&&bytes<cols)break;
+  lines[line_count++]=at;
  }
  unsigned r=row_at(v->cursor);
  for(unsigned pass=0;pass<22;pass++){layout();budget_rows();unsigned old=top;if(follow){if(r<top)top=r;if(r>=top+rows)top=r-rows+1;}
@@ -203,6 +209,7 @@ static void load_file(const char *name,unsigned work,const char *path,unsigned v
  if(error||ke_load(&doc,load_buffer,n)){message="Open failed: Shift-JIS, max 64 KiB";editor_stats.error=error?-error:22;return;}
  for(unsigned i=0;i<13;i++){filename[i]=name[i];if(!name[i])break;}
  remember_path(file_path,work?path:0);
+ kg_document_title(editor_name,name);
  in_work=work;revision=before;
  kp_workspace_info(&destination);
  top=0;index_lines(1);
@@ -220,7 +227,7 @@ static void memo_open(void){
 }
 static int perform(unsigned what){
  if(what==1)return 1;
- if(what==2){ke_load(&doc,"",0);filename[0]=file_path[0]=0;in_work=0;top=0;index_lines(1);}
+ if(what==2){kg_document_title(editor_name,"");ke_load(&doc,"",0);filename[0]=file_path[0]=0;in_work=0;top=0;index_lines(1);}
  if(what==3){kp_open(&picker);mode=1;}
  return 0;
 }
@@ -237,6 +244,7 @@ static int commit_save(void){
  if(e<0){editor_stats.error=-e;recovery_suggested=e==-117||e==-17;message=e==-116?"File changed: reopen or Save As":e==-28?"Disk full: document kept":e==-117?"Recovery needed: keep TMP/BAK":e==-17?"Reserved TMP exists: use another name":"Save failed: document kept";cancel_pending();return 0;}
  for(unsigned i=0;i<13;i++){filename[i]=save_request.name[i];if(!filename[i])break;}
  remember_path(file_path,save_path);in_work=1;revision=save_request;revision.exists=1;revision.length=serialized;revision.hash=content_hash(load_buffer,serialized);ke_saved(&doc);editor_stats.error=0;recovery_suggested=0;
+ kg_document_title(editor_name,filename);
  kg_note_document(file_path[0]?file_path:filename,0,0);
  unsigned next=pending;pending=0;if(next)return perform(next);
  if(e==1)message="Saved; old BAK retained for recovery";
@@ -395,6 +403,8 @@ static int draw(void){
  unsigned previous=sheet.id;
  if(ime.selecting){
   kg_sheet_show(&sheet,EDITOR_CANDIDATE_SHEET,KG_WINDOW_POPUP,KU("IME candidates"),400,240);
+ }else if(mode==5){
+  kg_sheet_show(&sheet,mode,KG_WINDOW_DIALOG,KU(replacing?"Replace":"Find"),376,208);
  }else if(mode==3){
   kg_sheet_show(&sheet,mode,KG_WINDOW_DIALOG,KU("Save As"),kg_width()<480?kg_width():480,kg_height()<264?kg_height():264);
  }else if(mode==2||mode==4){
@@ -412,7 +422,13 @@ static int picker_event(const KgEvent *event,int *dirty){
  char name[13];kg_sheet_target(&sheet);int selected=kp_event(&picker,event,name);kg_frame_default();
  if(!selected)return 0;
  unsigned opening=mode==1;mode=0;kg_sheet_close(&sheet);*dirty=1;
- if(selected<0){cancel_pending();return 0;}
+ if(selected<0){open_another=0;cancel_pending();return 0;}
+ if(open_another){
+  open_another=0;
+  if(kg_document_window(picker.folder[0]||picker.volume>1?picker.target:name,picker.work?0:picker.volume?picker.volume:1,0)<0)
+   message="Cannot open another document window";
+  return 0;
+ }
  if(opening){load_file(name,picker.work,picker.folder[0]||picker.volume>1?picker.target:0,picker.volume);return 0;}
  remember_path(save_path,picker.folder[0]?picker.target:0);
  save_request=k32_work_name(K32_WORK_STAT,name);
@@ -429,6 +445,7 @@ int main(int argc,char **argv){
  kg_menu(app_menu,sizeof app_menu/sizeof *app_menu);
  kg_menu_labels(ku_labels,sizeof ku_labels/sizeof *ku_labels);
  int memo=argc==2&&k32_len(argv[1])==4&&argv[1][0]=='m'&&argv[1][1]=='e'&&argv[1][2]=='m'&&argv[1][3]=='o';
+ editor_name=memo?"Memo":"Editor";
  ke_load(&doc,"",0);if(kg_open(memo?"Memo":"Editor / workspace TXT",576,320)<0)return 1;
  if((kg_capabilities()&KG_CAP_SUPPORTED)!=KG_CAP_SUPPORTED||kg_subscribe(KG_CAP_SUPPORTED))return 2;
  index_lines(1);if(!(k32_query()&K32_FEATURE_SAVE))return 2;
@@ -489,11 +506,24 @@ int main(int argc,char **argv){
    else if(e.type==KG_KEY&&e.key==20)recover_open();
    else if(e.type==KG_KEY&&e.key==282){if(!find_text.length)search_open(0);else search_next();}
    else if(kw_button(601,&e)||(e.type==KG_KEY&&e.key==14))quit=request(2);
+   else if(e.type==KG_KEY&&e.key==16647){open_another=1;perform(3);}
    else if(kw_button(602,&e)||(e.type==KG_KEY&&e.key==15))quit=request(3);
    else if(kw_button(603,&e)||(e.type==KG_KEY&&e.key==19))quit=save(0);
    else if(kw_button(604,&e)||(e.type==KG_KEY&&e.key==23))quit=save(1);
    else if(e.type==KG_KEY){notice=0;edit_key(e.key,e.control);index_lines(1);}
-   else if(e.type==KG_MOUSE||e.type==KG_POINTER){
+   else if(e.type==KG_DOUBLE_CLICK&&kw_inside((KwRect){8,40,(int)cols*cell_width,(int)rows*line_height},e.x,e.y)){
+    KeVersion *v=ke_view(&doc);unsigned a=hit(&e),b=a;
+    if(a<v->n&&(unsigned char)v->text[a]>' '){
+     unsigned start=0;
+     for(unsigned pos=0;pos<a;){
+      unsigned next=kt_next(v->text,v->n,pos);
+      if((unsigned char)v->text[pos]<=' ')start=next;
+      pos=next;
+     }
+     a=start;while(b<v->n&&(unsigned char)v->text[b]>' ')b=kt_next(v->text,v->n,b);
+    }
+    ke_select(&doc,a,b);drag=0;
+   }else if(e.type==KG_MOUSE||e.type==KG_POINTER||e.type==KG_WHEEL){
     editor_scroll.r=(KwRect){(int)kg_width()-28,40,20,(int)rows*line_height};editor_scroll.total=line_count;editor_scroll.rows=rows;editor_scroll.top=top;
     if(kw_scroll(&editor_scroll,&e)){top=editor_scroll.top;drag=0;}
     else if(!(e.key&1))drag=0;

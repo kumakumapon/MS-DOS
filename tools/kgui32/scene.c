@@ -30,19 +30,30 @@ void scene_damage(Scene *s,Rect r){
  }
  s->damage[s->damage_count++]=r;
 }
+/* Subtract only the opaque body. The shadow is painted separately. */
+unsigned scene_subtract(Rect r,Rect cover,Rect out[4]){
+ int l=r.x>cover.x?r.x:cover.x,t=r.y>cover.y?r.y:cover.y;
+ int right=r.x+r.w<cover.x+cover.w?r.x+r.w:cover.x+cover.w;
+ int bottom=r.y+r.h<cover.y+cover.h?r.y+r.h:cover.y+cover.h;
+ if(l>=right||t>=bottom){out[0]=r;return 1;}
+ unsigned n=0;
+ if(t>r.y)out[n++]=(Rect){r.x,r.y,r.w,t-r.y};
+ if(bottom<r.y+r.h)out[n++]=(Rect){r.x,bottom,r.w,r.y+r.h-bottom};
+ if(l>r.x)out[n++]=(Rect){r.x,t,l-r.x,bottom-t};
+ if(right<r.x+r.w)out[n++]=(Rect){right,t,r.x+r.w-right,bottom-t};
+ return n;
+}
 /* Remove higher opaque window rectangles before invalidating changing text.
  * Cached content still advances; revealing a window repaints from that cache. */
 static void visible_damage(Scene *s,Rect r,int level){
  if(r.w<=0||r.h<=0)return;
  for(int n=level;n<s->slots+2;n++){
   GuiWindow *w=&s->window[s->order[n]];if(!w->open||w->hidden)continue;
-  Rect c=w->r;int l=r.x>c.x?r.x:c.x,t=r.y>c.y?r.y:c.y;
-  int right=r.x+r.w<c.x+c.w?r.x+r.w:c.x+c.w,bottom=r.y+r.h<c.y+c.h?r.y+r.h:c.y+c.h;
-  if(l>=right||t>=bottom)continue;
-  visible_damage(s,(Rect){r.x,r.y,r.w,t-r.y},n+1);
-  visible_damage(s,(Rect){r.x,bottom,r.w,r.y+r.h-bottom},n+1);
-  visible_damage(s,(Rect){r.x,t,l-r.x,bottom-t},n+1);
-  visible_damage(s,(Rect){right,t,r.x+r.w-right,bottom-t},n+1);return;
+  Rect parts[4];
+  unsigned count=scene_subtract(r,w->r,parts);
+  if(count==1&&parts[0].w==r.w&&parts[0].h==r.h)continue;
+  for(unsigned i=0;i<count;i++)visible_damage(s,parts[i],n+1);
+  return;
  }
  scene_damage(s,r);
 }
@@ -98,7 +109,7 @@ int scene_task_step(const Scene *s){
 }
 void scene_focus(Scene *s,int id){
  if(s->active==id&&s->window[id].open&&!s->window[id].hidden)return;
- s->terminal_focus=0;
+ s->terminal_focus=s->task_menu=0;
  for(int i=0;i<s->slots+2;i++)if(s->window[i].open&&!s->window[i].hidden)scene_damage(s,covered(&s->window[i]));
  for(int i=0;i<s->slots+1;i++)if(s->order[i]==id){for(int j=i;j<s->slots+1;j++)s->order[j]=s->order[j+1];break;}
  s->order[s->slots+1]=id;s->active=id;s->window[id].open=1;s->window[id].hidden=0;scene_damage(s,covered(&s->window[id]));
@@ -224,7 +235,7 @@ int scene_event(Scene *s,const GuiEvent *e){
  if(s->resize){
   GuiWindow *w=&s->window[s->resize-1];scene_damage(s,covered(w));
   w->r.w=clamp(s->mx-w->r.x+s->dx,360,s->width-w->r.x-8);
-  w->r.h=clamp(s->my-w->r.y+s->dy,s->resize>=3&&s->graphical[s->resize-3]?272:208,s->height-40-w->r.y);
+  w->r.h=clamp(s->my-w->r.y+s->dy,s->resize>=3&&s->graphical[s->resize-3]?232:208,s->height-40-w->r.y);
   scene_damage(s,covered(w));if(!(s->buttons&1))s->resize=0;return ACT_NONE;
  }
  if(s->drag){move(s,s->drag-1,s->mx-s->dx,s->my-s->dy);if(!(s->buttons&1))s->drag=0;return ACT_NONE;}
@@ -290,11 +301,25 @@ int scene_event(Scene *s,const GuiEvent *e){
    if(!s->restored[id-2].w&&inside((Rect){w->r.x+w->r.w-18,w->r.y+w->r.h-18,18,18},s->mx,s->my)){
     s->resize=id+1;s->dx=w->r.x+w->r.w-s->mx;s->dy=w->r.y+w->r.h-s->my;return ACT_NONE;
    }
-   if(inside((Rect){w->r.x+8,w->r.y+36,w->r.w-16,28},s->mx,s->my)){
+   if(!s->graphical[id-2]&&inside((Rect){w->r.x+8,w->r.y+36,w->r.w-16,28},s->mx,s->my)){
     int b=(s->mx-w->r.x-8)/64;
     return b==0?ACT_RUN:b==1?ACT_PAUSE:b==2?ACT_RESUME:b==3?ACT_END:b==4?ACT_RESTART:ACT_NONE;
    }
-   if(s->my>=w->r.y+w->r.h-30){
+   if(s->graphical[id-2]){
+    if(inside((Rect){w->r.x+8,w->r.y+w->r.h-32,72,28},s->mx,s->my)){
+     s->task_menu=s->task_menu==(unsigned)id+1?0:(unsigned)id+1;scene_damage(s,w->r);return ACT_NOTICE_INPUT;
+    }
+    if(s->task_menu==(unsigned)id+1){
+     s->task_menu=0;scene_damage(s,w->r);
+     if(inside((Rect){w->r.x+8,w->r.y+w->r.h-64,320,28},s->mx,s->my)){
+      const int actions[]={ACT_RUN,ACT_PAUSE,ACT_RESUME,ACT_END,ACT_RESTART};
+      return actions[(s->mx-w->r.x-8)/64];
+     }
+    }
+   }
+   if(s->graphical[id-2]&&s->faulted[id-2]&&
+      inside((Rect){w->r.x+w->r.w-108,w->r.y+w->r.h-32,80,28},s->mx,s->my))return ACT_RESTART;
+   if(!s->graphical[id-2]&&s->my>=w->r.y+w->r.h-30){
     int b=(s->mx-w->r.x-8)/48;
     return terminal_scroll(s,b);
    }

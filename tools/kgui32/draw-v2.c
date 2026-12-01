@@ -10,7 +10,7 @@ int kg_draw_decode(KgDraw *out,const void *data,unsigned available){
   if(bytes!=4)return -22;
   *out=(KgDraw){.op=op};return 4;
  }
- if(bytes<sizeof *r||op<KG_RECT||op>KG_CLIP)return -22;
+ if(bytes<sizeof *r||op<KG_RECT||op>KG_GRADIENT)return -22;
  if(r->x < -800||r->x>1600||r->y < -600||r->y>1200)return -22;
  unsigned payload=bytes-sizeof *r;
  const char *text=(const char *)(r+1);
@@ -18,6 +18,8 @@ int kg_draw_decode(KgDraw *out,const void *data,unsigned available){
   int length=payload&&payload<=sizeof out->text?kt_cstr(text,payload):-1;
   if(length<0||((unsigned)(length+4)&~3u)!=payload)return -22;
  }else if(payload!=(op==KG_BITMAP_SCALE?12u:0u))return -22;
+ if(op==KG_ROUND_RECT&&(r->id>64||r->id*2>(unsigned)r->w||r->id*2>(unsigned)r->h))return -22;
+ if(op==KG_GRADIENT&&r->id>0xffffff)return -22;
  if(op==KG_LINE){
   if(r->w < -800||r->w>1600||r->h < -600||r->h>1200)return -22;
  }else if(op!=KG_TEXT&&op!=KG_TEXT_DOUBLE){

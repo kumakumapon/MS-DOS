@@ -128,6 +128,13 @@ static void pump(void){
    enqueue((GuiEvent){.type=m.buttons!=previous.buttons?GUI_BUTTON:GUI_MOTION,.x=m.x,.y=m.y,.buttons=m.buttons,.ticks=m.ticks});
   previous=m;if(!mouse_queued())break;
  }
+ volatile u8 *gesture=(volatile u8 *)&gui_record.reserved[25]+2;
+ u8 wheel=gesture[1]&127;
+ int delta=((wheel-gesture[0]+64)&127)-64;
+ if(delta){
+  gesture[0]=GUI_GESTURE_TAG|wheel;
+  enqueue((GuiEvent){.type=GUI_WHEEL,.key=(u16)(short)delta,.x=previous.x,.y=previous.y,.buttons=previous.buttons,.ticks=input_ticks()});
+ }
  /* PC-98 BIOS suppresses the buffered F4 character under GRPH. Read
   * the keyboard's F-key group and emit the close chord on the down edge. */
  unsigned mods=input_modifiers(),pressed=0;
@@ -269,7 +276,7 @@ int gui_main(void){
  p_init();__asm__ volatile("movw %%ds,%w0":"=r"(segment));
  startup_tick=input_ticks();
  gui_record.owner=segment;gui_record.cookie=startup_tick|1;
- gui_record.reserved[24]=GUI_HOST_TAG;gui_record.reserved[25]=0;
+ gui_record.reserved[24]=GUI_HOST_TAG;gui_record.reserved[25]=GUI_GESTURE_TAG<<16;
  mouse_absolute_flag((volatile u8 *)&gui_record.reserved[25]+1);
  gui_performance.owner=segment;gui_performance.cookie=gui_record.cookie;gui_record.runtime=(u32)segment*16+(unsigned)results;
  gui_record.largest_before=largest();gui_record.state=1;

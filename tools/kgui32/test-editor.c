@@ -4,6 +4,13 @@
 #include "sdk/text.h"
 static KeDocument d;static char full[KE_BYTES];
 int main(void){
+ const char japanese[]="A\x93\xfa\x81\x41" "B";
+ assert(kg_text_width(japanese,6,KG_FONT_ROM)==48);
+ assert(kg_text_width(japanese,6,KG_FONT_LARGE)==96);
+ assert(kg_wrap_line(japanese,6,24,KG_FONT_ROM)==1); /* Keep the comma with its preceding glyph. */
+ assert(kg_wrap_line(japanese+1,5,8,KG_FONT_ROM)==2);
+ assert(kg_wrap_line("A(B",3,16,KG_FONT_ROM)==1);
+ assert(kg_wrap_line("A\r\nB",4,80,KG_FONT_ROM)==1);
  assert(!ke_load(&d,"A\r\nB",4));assert(!strcmp(ke_view(&d)->text,"A\nB"));assert(!ke_dirty(&d));
  ke_select(&d,1,2);assert(ke_replace(&d,"xyz",3)==1);assert(!strcmp(ke_view(&d)->text,"AxyzB"));assert(ke_dirty(&d));
  assert(ke_undo(&d,0));assert(!ke_dirty(&d));assert(ke_undo(&d,1));assert(!strcmp(ke_view(&d)->text,"AxyzB"));

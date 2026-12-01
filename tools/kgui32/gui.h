@@ -18,7 +18,7 @@ typedef struct {
  u16 codes[2000],attributes[2000];
 } GuiTerminalView;
 _Static_assert(sizeof(GuiTerminalView)==8032,"terminal snapshot ABI v2");
-enum {GUI_MOTION=1,GUI_BUTTON=2,GUI_KEY=3,GUI_TIMER=4};
+enum {GUI_MOTION=1,GUI_BUTTON=2,GUI_KEY=3,GUI_TIMER=4,GUI_WHEEL=5};
 typedef struct {u32 magic,version,size,width,height,bpp,pitch,features,colors[16];} GuiInfo;
 typedef struct {u32 sequence,type,x,y,buttons,key,ticks,states[2],counters[2],lost;} GuiEvent;
 typedef struct {GuiEvent base;u32 extra_states[2],extra_counters[2];} GuiEvent4;
@@ -32,7 +32,8 @@ typedef struct {u32 pixels,x,y,width,height,pitch;} GuiPresent;
  * 1520-byte ASCII table. Only the dedicated desktop can request CG-ROM data. */
 typedef struct {u32 version,size,code,columns;u8 bitmap[32];} GuiGlyph;
 _Static_assert(sizeof(GuiGlyph)==48,"CG-ROM glyph ABI");
-#define GUI_HOST_TAG 0x314c4f56u /* VOL1: host volume byte, then absolute mouse flag */
+#define GUI_HOST_TAG 0x314c4f56u /* Tail bytes: volume, absolute pointer, gesture tag, wheel counter. */
+#define GUI_GESTURE_TAG 0x80u
 typedef struct {u32 date,minutes,free_kib,volume;} GuiStatus;
 typedef struct {u32 elapsed,pixels,input,has_input;} GuiPaintSample;
 typedef struct {

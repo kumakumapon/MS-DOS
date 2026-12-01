@@ -19,7 +19,7 @@ int kg_state_read(const char *name,void *data,unsigned size,K32Revision *revisio
  *revision=(K32Revision){1,size,digest};return 0;
 }
 static int valid(const KgPreferences *p){
- return p->language<=1&&p->theme<=KG_THEME_CONTRAST&&p->ime<=KI_KANA&&p->large<=1&&
+ return p->language<=1&&p->theme<=KG_THEME_DARK&&p->ime<=KI_KANA&&p->large<=1&&
   p->wallpaper<KG_WALL_COUNT&&p->keyboard<=1&&p->mouse<=2&&p->date<=2&&p->time<=1&&p->startup<KG_APP_COUNT;
 }
 int kg_preferences_load(KgPreferences *out,K32Revision *revision){

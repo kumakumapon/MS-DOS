@@ -67,7 +67,7 @@ static int same_document(const ShellDocument *a,const ShellDocument *b){
  }
  return 0;
 }
-static int valid_document(const ShellDocument *d){
+int shell_valid_document(const ShellDocument *d){
  if(d->bitmap>1||d->volume>26||d->pinned>1)return 0;
  unsigned stem=0,ext=0,depth=1,dot=0;
  for(unsigned i=0;i<KG_RECENT_PATH;i++){
@@ -94,14 +94,14 @@ int shell_history_valid(const ShellHistory *h){
  }
  for(unsigned i=0;i<h->document_count;i++){
   const ShellDocument *doc=&h->documents[i];
-  if(doc->volume||!valid_document(doc))return 0;
+  if(doc->volume||!shell_valid_document(doc))return 0;
   pins+=doc->pinned;
   for(unsigned j=0;j<i;j++)if(same_document(&h->documents[j],doc))return 0;
  }
  return pins<=SHELL_PIN_LIMIT;
 }
 int shell_accept_document(Scene *s,const ShellDocument *doc){
- if(!valid_document(doc))return 0;
+ if(!shell_valid_document(doc))return 0;
  ShellHistory *h=&s->history;
  ShellDocument next=*doc;
  unsigned at=0;while(at<h->document_count&&!same_document(&h->documents[at],doc))at++;
@@ -130,7 +130,7 @@ int shell_follow_move(Scene *s,const char *source,const char *target){
   for(;at<destination;at++)moved.path[at]=target[at];
   while(at<KG_RECENT_PATH-1&&doc->path[n])moved.path[at++]=doc->path[n++];
   moved.path[at]=0;changed=1;
-  if(doc->path[n]||!valid_document(&moved)){doc->path[0]=0;continue;}
+  if(doc->path[n]||!shell_valid_document(&moved)){doc->path[0]=0;continue;}
   for(unsigned j=0;j<h->document_count;j++)if(j!=i&&same_document(&moved,&h->documents[j])){
    moved.pinned|=h->documents[j].pinned;h->documents[j].path[0]=0;
   }

@@ -82,6 +82,21 @@ int kg_button(u32 id,int x,int y,int w,int h,const char *s){return kg_button_col
 static int primitive(unsigned op,int x,int y,int w,int h,u32 c){
  return draw_v2?emit(&(KgDraw){.op=op,.x=x,.y=y,.w=w,.h=h,.color=c}):-38;
 }
+int kg_round_rect(int x,int y,int w,int h,unsigned radius,u32 color){
+ return draw_v2?emit(&(KgDraw){.op=KG_ROUND_RECT,.x=x,.y=y,.w=w,.h=h,.color=color,.id=radius}):-38;
+}
+int kg_gradient(int x,int y,int w,int h,u32 top,u32 bottom){
+ return draw_v2?emit(&(KgDraw){.op=KG_GRADIENT,.x=x,.y=y,.w=w,.h=h,.color=top,.id=bottom}):-38;
+}
+int kg_document_window(const char *path,unsigned volume,unsigned bitmap){
+ char name[KG_RECENT_PATH]={0};if(k32_len(path)>=sizeof name||volume>26||bitmap>1)return -22;
+ copy(name,path,sizeof name);
+ return v2_request(KG_WINDOW_DOCUMENT,0,volume|(bitmap<<8),name,sizeof name);
+}
+int kg_window_title(const char *title){
+ char value[32]={0};copy(value,title,sizeof value);
+ return v2_request(KG_WINDOW_TITLE,0,0,value,sizeof value);
+}
 int kg_line(int x,int y,int x2,int y2,u32 c){return primitive(KG_LINE,x,y,x2,y2,c);}
 int kg_outline(int x,int y,int w,int h,u32 c){return primitive(KG_OUTLINE,x,y,w,h,c);}
 int kg_clip(int x,int y,int w,int h){return primitive(KG_CLIP,x,y,w,h,0);}
@@ -132,7 +147,7 @@ void kg_ime_report(unsigned scheme,unsigned composing,unsigned candidates){
  request.count=value;if(!call(KG_IME_REPORT))reported_ime=value;
 }
 int kg_capabilities(void){int e=call(KG_CAPABILITIES);if(e>=0)window_events=!!(e&KG_CAP_WINDOWS);return e;}
-int kg_subscribe(unsigned flags){input_flags=flags;request.count=flags|KG_INPUT_LANGUAGE|(menu.count?KG_INPUT_MENU:0)|(menu.open?KG_INPUT_TAB|KG_INPUT_MODIFIERS:0);int e=call(KG_SUBSCRIBE);if(e==-22){request.count=flags;e=call(KG_SUBSCRIBE);}return e;}
+int kg_subscribe(unsigned flags){input_flags=flags;unsigned basic=flags|KG_INPUT_LANGUAGE|(menu.count?KG_INPUT_MENU:0)|(menu.open?KG_INPUT_TAB|KG_INPUT_MODIFIERS:0);request.count=basic|KG_INPUT_GESTURES;int e=call(KG_SUBSCRIBE);if(e==-22){request.count=basic;e=call(KG_SUBSCRIBE);}if(e==-22){request.count=flags;e=call(KG_SUBSCRIBE);}return e;}
 unsigned kg_width(void){return draw_v2?draw_width:width;}
 unsigned kg_height(void){return draw_v2?draw_height:height;}
 
