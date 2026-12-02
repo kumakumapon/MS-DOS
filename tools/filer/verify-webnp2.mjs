@@ -1,7 +1,7 @@
 // Usage: node tools/filer/verify-webnp2.mjs WEBNP2_CHECKOUT [BASE_URL] [OUTPUT]
 import assert from 'node:assert/strict';
 import { mkdir, writeFile } from 'node:fs/promises';
-import { launchBrowser } from '../../ports/pc98/browser.mjs';
+import { launchBrowser, waitForDosPrompt } from '../../ports/pc98/browser.mjs';
 import { join } from 'node:path';
 import { verifyFiler } from './verify-ui.mjs';
 const [checkout, base = 'http://127.0.0.1:5173/', output = 'tools/filer/build/pc98-validation'] = process.argv.slice(2);
@@ -13,7 +13,7 @@ try {
   const errors = [];
   page.on('pageerror', error => errors.push(error.message));
   await page.goto(base + '?fd1=./test/dos4-filer.xdf&run=1&clk=8&worklet=0', { waitUntil: 'networkidle2' });
-  await page.waitForFunction(() => window.np2debug?.np2?.getScreenText().lines.some(s => s.trim() === 'A>'));
+  await waitForDosPrompt(page);
   const results = await verifyFiler(page, { screenshot: join(output, 'filer.png') });
   assert.deepEqual(errors, []);
   const disk = await page.evaluate(() => window.np2debug.np2.exportDiskBase64('fd1'));

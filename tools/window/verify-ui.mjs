@@ -1,7 +1,7 @@
 // Exercise native PC-98 rendering, keyboard and bus-mouse input in WebNP2.
 import assert from 'node:assert/strict';
 
-export async function verifyWindow(page, { screenshot } = {}) {
+export async function verifyWindow(page, { screenshot, withUtilities = true } = {}) {
   const text = () => page.evaluate(() => window.np2debug.np2.getScreenText().text);
   const wait = needle => page.waitForFunction(
     needle => window.np2debug?.np2?.getScreenText().text.includes(needle),
@@ -173,11 +173,13 @@ export async function verifyWindow(page, { screenshot } = {}) {
   await cell(73, 0); await wait('KDESK exited.');
   const explorerResults = await verifyExplorer(page, { screenshot: screenshot?.replace(/\.png$/, '-explorer.png') });
   const mediaResults = await verifyMedia(page, { screenshot: screenshot?.replace(/\.png$/, '-media.png') });
+  const utilityResults = withUtilities
+    ? await verifyWindowUtilities(page, { screenshot: screenshot?.replace(/\.png$/, '-utilities.png') })
+    : [];
   return [
     ...explorerResults,
     ...mediaResults,
-    ...await verifyUtilities(page, { screenshot: screenshot?.replace(/\.png$/, '-utilities.png') }),
-    ...await verifyRedraw(page),
+    ...utilityResults,
     'KDESK PEGC 256-color graphics, CG-ROM labels, keyboard window move and resize',
     'overlapping windows, focus, minimize/restore, close and help',
     'memo CRLF save, reopen, unsaved-change cancel/discard and failed-save preservation',
@@ -185,6 +187,10 @@ export async function verifyWindow(page, { screenshot } = {}) {
     'bus-mouse pointer restoration/edge clipping; title drag, resize, close and taskbar restore',
     'mouse memo Save/Cancel/Discard, launcher, file scrolling/double-click/Open/Parent and child return',
   ];
+}
+
+export async function verifyWindowUtilities(page, options = {}) {
+  return [...await verifyUtilities(page, options), ...await verifyRedraw(page)];
 }
 
 export async function verifyMedia(page, { screenshot } = {}) {

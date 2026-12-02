@@ -36,6 +36,10 @@ actual server process. Browser assertions and media inputs remain unchanged.
 
 DOS 4 publishes the host Editor, scene and draw checks independently. The native
 build produces one image. Two fresh runners check its manifest digest and boot
-private copies at clk=8 for KDESK and for DOS/Filer/Editor. The `build-and-boot`
-check requires both groups and all four reports. The native application suites and IBM/QEMU Filer use the same source-built kernel outputs in parallel with PC-98 boot. The combined `msdos4-pc98`
-artifact keeps their original paths and includes each server log.
+private copies at clk=8. One runner keeps KDESK file operations, recovery and
+reload in one browser. The other boots DOS, Filer and Editor, then checks KDESK
+Calculator, Clock and displayed-frame redraw in a fresh browser. The native
+application suites and IBM/QEMU Filer use the same source-built kernel outputs.
+The `build-and-boot` check joins the KDESK reports and requires both groups.
+The combined `msdos4-pc98` artifact keeps the original report and screenshot
+paths and includes the utilities report and each server log.
