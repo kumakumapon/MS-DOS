@@ -15,16 +15,18 @@ trap 'kill "$server" 2>/dev/null || true; wait "$server" 2>/dev/null || true' EX
 timeout 30 bash -c 'until curl -fsS --output /dev/null "$1"; do sleep 1; done' _ "$base"
 run_tool() {
   local tool=$1
+  shift
   cp "$disk" "webnp2/public/test/dos4-$tool.xdf"
-  node "dos/tools/$tool/verify-webnp2.mjs" webnp2 "$base" "evidence/tools/$tool/build/pc98-validation"
+  node "dos/tools/$tool/verify-webnp2.mjs" webnp2 "$base" "evidence/tools/$tool/build/pc98-validation" "$@"
 }
 case "$group" in
-  kdesk) run_tool window ;;
+  kdesk) run_tool window desktop ;;
   dos-tools)
     cp "$disk" webnp2/public/test/msdos4-pc98-ci.xdf
     DOS_VERSION=4 node dos/ports/pc98/verify-webnp2.mjs webnp2 msdos4-pc98-ci.xdf evidence/ports/pc98/build/dos4/validation
     run_tool filer
     run_tool editor
+    run_tool window utilities
     ;;
   *) echo "Unknown group $group" >&2; exit 2 ;;
 esac

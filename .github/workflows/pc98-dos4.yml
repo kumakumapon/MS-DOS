@@ -178,7 +178,15 @@ jobs:
         with:
           name: dos4-tool-builds
           path: bundle/tools
+      - name: Combine the desktop, utilities and displayed-frame results
+        working-directory: bundle/tools/window/build/pc98-validation
+        run: |
+          jq -e --slurpfile utility utilities.json '
+            select((.results | length) > 0 and ($utility[0].results | length) > 0)
+            | .results += $utility[0].results' verification.json > combined.json
+          mv combined.json verification.json
       - uses: actions/upload-artifact@v4
+        if: always()
         with:
           name: msdos4-pc98
           overwrite: true
