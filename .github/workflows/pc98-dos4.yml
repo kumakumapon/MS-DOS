@@ -33,11 +33,11 @@ jobs:
       - name: Use HTTPS for Ubuntu sources and actual mirror lists
         timeout-minutes: 1
         run: sudo python3 dos/.github/scripts/apt-https.py
-      - name: Install PC-98 build and validation dependencies
+      - name: Install DOSBox for the source build
         timeout-minutes: 7
         run: |
           sudo apt-get -o APT::Update::Error-Mode=any -o Acquire::Languages=none -o Acquire::Retries=1 update
-          sudo apt-get -o Acquire::Retries=1 install -y --no-install-recommends dosbox qemu-system-x86 seabios
+          sudo apt-get -o Acquire::Retries=1 install -y --no-install-recommends dosbox
       - timeout-minutes: 4
         run: python3 ports/pc98/toolchain.py
         working-directory: dos
@@ -47,15 +47,7 @@ jobs:
           python3 ports/pc98/hdd/oem.py --dosbox /usr/bin/dosbox --jwasm .work/pc98-tools/JWasm/GccUnixR/jwasm
           python3 -m unittest discover -s ports/pc98 -p 'test_*.py'
           python3 -m unittest discover -s tools/dos4 -p 'test_*.py'
-          make -C tools/filer test
-          make -C tools/editor test
-          make -C tools/window test
-          make -C tools/k386 all test
-          make -C tools/k38632 all test
-          make -C tools/kgui32 all test
-          make -C tools/display all
           make -C ports/pc98/hdd all test
-          python3 tools/filer/verify_ibm.py
         working-directory: dos
         env:
           SDL_VIDEODRIVER: dummy
@@ -69,6 +61,54 @@ jobs:
           retention-days: 2
           path: |
             dos/ports/pc98/build/dos4
+            dos/ports/pc98/hdd/build
+            dos/.work/pc98-dos4/checkpoint.json
+            dos/.work/pc98-dos4/v4.0/src/BUILD.LOG
+
+            dos/.work/pc98-dos4/v4.0/src/BIOS/IO.SYS
+            dos/.work/pc98-dos4/v4.0/src/DOS/MSDOS.SYS
+            dos/.work/pc98-dos4/v4.0/src/CMD/COMMAND/COMMAND.COM
+            dos/.work/pc98-dos4/v4.0/src/BOOT/MSBOOT.BIN
+
+  tools:
+    name: Native applications and IBM QEMU
+    runs-on: ubuntu-latest
+    needs: build
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          path: dos
+      - uses: actions/download-artifact@v4
+        with:
+          name: dos4-part-build
+          path: dos
+      - name: Install QEMU for the source-built IBM disk
+        timeout-minutes: 7
+        run: |
+          sudo python3 dos/.github/scripts/apt-https.py
+          sudo apt-get -o APT::Update::Error-Mode=any -o Acquire::Languages=none -o Acquire::Retries=1 update
+          sudo apt-get -o Acquire::Retries=1 install -y --no-install-recommends qemu-system-x86 seabios
+      - name: Check native applications and the IBM Filer
+        timeout-minutes: 5
+        working-directory: dos
+        run: |
+          make -C tools/filer test
+          make -C tools/editor test
+          make -C tools/control all
+          make -C tools/window test
+          make -C tools/k386 all test
+          make -C tools/k38632 all test
+          make -C tools/kgui32 all test
+          make -C tools/display all
+          python3 tools/filer/verify_ibm.py
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: dos4-tool-builds
+          overwrite: true
+          retention-days: 2
+          path: |
             dos/tools/filer/build
             dos/tools/editor/build
             dos/tools/control/build
@@ -78,9 +118,6 @@ jobs:
             dos/tools/kgui32/build
             dos/tools/kvideo/build
             dos/tools/kproc/build
-            dos/ports/pc98/hdd/build
-            dos/.work/pc98-dos4/checkpoint.json
-            dos/.work/pc98-dos4/v4.0/src/BUILD.LOG
 
   verify:
     needs: build
@@ -127,7 +164,7 @@ jobs:
           overwrite: true
           retention-days: 2
   build-and-boot:
-    needs: [host, build, verify]
+    needs: [host, build, tools, verify]
     if: always()
     runs-on: ubuntu-latest
     timeout-minutes: 4
@@ -137,6 +174,10 @@ jobs:
           pattern: dos4-part-*
           merge-multiple: true
           path: bundle
+      - uses: actions/download-artifact@v4
+        with:
+          name: dos4-tool-builds
+          path: bundle/tools
       - uses: actions/upload-artifact@v4
         with:
           name: msdos4-pc98
@@ -148,8 +189,10 @@ jobs:
           HOST: ${{ needs.host.result }}
           BUILD: ${{ needs.build.result }}
           VERIFY: ${{ needs.verify.result }}
+          TOOLS: ${{ needs.tools.result }}
         run: |
-          test "$HOST/$BUILD/$VERIFY" = success/success/success
+          test "$HOST/$BUILD/$TOOLS/$VERIFY" = success/success/success/success
+          test -s bundle/tools/filer/build/ibm-validation/verification.json
           for report in ports/pc98/build/dos4/validation tools/{filer,editor,window}/build/pc98-validation; do
             test -s "bundle/$report/verification.json"
           done
