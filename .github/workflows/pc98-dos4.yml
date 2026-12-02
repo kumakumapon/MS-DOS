@@ -94,9 +94,9 @@ jobs:
         working-directory: dos
         run: |
           make -C tools/filer test
-          make -C tools/editor test
+          make -C tools/editor all test
           make -C tools/control all
-          make -C tools/window test
+          make -C tools/window all test
           make -C tools/k386 all test
           make -C tools/k38632 all test
           make -C tools/kgui32 all test
@@ -193,6 +193,9 @@ jobs:
         run: |
           test "$HOST/$BUILD/$TOOLS/$VERIFY" = success/success/success/success
           test -s bundle/tools/filer/build/ibm-validation/verification.json
+          for program in editor/build/EDIT98.EXE window/build/{KVIEW,KPAINT,KDESK}.EXE; do
+            test -s "bundle/tools/$program"
+          done
           for report in ports/pc98/build/dos4/validation tools/{filer,editor,window}/build/pc98-validation; do
             test -s "bundle/$report/verification.json"
           done
