@@ -20,6 +20,7 @@ jobs:
         run: |
           make -C tools/kgui32 -j3 build/test-editor build/test-scene build/test-draw-v2
           for test in editor scene draw-v2; do tools/kgui32/build/test-"$test"; done
+          node --test ports/pc98/test-browser.mjs
           python3 -m unittest discover -s tools/mz -p 'test_*.py'
   build:
     name: Build and verify DOS 4 media
