@@ -33,3 +33,9 @@ Native validation runs on main pushes, pull requests and manual dispatch. Branch
 pushes are covered by their PR, avoiding duplicate native builds. The CI-only
 Vite command executes Node directly so the exit trap owns and terminates the
 actual server process. Browser assertions and media inputs remain unchanged.
+
+DOS 4 publishes the host Editor, scene and draw checks independently. The native
+build produces one image. Two fresh runners check its manifest digest and boot
+private copies at clk=8 for KDESK and for DOS/Filer/Editor. The `build-and-boot`
+check requires both groups and all four reports. The combined `msdos4-pc98`
+artifact keeps their original paths and includes each server log.

@@ -10,25 +10,26 @@ concurrency:
   group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
   cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
 jobs:
-  build-and-boot:
+  host:
+    name: Host logic
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 3
+    steps:
+      - uses: actions/checkout@v4
+      - name: Check Editor, scene and drawing commands on the host
+        run: |
+          make -C tools/kgui32 -j3 build/test-editor build/test-scene build/test-draw-v2
+          for test in editor scene draw-v2; do tools/kgui32/build/test-"$test"; done
+          python3 -m unittest discover -s tools/mz -p 'test_*.py'
+  build:
+    name: Build and verify DOS 4 media
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
         with:
           path: dos
           fetch-depth: 0
-      - uses: actions/checkout@v4
-        with:
-          repository: kumakumapon/webnp2
-          ref: 60e4fd59d6b7f915647fcf054d9514b6b59c5375
-          path: webnp2
-          fetch-depth: 0
-      - name: Require the pinned emulator to remain on master history
-        run: git -C webnp2 merge-base --is-ancestor HEAD origin/master
-      - uses: actions/setup-node@v4
-        with:
-          node-version: '24'
       - name: Use HTTPS for Ubuntu sources and actual mirror lists
         timeout-minutes: 1
         run: sudo python3 dos/.github/scripts/apt-https.py
@@ -46,7 +47,6 @@ jobs:
           python3 ports/pc98/hdd/oem.py --dosbox /usr/bin/dosbox --jwasm .work/pc98-tools/JWasm/GccUnixR/jwasm
           python3 -m unittest discover -s ports/pc98 -p 'test_*.py'
           python3 -m unittest discover -s tools/dos4 -p 'test_*.py'
-          python3 -m unittest discover -s tools/mz -p 'test_*.py'
           make -C tools/filer test
           make -C tools/editor test
           make -C tools/window test
@@ -60,29 +60,13 @@ jobs:
         env:
           SDL_VIDEODRIVER: dummy
           SDL_AUDIODRIVER: dummy
-      - timeout-minutes: 3
-        run: npm ci
-        working-directory: webnp2
-      - timeout-minutes: 10
-        run: |
-          mkdir -p webnp2/public/test
-          cp dos/ports/pc98/build/dos4/msdos4-pc98.xdf webnp2/public/test/msdos4-pc98-ci.xdf
-          (cd webnp2 && exec node node_modules/vite/bin/vite.js --host 127.0.0.1 --port 5173 --strictPort) > /tmp/webnp2.log 2>&1 &
-          preview_pid=$!
-          trap 'kill "$preview_pid" 2>/dev/null || true' EXIT
-          timeout 30 bash -c 'until curl -fsS http://127.0.0.1:5173/ > /dev/null; do sleep 1; done'
-          DOS_VERSION=4 CHROMIUM=/usr/bin/google-chrome WEBNP2_NO_SANDBOX=1 node dos/ports/pc98/verify-webnp2.mjs webnp2 msdos4-pc98-ci.xdf dos/ports/pc98/build/dos4/validation
-          cp dos/ports/pc98/build/dos4/msdos4-pc98.xdf webnp2/public/test/dos4-filer.xdf
-          CHROMIUM=/usr/bin/google-chrome WEBNP2_NO_SANDBOX=1 node dos/tools/filer/verify-webnp2.mjs webnp2 http://127.0.0.1:5173/ dos/tools/filer/build/pc98-validation
-          cp dos/ports/pc98/build/dos4/msdos4-pc98.xdf webnp2/public/test/dos4-editor.xdf
-          CHROMIUM=/usr/bin/google-chrome WEBNP2_NO_SANDBOX=1 node dos/tools/editor/verify-webnp2.mjs webnp2 http://127.0.0.1:5173/ dos/tools/editor/build/pc98-validation
-          cp dos/ports/pc98/build/dos4/msdos4-pc98.xdf webnp2/public/test/dos4-window.xdf
-          CHROMIUM=/usr/bin/google-chrome WEBNP2_NO_SANDBOX=1 node dos/tools/window/verify-webnp2.mjs webnp2 http://127.0.0.1:5173/ dos/tools/window/build/pc98-validation
       - uses: actions/upload-artifact@v4
         if: always()
         with:
           overwrite: true
-          name: msdos4-pc98
+          name: dos4-part-build
+          include-hidden-files: true
+          retention-days: 2
           path: |
             dos/ports/pc98/build/dos4
             dos/tools/filer/build
@@ -97,3 +81,75 @@ jobs:
             dos/ports/pc98/hdd/build
             dos/.work/pc98-dos4/checkpoint.json
             dos/.work/pc98-dos4/v4.0/src/BUILD.LOG
+
+  verify:
+    needs: build
+    name: PC-98 boot (${{ matrix.group }})
+    strategy:
+      fail-fast: false
+      matrix:
+        group: [kdesk, dos-tools]
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          path: dos
+      - uses: actions/checkout@v4
+        with:
+          repository: kumakumapon/webnp2
+          ref: 60e4fd59d6b7f915647fcf054d9514b6b59c5375
+          path: webnp2
+          fetch-depth: 0
+      - name: Require the pinned emulator to remain on master history
+        run: git -C webnp2 merge-base --is-ancestor HEAD origin/master
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - uses: actions/download-artifact@v4
+        with:
+          name: dos4-part-build
+          path: native
+      - run: npm ci
+        working-directory: webnp2
+      - name: Boot a private copy of the checked image
+        timeout-minutes: 9
+        run: bash dos/.github/scripts/verify-dos4-group.sh "$GROUP"
+        env:
+          GROUP: ${{ matrix.group }}
+          CHROMIUM: /usr/bin/google-chrome
+          WEBNP2_NO_SANDBOX: '1'
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: dos4-part-${{ matrix.group }}
+          path: evidence
+          overwrite: true
+          retention-days: 2
+  build-and-boot:
+    needs: [host, build, verify]
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 4
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: dos4-part-*
+          merge-multiple: true
+          path: bundle
+      - uses: actions/upload-artifact@v4
+        with:
+          name: msdos4-pc98
+          overwrite: true
+          include-hidden-files: true
+          path: bundle
+      - name: Require both browser groups, host logic and the complete native build
+        env:
+          HOST: ${{ needs.host.result }}
+          BUILD: ${{ needs.build.result }}
+          VERIFY: ${{ needs.verify.result }}
+        run: |
+          test "$HOST/$BUILD/$VERIFY" = success/success/success
+          for report in ports/pc98/build/dos4/validation tools/{filer,editor,window}/build/pc98-validation; do
+            test -s "bundle/$report/verification.json"
+          done
