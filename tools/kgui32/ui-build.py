@@ -62,7 +62,8 @@ def build(dest,window=False):
  for name,path in sources.items():
   text=path.read_text()
   if name=='desktop':text+='\n'+(ROOT/'shell-ui.c').read_text()
-  if name in ('editor','words'):text+='\n'+(ROOT/'sdk/ime.c').read_text()
+  if name in ('editor','words'):
+   for part in ('ime.c','ime-field.c'):text+='\n'+(ROOT/'sdk'/part).read_text()
   if not window:missing.extend(f'{path.relative_to(ROOT)}: {key}' for key in sorted(ui_literals(text,name)-rows.keys()))
   button_bounds(text,rows,cell_units=window)
   modules[name]=[key for key in rows if json.dumps(key) in text or name=='desktop' and key in ('Files','Editor','Images / BMP24','Images / BMP','User dictionary','Calculator','Clock')]

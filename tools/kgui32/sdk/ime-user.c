@@ -11,8 +11,19 @@ static void header(unsigned char *p,unsigned bytes,unsigned entries){
  unsigned hash=2166136261u;for(unsigned i=32;i<bytes;i++)hash=(hash^p[i])*16777619u;put(p,20,hash);
 }
 void ki_user_init(KiUser *u){header(u->data,32,0);u->bytes=32;u->dirty=0;}
-int ki_user_load(KiUser *u,const void *p,unsigned n){KiDictionary d;int e=ki_dictionary(&d,p,n);if(e)return e;if(d.entries>256)return -27;const unsigned char *data=p;for(unsigned at=32;at<n;at+=word(data+at))for(unsigned prior=32;prior<at;prior+=word(data+prior))if(data[prior+2]==data[at+2]&&same(data+prior+4,(const char *)data+at+4,data[at+2]))return -22;copy(u->data,p,n);u->bytes=n;u->dirty=0;return 0;}
+int ki_user_load(KiUser *u,const void *p,unsigned n){KiDictionary d;int e=ki_dictionary(&d,p,n);if(e)return e;if(d.entries>KI_USER_LIMIT)return -27;const unsigned char *data=p;for(unsigned at=32;at<n;at+=word(data+at))for(unsigned prior=32;prior<at;prior+=word(data+prior))if(data[prior+2]==data[at+2]&&same(data+prior+4,(const char *)data+at+4,data[at+2]))return -22;copy(u->data,p,n);u->bytes=n;u->dirty=0;return 0;}
 int ki_user_view(const KiUser *u,KiDictionary *d){return ki_dictionary(d,u->data,u->bytes);}
+unsigned ki_user_index(const KiUser *u,KiEntry rows[KI_USER_LIMIT]){
+ KiDictionary d;
+ if(ki_user_view(u,&d)||d.entries>KI_USER_LIMIT)return 0;
+ const unsigned char *p=u->data+32;
+ for(unsigned i=0;i<d.entries;i++){
+  const unsigned char *first=p+4+p[2];
+  rows[i]=(KiEntry){p+4,first+1,p[2],*first};
+  p+=word(p);
+ }
+ return d.entries;
+}
 static int modify(KiUser *u,const char *reading,const char *value,int remove){
  unsigned key=ki_length(reading),len=value?ki_length(value):0;if(!key||key>KI_TEXT||!kt_valid(reading,key,0)||(!remove&&(!len||len>KI_TEXT||!kt_valid(value,len,0))))return -22;
  KiDictionary d;if(ki_user_view(u,&d))return -22;unsigned out=32,entries=0,found=0;

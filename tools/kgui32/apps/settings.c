@@ -75,7 +75,10 @@ static void save(unsigned startup){
 static void button(int x,int y,int w,unsigned id,const char *label,unsigned disabled,unsigned primary){
  int compact=kg_height()<216;
  if(compact)y=28+(y-30)/40*34;
- kw_add(&controls,(KwRect){x,y,w,compact?30:36},id,KU(label),primary?KW_PRIMARY:KW_SECONDARY,disabled);
+ KwRect r={x,y,w,compact?30:36};
+ if(id==S_XMS||id==S_EMS||id==S_FD98)
+  kw_choice(&controls,r,id,KU(label),KW_CHECKBOX,id==S_XMS?next.xms:id==S_EMS?next.ems:next.fd98,disabled);
+ else kw_add(&controls,r,id,KU(label),primary?KW_PRIMARY:KW_SECONDARY,disabled);
 }
 static void preference_button(int x,int y,int w,unsigned id,const char *label,unsigned disabled){
  int compact=kg_height()<216;

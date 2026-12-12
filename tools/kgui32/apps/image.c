@@ -34,15 +34,17 @@ static const KmItem app_menu[]={
 };
 volatile ImageStats image_stats __attribute__((section(".data.gui_stats")))={.magic=0x3149474b,.version=1};
 static u16 pixels[KG_BITMAP_PIXELS],original[KG_BITMAP_PIXELS],undo_pixels[KG_BITMAP_PIXELS],candidate[KG_BITMAP_PIXELS],load_backup[KG_BITMAP_PIXELS],thumbnail[64*48];
-static KgBmp image,baseline,undo_image;static KwInput filename;static unsigned handle,sw,sh,undo_valid,focused,paintmode,painting;static int panx,pany,lastx,lasty;
+static KgBmp image,baseline,undo_image;static KwInput filename;static unsigned handle,sw,sh,undo_valid,paintmode,painting;static int panx,pany,lastx,lasty;
 static const char *message;
 static unsigned open_another;
 static unsigned work,loaded_work,modal,pending,kind,closing;
 static unsigned common_read,generic_recovery,zoom,preview,secondary;
 static char current[13],recovery_base[13],current_path[K32_FS_PATH],open_path[K32_FS_PATH];
 static unsigned open_volume;
-static KwFocus image_focus;
-static const unsigned image_controls[]={0,'o','q','i','h','u','p','-','+','v',19};
+enum { IMAGE_NAME=600, IMAGE_ZOOM, RESTORE_NAME };
+static KwPanel controls,dialog_controls;
+static KwSlider scale;
+static unsigned dialog_mode;
 static KwInput rescue;
 static K32Work revision,replacement;
 static K32RecoveryInfo recovery;
@@ -56,7 +58,7 @@ static K32Work request(unsigned op,const char *name){K32Work r=k32_work_name(op,
 static unsigned hash(const u16 *p,unsigned n){unsigned v=2166136261u;const u8 *b=(const u8 *)p;for(unsigned i=0;i<n*2;i++)v=(v^b[i])*16777619;return v;}
 static void copy(u16 *to,const u16 *from,unsigned n){for(unsigned i=0;i<n;i++)to[i]=from[i];}
 static int equal(const char *a,const char *b){while(*a&&*a==*b){a++;b++;}return *a==*b;}
-static void stats(void){image_stats.width=kg_width();image_stats.height=kg_height();image_stats.image_width=image.width;image_stats.image_height=image.height;image_stats.hash=hash(pixels,image.width*image.height);image_stats.dirty=image_stats.hash!=image_stats.original_hash;image_stats.surface=handle;image_stats.mode=focused|paintmode<<1|painting<<2|work<<3|modal<<4;image_stats.zoom=zoom==3?50:100u<<zoom;image_stats.secondary=secondary;image_stats.source_bits=image.bits;}
+static void stats(void){image_stats.width=kg_width();image_stats.height=kg_height();image_stats.image_width=image.width;image_stats.image_height=image.height;image_stats.hash=hash(pixels,image.width*image.height);image_stats.dirty=image_stats.hash!=image_stats.original_hash;image_stats.surface=handle;image_stats.mode=(controls.focus==IMAGE_NAME)|paintmode<<1|painting<<2|work<<3|modal<<4;image_stats.zoom=zoom==3?50:100u<<zoom;image_stats.secondary=secondary;image_stats.source_bits=image.bits;}
 static int preview_upload(void){
  if(!secondary){int h=kg_surface_create_extra(64,48);if(h<0)return h;secondary=(unsigned)h;}
  for(unsigned y=0;y<48;y++)for(unsigned x=0;x<64;x++)thumbnail[y*64+x]=original[(y*baseline.height/48)*baseline.width+x*baseline.width/64];
@@ -190,32 +192,45 @@ static int restore(void){
 static const char *error_text(int e){return e==-125?"Transfer cancelled / image kept":e==-116?"File changed / original kept":e==-17?"TMP or destination exists / kept":e==-117?"Inspect TMP/BAK / original kept":e==-28?"Disk full / original kept":e==-13?"Protected file / original kept":"Invalid BMP or I/O error / original kept";}
 static void hex(char out[9],unsigned v){for(unsigned i=0;i<8;i++)out[i]="0123456789ABCDEF"[v>>(28-i*4)&15];out[8]=0;}
 static int dialog(void){
- unsigned w=kg_width(),h=kg_height();kg_begin();kg_rect(0,0,w,h,DESKTOP_COLOR_SURFACE);
+ unsigned w=kg_width(),h=kg_height();
+ KwPanel *panel=&dialog_controls;
+ if(dialog_mode!=modal)panel->focus=modal==4?RESTORE_NAME:27;
+ dialog_mode=modal;kw_reset(panel);
+ kg_begin();kg_rect(0,0,w,h,DESKTOP_COLOR_SURFACE);
+ int e;
  if(modal==1||modal==3){
-  kg_label(8,8,modal==1?"Replace existing Work BMP?":"Unsaved image",0x263e58);
-  kg_text(8,32,filename.text,0x263e58);
-  kg_label(8,56,modal==1?"R: replace / Esc: cancel":"S: save / D: discard / Esc: cancel",0x263e58);
-  unsigned role=modal==1?KW_DANGER:KW_PRIMARY;
-  kw_draw_button((KwRect){8,(int)h-64,88,DESKTOP_CONTROL_HEIGHT},modal==1?'R':'S',KU(modal==1?"Replace":"Save"),role,0);
-  if(modal==3)kw_draw_button((KwRect){104,(int)h-64,88,DESKTOP_CONTROL_HEIGHT},'D',KU("Discard"),KW_DANGER,0);
-  kw_draw_button((KwRect){(int)w-88,(int)h-64,80,DESKTOP_CONTROL_HEIGHT},27,KU("Cancel"),KW_SECONDARY,0);
+  kg_label(8,6,modal==1?"Replace existing Work BMP?":"Unsaved image",DESKTOP_COLOR_INK);
+  kg_text(8,26,filename.text,DESKTOP_COLOR_INK);
+  kg_label(8,46,modal==1?"R: replace / Esc: cancel":"S: save / D: discard / Esc: cancel",DESKTOP_COLOR_INK);
+  e=kw_confirm(panel,(KwRect){8,66,w-16,76},modal==1?'R':'S',modal==3?'D':0,27);
  }else {
-  kg_label(8,4,"Work BMP recovery / original kept",0x263e58);
-  kg_text(8,28,recovery_base,0x263e58);
+  kg_label(8,4,"Work BMP recovery / original kept",DESKTOP_COLOR_INK);
+  kg_text(8,24,recovery_base,DESKTOP_COLOR_INK);
+  KwRect row={8,h-56,w-16,32};
   if(modal==2){
    const char *labels[]={"BMP","TMP","BAK"};
-   for(unsigned i=0;i<3;i++){char value[9];hex(value,recovery.file[i].hash);kg_text(8,52+i*24,labels[i],0x263e58);kg_label(56,52+i*24,recovery.file[i].error?"Error":recovery.file[i].exists?value:"Absent",0x263e58);}
-   kg_button('T',8,h-64,96,28,"Inspect TMP");kg_button('B',104,h-64,96,28,"Inspect BAK");
-  }else {
-   kg_label(8,52,kind==1?"Valid BMP in TMP":"Valid BMP in BAK",0x263e58);
-   kw_draw_input((KwRect){8,76,(int)w-24,28},&rescue,1);
-   kg_button('R',8,h-64,96,28,"Restore");
-   kg_label(8,h-88,"Only move to an unused BMP name",0x263e58);
+   for(unsigned i=0;i<3;i++){
+    char value[9];hex(value,recovery.file[i].hash);
+    kg_text(8,44+i*20,labels[i],DESKTOP_COLOR_INK);
+    kg_label(56,44+i*20,recovery.file[i].error?"Error":recovery.file[i].exists?value:"Absent",DESKTOP_COLOR_INK);
+   }
+   kw_add(panel,kw_cell(row,3,1,0),'T',KU("Inspect TMP"),KW_PRIMARY,0);
+   kw_add(panel,kw_cell(row,3,1,1),'B',KU("Inspect BAK"),KW_SECONDARY,0);
+  }else{
+   kg_label(8,42,kind==1?"Valid BMP in TMP":"Valid BMP in BAK",DESKTOP_COLOR_INK);
+   kg_label(8,60,"Only move to an unused BMP name",DESKTOP_COLOR_INK);
+   KwRect name={8,76,w-16,kg_large_text()&&h>=176?36:28};
+   kw_add(panel,name,RESTORE_NAME,0,0,0);
+   kw_draw_input(name,&rescue,panel->focus==RESTORE_NAME);
+   kw_add(panel,kw_cell(row,2,1,0),'R',KU("Restore"),KW_PRIMARY,0);
   }
-  kg_button(27,w-88,h-64,80,28,"Cancel");
+  unsigned columns=modal==2?3:2;
+  kw_add(panel,kw_cell(row,columns,1,columns-1),27,KU("Cancel"),KW_SECONDARY,0);
+  e=kw_paint(panel);
  }
- if(message)kw_text(8,h-24,message,(w-16)/8,0x263e58);
- int e=kg_present();if(!e)image_stats.frames++;return e;
+ if(e)return e;
+ if(message)kw_label(8,h-20,message,(w-16)/8,DESKTOP_COLOR_INK);
+ e=kg_present();if(!e)image_stats.frames++;return e;
 }
 static void backup(void){undo_image=image;copy(undo_pixels,pixels,image.width*image.height);undo_valid=1;}
 static int publish_paste(KgBmp next){
@@ -248,9 +263,6 @@ static int shared_image(unsigned put){
  if(next.width>KG_SHARED_WIDTH||next.height>KG_SHARED_HEIGHT)return -27;
  return publish_paste(next);
 }
-static void image_button(unsigned focus,int x,int y,int w,int h,const char *label){
- kw_draw_button((KwRect){x,y,w,h},image_controls[focus],KU(label),KW_SECONDARY,image_focus.current==focus?KW_FOCUSED:0);
-}
 static int change(unsigned key){
  if(!image.width)return 0;
  unsigned n=image.width*image.height;
@@ -264,8 +276,26 @@ static int change(unsigned key){
 static KgSheet sheet;
 static int draw_image(void){
  unsigned w=kg_width(),h=kg_height();kg_begin();kg_rect(0,0,w,h,0xeaf0f5);
- kw_draw_input((KwRect){8,4,160,kg_large_text()?36:28},&filename,focused);image_button(1,176,4,72,28,"Load");image_button(2,w-80,4,72,28,"Close");
- image_button(3,8,40,72,28,"Invert");image_button(4,88,40,72,28,"Flip H");image_button(5,168,40,72,28,"Undo");image_button(6,248,40,80,28,paintmode?"Painting":"Paint");
+ kw_reset(&controls);
+ KwRect name={8,2,w-180,36},row={8,42,w-16,34};
+ kw_add(&controls,name,IMAGE_NAME,0,0,0);
+ kw_add(&controls,(KwRect){w-168,2,60,36},'o',KU("Load"),KW_PRIMARY,0);
+ kw_add(&controls,(KwRect){w-72,2,64,36},'q',KU("Close"),KW_SECONDARY,0);
+ kw_add(&controls,kw_cell(row,4,1,0),'i',KU("Invert"),KW_SECONDARY,!image.width);
+ kw_add(&controls,kw_cell(row,4,1,1),'h',KU("Flip H"),KW_SECONDARY,!image.width);
+ kw_add(&controls,kw_cell(row,4,1,2),'u',KU("Undo"),KW_SECONDARY,!undo_valid);
+ kw_choice(&controls,kw_cell(row,4,1,3),'p',KU("Paint"),KW_CHECKBOX,paintmode,!image.width);
+ int extra=w>400?48:0;
+ KwRect track={w-166-extra,h-34,58+extra,32};
+ kw_add(&controls,(KwRect){track.x-32,h-34,28,32},'-',"-",KW_SECONDARY,zoom==3);
+ kw_add(&controls,track,IMAGE_ZOOM,0,0,0);
+ kw_add(&controls,(KwRect){w-104,h-34,28,32},'+',"+",KW_SECONDARY,zoom==2);
+ kw_add(&controls,(KwRect){w-104,2,28,36},'v',"V",preview?KW_PRIMARY:KW_SECONDARY,!image.width);
+ kw_add(&controls,(KwRect){w-72,h-34,64,32},19,KU("Save"),KW_PRIMARY,!image.width);
+ int error=kw_paint(&controls);if(error)return error;
+ kw_draw_input(name,&filename,controls.focus==IMAGE_NAME);
+ scale.last=3;scale.value=zoom==3?0:zoom+1;
+ kw_draw_slider(track,&scale,controls.focus==IMAGE_ZOOM);
  kg_rect(8,80,w-16,h-116,0x182c46);
  if(handle&&image.width&&zoom){unsigned z=zoom==3?1:2u<<zoom,dw=image.width*z/2,dh=image.height*z/2;kg_bitmap_scaled_clip(handle,16+panx,88+pany,0,0,image.width,image.height,dw?dw:1,dh?dh:1,8,80,w-16,h-116);}
  else if(handle&&image.width){
@@ -276,9 +306,9 @@ static int draw_image(void){
   if(width>0&&height>0)kg_bitmap(handle,x,y,sx,sy,width,height);
  }
  if(preview&&secondary)kg_bitmap(secondary,w-80,h-96,0,0,64,48);
- kw_label(8,h-28,message?message:paintmode?"Paint / U:undo":image_stats.dirty?"Modified / Ctrl S:save":"Ctrl W:Root/Work Ctrl R:Recovery",(w-184)/8,0x263e58);
- image_button(7,w-176,h-32,28,24,"-");image_button(8,w-144,h-32,28,24,"+");image_button(9,w-112,h-32,28,24,"V");
- image_button(10,w-80,h-32,72,24,"Save");
+ const char *percent[]={"100%","200%","400%","50%"};
+ const char *status=message?message:paintmode?"Paint / U:undo":image_stats.dirty?"Modified / Ctrl S:save":percent[zoom];
+ kw_label(8,h-26,status,(w-208-extra)/8,DESKTOP_COLOR_INK);
  int e=kg_present();if(!e)image_stats.frames++;return e;
 }
 static int draw_content(void){
@@ -287,6 +317,7 @@ static int draw_content(void){
 }
 static int draw(void){
  stats();
+ if(!modal)dialog_mode=0;else scale.dragging=0;
  kg_menu_enable(!modal);
  unsigned previous=sheet.id;
  if(modal==6)
@@ -302,7 +333,7 @@ static int draw(void){
  int e=draw_content();kg_frame_default();return e;
 }
 int main(int argc,char **argv){
- image_focus=(KwFocus){.current=1,.count=sizeof image_controls/sizeof *image_controls};
+ controls.focus='o';
  kg_menu(app_menu,sizeof app_menu/sizeof *app_menu);
  kg_menu_labels(ku_labels,sizeof ku_labels/sizeof *ku_labels);
  int token=kg_open("Images / BMP",328,196);if(token<0){image_stats.error=-token;return 1;}
@@ -354,38 +385,47 @@ int main(int argc,char **argv){
   }
   if(got){image_stats.events++;
    if(modal){
-    unsigned action=v.type==KG_KEY?v.key:v.type==KG_MOUSE&&(v.key&1)?v.control:0;
+    int cmd=kw_panel_event(&dialog_controls,&v);
+    unsigned action=cmd>0?(unsigned)cmd:v.type==KG_KEY&&cmd!=KW_MOVED?v.key:0;
     unsigned old=modal;
     if(action==27){if(closing){kg_cancel_close();closing=0;}modal=pending=0;message=0;}
     else if(old==1&&(action=='R'||action=='r')){kg_sheet_close(&sheet);e=save(1);if(!e){modal=0;key=pending;pending=~0u;}}
     else if(old==3&&(action=='D'||action=='d')){modal=0;key=pending;pending=~0u;}
     else if(old==3&&(action=='S'||action=='s')){kg_sheet_close(&sheet);e=save(0);if(!e){modal=0;key=pending;pending=~0u;}}
     else if(old==2&&(action=='T'||action=='t'||action=='B'||action=='b'))e=select_candidate(action=='T'||action=='t'?1:2);
-    else if(old==4&&(action=='R'||action=='r')&&v.type==KG_MOUSE)e=restore();
-    else if(old==4&&action==13)e=restore();
-    else if(old==4)kw_input(&rescue,&v);
+    else if(old==4&&(cmd=='R'||(action==13&&dialog_controls.focus==RESTORE_NAME)))e=restore();
+    else if(old==4&&dialog_controls.focus==RESTORE_NAME&&cmd!=KW_MOVED)kw_input(&rescue,&v);
     if(e<0){image_stats.error=-e;message=error_text(e);if(!closing)pending=0;}else if(action)image_stats.error=0;
     if(!key){if(draw()<0)return 4;k32_wait(K32_WAIT_TIME,50);continue;}
    }
    else {
    if(v.type==KG_RESIZE)dirty=1;
    if((v.type==KG_MOUSE||v.type==KG_POINTER)&&!(v.key&1)&&painting){painting=0;dirty=1;}
-   if(paintmode&&image.width&&(v.type==KG_MOUSE||v.type==KG_POINTER)&&(v.key&1)&&kw_inside((KwRect){8,80,(int)kg_width()-16,(int)kg_height()-116},v.x,v.y)){
+   if(kw_slider_event(&scale,&controls,IMAGE_ZOOM,&v)){
+    zoom=scale.value?scale.value-1:3;message=0;dirty=1;
+   }else if(paintmode&&image.width&&(v.type==KG_MOUSE||v.type==KG_POINTER)&&(v.key&1)&&kw_inside((KwRect){8,80,(int)kg_width()-16,(int)kg_height()-116},v.x,v.y)){
     unsigned z=zoom==3?1:2u<<zoom;int rx=v.x-16-panx,ry=v.y-88-pany,x=rx<0?-1:rx*2/(int)z,y=ry<0?-1:ry*2/(int)z;
     if(x>=0&&y>=0&&(unsigned)x<image.width&&(unsigned)y<image.height){
      if(!painting){backup();lastx=x;lasty=y;painting=1;}
      kg_bitmap_line(pixels,image.width,image.height,lastx,lasty,x,y,0xf81f);lastx=x;lasty=y;e=upload();if(!e){message=0;image_stats.error=0;}dirty=1;
     }
-   }else if(v.type==KG_MOUSE&&(v.key&1)){if(kw_inside((KwRect){8,4,160,kg_large_text()?36:28},v.x,v.y)){focused=1;image_focus.current=0;dirty=1;}else{focused=0;key=v.control;
-    for(unsigned i=1;i<image_focus.count;i++)if(image_controls[i]==key)image_focus.current=i;
-   }}
-   if(v.type==KG_KEY){
-    if(v.key==2||v.key==10||v.key==3||v.key==22||v.key==19||v.key==23||v.key==18||v.key==15||v.x==-1){key=v.key==19&&(v.control&KG_MOD_SHIFT)?25:v.key;focused=0;}
-    else if(kw_focus(&image_focus,&v)){focused=!image_focus.current;dirty=1;}
-    else if(v.key==13)key=focused?'o':image_controls[image_focus.current]?image_controls[image_focus.current]:'o';
-    else if(focused){if(kw_input(&filename,&v)==2){open_path[0]=0;open_volume=0;dirty=1;message=0;}else dirty=1;}
+   }else{
+    int cmd=kw_panel_event(&controls,&v);
+    if(cmd==KW_MOVED||(v.type==KG_MOUSE&&(v.key&1)))dirty=1;
+    if(cmd>0)key=cmd;
+    else if(v.type==KG_KEY&&cmd!=KW_MOVED){
+    if(v.key==2||v.key==10||v.key==3||v.key==22||v.key==19||v.key==23||v.key==18||v.key==15||v.x==-1){
+     key=v.key==19&&(v.control&KG_MOD_SHIFT)?25:v.key;
+     if(controls.focus==IMAGE_NAME)controls.focus='o';
+    }
+    else if(controls.focus==IMAGE_NAME){
+     if(v.key==13)key='o';
+     else if(kw_input(&filename,&v)==2){open_path[0]=0;open_volume=0;message=0;}
+     dirty=1;
+    }
     else if(v.key>=256&&v.key<=259){panx+=v.key==258?-8:v.key==259?8:0;pany+=v.key==256?-8:v.key==257?8:0;if(panx < -1536)panx=-1536;if(panx>1536)panx=1536;if(pany < -1024)pany=-1024;if(pany>1024)pany=1024;dirty=1;}
     else key=v.key;
+    }
    }
    }
   }
@@ -401,7 +441,7 @@ int main(int argc,char **argv){
   else if(key==19||key=='s'||key=='S'){e=save(0);dirty=1;}
   else if(key==23){open_path[0]=0;open_volume=0;work^=1;message=work?"Work / enter BMP name then Load":"A: root / read only";dirty=1;}
   else if(key==18){e=inspect();dirty=1;}
-  else if(key=='o'||key=='O'){e=load();focused=0;dirty=1;}
+  else if(key=='o'||key=='O'){e=load();controls.focus='o';dirty=1;}
   else if(key=='p'||key=='P'){paintmode^=1;painting=0;dirty=1;}
   else if(key=='+'||key=='='){zoom=zoom==3?0:zoom<2?zoom+1:2;dirty=1;}
   else if(key=='-'){zoom=zoom==3?3:zoom?zoom-1:3;dirty=1;}

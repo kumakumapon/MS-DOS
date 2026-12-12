@@ -7,6 +7,14 @@ NATIVE := $(CFLAGS) -flto -mregparm=3 -m16 -mpreferred-stack-boundary=2 -mincomi
 # system libraries. Keep 4-byte stack alignment throughout each executable.
 # Avoiding 16-byte call padding leaves room on the full FD for the shared UI.
 CFLAGS += -fomit-frame-pointer -mpreferred-stack-boundary=2 -mincoming-stack-boundary=2
+# Keep client code compact enough for the complete FD. The same SDK objects
+# also feed the non-LTO desktop and probes built by the plain ELF linker.
+CLIENT_MODULES = sdk widgets widgets-draw picker i18n ime ime-field ime-user ime-store \
+                menu menu-draw recovery editor-model bitmap preferences boot-settings \
+                calculator-core client-core workspace-policy workspace-services \
+                io.sdk libc.sdk fs.sdk window-ui
+$(BUILD)/%.app.o $(addprefix $(BUILD)/,$(addsuffix .o,$(CLIENT_MODULES))): private CFLAGS += -flto -ffat-lto-objects
+LINK_CLIENT = $(CC) -m32 -march=i386 -Oz -flto -nostdlib -no-pie -Wl,--build-id=none,--gc-sections,-T,$(K32)/sdk/app.ld
 all: $(BUILD)/KGUILDR.EXE $(BUILD)/KGUI32.EXE
 all: $(BUILD)/KGPROOF.COM
 $(BUILD):
@@ -97,9 +105,9 @@ $(BUILD)/calculator-core.o: ../window/utilities.c ../window/utilities.h Makefile
 $(BUILD)/client-core.o: ../filer/core.c Makefile | $(BUILD)
 	$(CC) $(CFLAGS) -m32 -c $< -o $@
 $(BUILD)/calculator.elf: $(BUILD)/calculator.app.o $(BUILD)/calculator-core.o $(BUILD)/client-core.o $(BUILD)/sdk.o $(BUILD)/crt.o $(K32)/sdk/app.ld
-	ld -m elf_i386 --gc-sections -T $(K32)/sdk/app.ld $(filter %.o,$^) -o $@
+	$(LINK_CLIENT) $(filter %.o,$^) -o $@
 $(BUILD)/clock.elf: $(BUILD)/clock.app.o $(BUILD)/sdk.o $(BUILD)/crt.o $(K32)/sdk/app.ld
-	ld -m elf_i386 --gc-sections -T $(K32)/sdk/app.ld $(filter %.o,$^) -o $@
+	$(LINK_CLIENT) $(filter %.o,$^) -o $@
 $(BUILD)/KGCALC.EXE: $(BUILD)/calculator.elf $(K32)/package.py
 	python3 $(K32)/package.py $< $@ --abi 257 --features 39 --client --compact --heap-budget 65536
 $(BUILD)/KGCLOCK.EXE: $(BUILD)/clock.elf $(K32)/package.py
@@ -116,7 +124,7 @@ $(BUILD)/widgets.o: sdk/widgets.c sdk/widgets.h ../desktop-style.h Makefile | $(
 $(BUILD)/widgets-draw.o: sdk/widgets-draw.c sdk/widgets.h sdk/kgui.h ../desktop-style.h Makefile | $(BUILD)
 	$(CC) $(CFLAGS) -m32 -c $< -o $@
 $(BUILD)/files.elf: $(BUILD)/files.app.o $(BUILD)/files-manager.app.o $(BUILD)/bitmap.o $(BUILD)/io.sdk.o $(BUILD)/libc.sdk.o $(BUILD)/fs.sdk.o $(BUILD)/widgets.o $(BUILD)/widgets-draw.o $(BUILD)/sdk.o $(BUILD)/crt.o $(K32)/sdk/app.ld
-	ld -m elf_i386 --gc-sections -T $(K32)/sdk/app.ld $(filter %.o,$^) -o $@
+	$(LINK_CLIENT) $(filter %.o,$^) -o $@
 $(BUILD)/KGFILES.EXE: $(BUILD)/files.elf $(K32)/package.py
 	python3 $(K32)/package.py $< $@ --abi 257 --features 487 --client --compact --heap-budget 2097152
 all: $(BUILD)/KGFILES.EXE
@@ -137,7 +145,7 @@ $(BUILD)/editor-model.o: sdk/editor.c sdk/editor.h Makefile | $(BUILD)
 $(BUILD)/picker.o: sdk/picker.c sdk/picker.h Makefile | $(BUILD)
 	$(CC) $(CFLAGS) -m32 -c $< -o $@
 $(BUILD)/editor.elf: $(BUILD)/recovery.o $(BUILD)/document.app.o $(BUILD)/workspace-policy.o $(BUILD)/workspace-services.o $(BUILD)/editor.app.o $(BUILD)/editor-model.o $(BUILD)/picker.o $(BUILD)/widgets.o $(BUILD)/widgets-draw.o $(BUILD)/sdk.o $(BUILD)/crt.o $(K32)/sdk/app.ld
-	ld -m elf_i386 --gc-sections -T $(K32)/sdk/app.ld $(filter %.o,$^) -o $@
+	$(LINK_CLIENT) $(filter %.o,$^) -o $@
 $(BUILD)/workspace-policy.o: $(K32)/workspace.c $(K32)/workspace.h Makefile | $(BUILD)
 	$(CC) $(CFLAGS) -m32 -c $< -o $@
 $(BUILD)/workspace-services.o: $(K32)/services.c Makefile | $(BUILD)
@@ -183,13 +191,16 @@ $(BUILD)/ime-tables.h $(BUILD)/KGIME.DIC &: ime-build.py ime/words.tsv | $(BUILD
 	python3 ime-build.py $(BUILD)
 $(BUILD)/ime.o: sdk/ime.c sdk/ime.h sdk/text.h $(BUILD)/ime-tables.h Makefile | $(BUILD)
 	$(CC) $(CFLAGS) -m32 -I$(BUILD) -c $< -o $@
+$(BUILD)/ime-field.o: sdk/ime-field.c sdk/ime-field.h sdk/widgets.h sdk/ime.h Makefile | $(BUILD)
+	$(CC) $(CFLAGS) -m32 -c $< -o $@
+$(BUILD)/editor.elf $(BUILD)/words.elf: $(BUILD)/ime-field.o
 $(BUILD)/editor.elf: $(BUILD)/ime.o $(BUILD)/ime-user.o $(BUILD)/ime-store.o $(BUILD)/io.sdk.o $(BUILD)/libc.sdk.o
 all: $(BUILD)/KGIME.DIC
 $(BUILD)/terminal.o: ../k386/text.c ../k386/text.h ../filer/sjis.h Makefile | $(BUILD)
 	$(CC) $(CFLAGS) -m32 -c $< -o $@
 $(BUILD)/desktop.elf: $(BUILD)/terminal.o
-$(BUILD)/test-ime: test-ime.c sdk/ime.c sdk/ime.h sdk/text.h sdk/editor.c sdk/widgets.c $(BUILD)/ime-tables.h | $(BUILD)
-	$(CC) -Wall -Wextra -Werror -fsanitize=address,undefined -fexec-charset=SHIFT_JIS -I$(BUILD) test-ime.c sdk/ime.c sdk/editor.c sdk/widgets.c -o $@
+$(BUILD)/test-ime: test-ime.c sdk/ime-field.c sdk/ime-field.h sdk/ime.c sdk/ime.h sdk/text.h sdk/editor.c sdk/widgets.c $(BUILD)/ime-tables.h | $(BUILD)
+	$(CC) -Wall -Wextra -Werror -fsanitize=address,undefined -fexec-charset=SHIFT_JIS -I$(BUILD) test-ime.c sdk/ime-field.c sdk/ime.c sdk/editor.c sdk/widgets.c -o $@
 test: test-ime-run
 test-ime-run: $(BUILD)/test-ime $(BUILD)/test-ime-user $(BUILD)/KGIME.DIC
 	$(BUILD)/test-ime $(BUILD)/KGIME.DIC
@@ -208,7 +219,7 @@ $(BUILD)/bitmap.o: sdk/bitmap.c sdk/bitmap.h Makefile | $(BUILD)
 $(BUILD)/image.app.o: apps/image.c sdk/kgui.h sdk/bitmap.h sdk/widgets.h Makefile | $(BUILD)
 	$(CC) $(CFLAGS) -m32 -c $< -o $@
 $(BUILD)/image.elf: $(BUILD)/picker.o $(BUILD)/workspace-policy.o $(BUILD)/workspace-services.o $(BUILD)/io.sdk.o $(BUILD)/libc.sdk.o $(BUILD)/image.app.o $(BUILD)/bitmap.o $(BUILD)/widgets.o $(BUILD)/widgets-draw.o $(BUILD)/sdk.o $(BUILD)/crt.o $(K32)/sdk/app.ld
-	ld -m elf_i386 --gc-sections -T $(K32)/sdk/app.ld $(filter %.o,$^) -o $@
+	$(LINK_CLIENT) $(filter %.o,$^) -o $@
 $(BUILD)/KGIMAGE.EXE: $(BUILD)/image.elf $(K32)/package.py
 	python3 $(K32)/package.py $< $@ --abi 258 --features 495 --client --compact --stack-bytes 16384 --min-heap 65536 --heap-budget 262144
 all: $(BUILD)/KGIMAGE.EXE
@@ -230,8 +241,8 @@ $(BUILD)/KGBITBAD.EXE: $(BUILD)/bitmap-test.elf $(K32)/package.py
 	python3 $(K32)/package.py $< $@ --abi 257 --features 39 --client --compact
 all: $(BUILD)/KGBITBAD.EXE
 
-$(BUILD)/test-image-ui: test-image-ui.c apps/image.c client-policy.c document.c $(K32)/services.c sdk/widgets.c sdk/widgets-draw.c sdk/menu-draw.c sdk/menu.h sdk/stopwatch.h ../desktop-style.h | $(BUILD)
-	$(CC) -I$(BUILD) -Wall -Wextra -Werror -Wno-pointer-to-int-cast -Wno-int-to-pointer-cast -ffunction-sections -fdata-sections -fsanitize=address,undefined test-image-ui.c client-policy.c document.c $(K32)/services.c sdk/widgets.c sdk/widgets-draw.c sdk/menu-draw.c $(wildcard sdk/i18n.c) -Wl,--gc-sections -o $@
+$(BUILD)/test-image-ui: test-image-ui.c apps/image.c sdk/picker.c sdk/picker.h sdk/widgets.h client-policy.c document.c $(K32)/services.c sdk/widgets.c sdk/widgets-draw.c sdk/menu-draw.c sdk/menu.h sdk/stopwatch.h ../desktop-style.h | $(BUILD)
+	$(CC) -I$(BUILD) -Wall -Wextra -Werror -Wno-pointer-to-int-cast -Wno-int-to-pointer-cast -ffunction-sections -fdata-sections -fsanitize=address,undefined test-image-ui.c sdk/picker.c client-policy.c document.c $(K32)/services.c sdk/widgets.c sdk/widgets-draw.c sdk/menu-draw.c $(wildcard sdk/i18n.c) -Wl,--gc-sections -o $@
 test-image-ui-run: $(BUILD)/test-image-ui
 	$(BUILD)/test-image-ui
 test: test-image-ui-run
@@ -239,7 +250,7 @@ test: test-image-ui-run
 
 # Additive switchable UI; private tables include only labels used by a module.
 UI_HEADERS = $(addprefix $(BUILD)/ui-,$(addsuffix .h,desktop gallery editor files files-manager settings image calculator clock calendar picker recovery widgets words menu))
-$(UI_HEADERS) &: ui-build.py ui/strings.tsv desktop.c shell-ui.c gallery.c apps/editor.c apps/files.c apps/files-manager.c apps/settings.c apps/image.c apps/calculator.c apps/clock.c apps/calendar.c apps/words.c sdk/ime.c sdk/picker.c sdk/recovery.c sdk/widgets-draw.c sdk/menu-draw.c sdk/menu.h sdk/stopwatch.h | $(BUILD)
+$(UI_HEADERS) &: ui-build.py ui/strings.tsv desktop.c shell-ui.c gallery.c apps/editor.c apps/files.c apps/files-manager.c apps/settings.c apps/image.c apps/calculator.c apps/clock.c apps/calendar.c apps/words.c sdk/ime.c sdk/ime-field.c sdk/picker.c sdk/recovery.c sdk/widgets-draw.c sdk/menu-draw.c sdk/menu.h sdk/stopwatch.h | $(BUILD)
 	python3 ui-build.py $(BUILD)
 $(BUILD)/desktop.o $(BUILD)/editor.app.o $(BUILD)/files.app.o $(BUILD)/image.app.o $(BUILD)/calculator.app.o $(BUILD)/clock.app.o $(BUILD)/words.app.o $(BUILD)/picker.o $(BUILD)/recovery.o $(BUILD)/widgets-draw.o: $(UI_HEADERS)
 $(BUILD)/i18n.o: sdk/i18n.c sdk/i18n.h Makefile | $(BUILD)
@@ -273,7 +284,7 @@ $(BUILD)/ime-user.o: sdk/ime-user.c sdk/ime-user.h sdk/ime.h Makefile | $(BUILD)
 $(BUILD)/ime-store.o: sdk/ime-store.c sdk/ime-store.h sdk/ime-user.h $(K32)/sdk/io.h Makefile | $(BUILD)
 	$(CC) $(CFLAGS) -m32 -c $< -o $@
 $(BUILD)/words.elf: $(BUILD)/words.app.o $(BUILD)/ime.o $(BUILD)/ime-user.o $(BUILD)/ime-store.o $(BUILD)/io.sdk.o $(BUILD)/libc.sdk.o $(BUILD)/widgets.o $(BUILD)/widgets-draw.o $(BUILD)/sdk.o $(BUILD)/crt.o $(BUILD)/i18n.o $(K32)/sdk/app.ld
-	ld -m elf_i386 --gc-sections -T $(K32)/sdk/app.ld $(filter %.o,$^) -o $@
+	$(LINK_CLIENT) $(filter %.o,$^) -o $@
 $(BUILD)/KGWORDS.EXE: $(BUILD)/words.elf $(K32)/package.py
 	python3 $(K32)/package.py $< $@ --abi 258 --features 303 --client --compact --stack-bytes 16384 --min-heap 65536 --heap-budget 131072
 all: $(BUILD)/KGWORDS.EXE
@@ -294,7 +305,7 @@ test-menu-run: $(BUILD)/test-menu
 
 $(BUILD)/calendar.app.o: sdk/calendar.h sdk/menu.h $(UI_HEADERS)
 $(BUILD)/calendar.elf: $(BUILD)/calendar.app.o $(BUILD)/sdk.o $(BUILD)/i18n.o $(BUILD)/menu.o $(BUILD)/menu-draw.o $(BUILD)/widgets.o $(BUILD)/widgets-draw.o $(BUILD)/crt.o $(K32)/sdk/app.ld
-	ld -m elf_i386 --gc-sections -T $(K32)/sdk/app.ld $(filter %.o,$^) -o $@
+	$(LINK_CLIENT) $(filter %.o,$^) -o $@
 $(BUILD)/KGCAL.EXE: $(BUILD)/calendar.elf $(K32)/package.py
 	python3 $(K32)/package.py $< $@ --abi 257 --features 39 --client --compact --heap-budget 65536
 all: $(BUILD)/KGCAL.EXE
@@ -305,7 +316,7 @@ $(BUILD)/fs.sdk.o: $(K32)/sdk/fs.c $(K32)/sdk/fs.h $(K32)/io.h Makefile | $(BUIL
 $(BUILD)/boot-settings.o: $(K32)/boot-settings.c $(K32)/boot-settings.h Makefile | $(BUILD)
 	$(CC) $(CFLAGS) -m32 -c $< -o $@
 $(BUILD)/settings.elf: $(BUILD)/settings.app.o $(BUILD)/boot-settings.o $(BUILD)/fs.sdk.o $(BUILD)/io.sdk.o $(BUILD)/libc.sdk.o $(BUILD)/sdk.o $(BUILD)/i18n.o $(BUILD)/menu.o $(BUILD)/menu-draw.o $(BUILD)/widgets.o $(BUILD)/widgets-draw.o $(BUILD)/crt.o $(K32)/sdk/app.ld
-	ld -m elf_i386 --gc-sections -T $(K32)/sdk/app.ld $(filter %.o,$^) -o $@
+	$(LINK_CLIENT) $(filter %.o,$^) -o $@
 $(BUILD)/KGSET.EXE: $(BUILD)/settings.elf $(K32)/package.py
 	python3 $(K32)/package.py $< $@ --abi 257 --features 295 --client --compact --heap-budget 65536
 all: $(BUILD)/KGSET.EXE
@@ -334,7 +345,7 @@ $(BUILD)/window-ui.o: sdk/window-ui.c sdk/window-ui.h Makefile | $(BUILD)
 $(BUILD)/editor.elf $(BUILD)/image.elf: $(BUILD)/window-ui.o
 
 $(BUILD)/window-test.elf: $(BUILD)/window-test.app.o $(BUILD)/sdk.o $(BUILD)/crt.o $(BUILD)/i18n.o $(BUILD)/menu.o $(BUILD)/menu-draw.o $(BUILD)/widgets.o $(BUILD)/widgets-draw.o $(K32)/sdk/app.ld
-	ld -m elf_i386 --gc-sections -T $(K32)/sdk/app.ld $(filter %.o,$^) -o $@
+	$(LINK_CLIENT) $(filter %.o,$^) -o $@
 $(BUILD)/KGWTEST.EXE: $(BUILD)/window-test.elf $(K32)/package.py
 	python3 $(K32)/package.py $< $@ --abi 257 --features 39 --client --compact --heap-budget 65536
 all: $(BUILD)/KGWTEST.EXE

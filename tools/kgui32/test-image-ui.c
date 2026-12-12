@@ -19,7 +19,8 @@ static KgDraw *command(unsigned op,int x,int y,int w,int h,unsigned color){
  *d=(KgDraw){.op=op,.x=x,.y=y,.w=w,.h=h,.color=color};return d;
 }
 int kg_rect(int x,int y,int w,int h,u32 c){command(KG_RECT,x,y,w,h,c);return 0;}
-unsigned kg_large_text(void){return 0;}
+static unsigned large_fonts;
+unsigned kg_large_text(void){return large_fonts;}
 int kg_text_double(int x,int y,const char *text,u32 color){return kg_text(x,y,text,color);}
 int kg_text(int x,int y,const char *s,u32 c){assert(strlen(s)<48);strcpy(command(KG_TEXT,x,y,0,0,c)->text,s);return 0;}
 int kg_button_color(u32 id,int x,int y,int w,int h,const char *s,u32 color){
@@ -31,7 +32,6 @@ int kg_bitmap(unsigned handle,int x,int y,unsigned sx,unsigned sy,unsigned w,uns
 }
 int kg_bitmap_scaled(unsigned handle,int x,int y,unsigned sx,unsigned sy,unsigned sw,unsigned sh,unsigned dw,unsigned dh){(void)handle;(void)x;(void)y;(void)sx;(void)sy;(void)sw;(void)sh;(void)dw;(void)dh;assert(0);return -1;}
 int kg_bitmap_scaled_clip(unsigned handle,int x,int y,unsigned sx,unsigned sy,unsigned sw,unsigned sh,unsigned dw,unsigned dh,unsigned cx,unsigned cy,unsigned cw,unsigned ch){(void)cx;(void)cy;(void)cw;(void)ch;return kg_bitmap_scaled(handle,x,y,sx,sy,sw,sh,dw,dh);}
-int kp_draw(KpPicker *picker){(void)picker;assert(0);return -1;}
 int kg_present(void){return kg_validate(&frame,canvas_w,canvas_h);}
 #define main image_guest_main
 #include "apps/image.c"
@@ -56,6 +56,15 @@ static void panel_controls(void){
 }
 static void styled_controls(void){
  panel_controls();
+ KwPanel p={0};KwRect area={8,8,328,80};
+ kg_begin();assert(!kw_confirm(&p,area,1,2,3)&&p.focus==3&&!kg_present());
+ KgEvent key={.type=KG_KEY,.key=13};assert(kw_panel_event(&p,&key)==3);
+ kg_begin();assert(!kw_confirm(&p,area,1,0,3)&&p.count==2&&!kg_present());
+ kw_reset(&p);kg_begin();
+ assert(!kw_choice(&p,kw_cell(area,2,1,0),3,"Show",KW_CHECKBOX,1,0));
+ assert(!kw_choice(&p,kw_cell(area,2,1,1),4,"Tab",KW_TAB,1,0));
+ assert(!kw_paint(&p)&&frame.count==2&&!kg_present());
+ assert(frame.draw[0].color!=frame.draw[1].color&&frame.draw[1].id==4);
  KwRect rect={8,8,28,DESKTOP_CONTROL_HEIGHT};
  kg_begin();
  assert(!kw_draw_button(rect,1200,"A\x93\xfa",KW_PRIMARY,KW_FOCUSED));
@@ -76,10 +85,32 @@ static void styled_controls(void){
  assert(frame.count==1&&frame.draw[0].color==DESKTOP_COLOR_DANGER_BUTTON-DESKTOP_COLOR_PRESSED_SHADE);
  assert(!kg_present());
 }
+static void full_picker(void){
+ static KpPicker p;
+ p=(KpPicker){.volume=1,.count=KP_ENTRIES};
+ p.table.list.count=p.count;
+ for(unsigned i=0;i<p.count;i++){
+  strcpy(p.entries[i].name,"DOCUMENT.TXT");
+  p.entries[i].bytes=1024*i;p.matches[i]=i;
+ }
+ const unsigned heights[]={168,191,192,227,228,416};
+ for(unsigned size=0;size<sizeof heights/sizeof heights[0];size++){
+  canvas_h=heights[size];canvas_w=canvas_h==416?784:344;
+  for(p.saving=0;p.saving<=1;p.saving++){
+   for(unsigned id=697;id<=699;id++){
+    p.panel.focus=id;
+    assert(!kp_draw(&p)&&frame.count<=KG_COMMANDS);
+    assert(p.table.body.h>=16&&p.table.scroll.r.h>=48);
+   }
+  }
+ }
+}
 int main(void){
  styled_controls();
- for(unsigned lang=0;lang<2;lang++)for(unsigned large=0;large<2;large++){
-  ku_language=lang;canvas_w=large?624:344;canvas_h=large?376:196;
+ for(unsigned lang=0;lang<2;lang++)for(unsigned size=0;size<3;size++)for(large_fonts=0;large_fonts<2;large_fonts++){
+  ku_language=lang;
+  if(!size)full_picker();
+  canvas_w=size==2?624:344;canvas_h=size==2?376:size?196:168;
   filename=(KwInput){.text="SAMPLE.BMP",.length=10,.cursor=10};
   rescue=(KwInput){.text="RESCUED.BMP",.length=11,.cursor=11};
   for(unsigned mode=0;mode<=4;mode++){

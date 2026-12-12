@@ -22,7 +22,7 @@ Run (End current first):	実行（現在のアプリを終了）：
 Enter: start   Esc: cancel	Enterで実行／Escで取消
 Application faulted	アプリが異常終了しました
 Application ended	アプリが終了しました
-PM32 GUI client	保護された画像アプリ
+PM32 GUI client	32ビットGUIアプリ
 F8:JP/EN	F8:英語
 Files	ファイル
 Editor	エディター
@@ -191,6 +191,10 @@ Restart	再実行
 Start	開始
 Stop	停止
 User dictionary	ユーザー辞書
+Edit	編集
+Entries	登録一覧
+First word	先頭の単語
+No entries yet	登録語はありません
 Reading	読み
 Word	単語
 Add	追加

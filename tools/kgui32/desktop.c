@@ -1072,6 +1072,28 @@ static void render_draw(unsigned id,Rect area,const KgRequest *r,const KgDraw *d
   }
   if(d->op==KG_BUTTON){
    Rect r={xx,yy,d->w,d->h};
+   if((d->color&~7u)==DESKTOP_OPTION_BASE){
+    int tab=d->color&DESKTOP_OPTION_TAB,selected=d->color&DESKTOP_OPTION_ON;
+    int focused=d->color&DESKTOP_OPTION_FOCUS,solid=focused||(tab&&selected);
+    u32 fg=solid?color(7):ink(),bg=focused?accent():solid?
+     (preferences.theme==KG_THEME_CONTRAST?color(0):tone(KG_TEAL)):paper();
+    if(solid)pad(r,bg);else keycap(r,bg,hairline());
+    if(focused)box(xx+2,yy+4,2,r.h-8,fg);
+    KgDraw label=*d;
+    if(tab){
+     if(selected)box(xx+6,yy+r.h-4,r.w-12,2,fg);
+    }else{
+     int y=yy+(r.h-12)/2;
+     box(xx+8,y,12,12,fg);box(xx+10,y+2,8,8,bg);
+     if(selected){
+      line(xx+10,y+5,xx+13,y+8,fg);
+      line(xx+13,y+8,xx+17,y+3,fg);
+     }
+     xx+=20;label.w-=20;
+    }
+    client_button_label(xx,yy,&label,fg);
+    return;
+   }
    int focus=d->color==DESKTOP_COLOR_FOCUS_BUTTON||d->color==DESKTOP_COLOR_FOCUS_DANGER;
    int primary=d->color==DESKTOP_COLOR_PRIMARY_BUTTON;
    int danger=d->color==DESKTOP_COLOR_DANGER_BUTTON||d->color==DESKTOP_COLOR_FOCUS_DANGER;

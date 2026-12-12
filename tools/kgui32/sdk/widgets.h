@@ -18,10 +18,27 @@ typedef struct {KwRect bounds;const char *label;unsigned id;unsigned char role,d
 typedef struct {unsigned focus,count;int error;KwItem items[KW_PANEL_LIMIT];} KwPanel;
 static inline void kw_reset(KwPanel *p){p->count=0;p->error=0;}
 KwRect kw_cell(KwRect,unsigned columns,unsigned rows,unsigned index);
+/* Choice controls keep the application value outside the view. A tab group
+ * is a contiguous run of tabs in a panel. */
+enum { KW_CHECKBOX=16, KW_TAB=18 };
+int kw_choice(KwPanel *,KwRect,unsigned,const char *,unsigned kind,int selected,int disabled);
 int kw_add(KwPanel *,KwRect,unsigned,const char *,unsigned role,int disabled);
 void kw_resolve(KwPanel *);
 int kw_panel_event(KwPanel *,const KgEvent *);
 int kw_paint(KwPanel *);
+/* Sliders use a field from the panel and inclusive steps [0,last]. */
+typedef struct {unsigned value,last;int dragging;} KwSlider;
+int kw_slider_event(KwSlider *,KwPanel *,unsigned id,const KgEvent *);
+void kw_draw_slider(KwRect,const KwSlider *,int focused);
+int kw_confirm(KwPanel *,KwRect,unsigned accept,unsigned discard,unsigned cancel);
+/* Table indices belong to the caller, so ordering never moves source data. */
+typedef struct {KwList list;KwScroll scroll;KwRect body;unsigned column,descending;char headings[2][48];} KwTable;
+typedef int (*KwCompare)(const void *,unsigned a,unsigned b,unsigned column);
+void kw_table_layout(KwTable *,KwRect,unsigned line_height);
+void kw_table_sort(KwTable *,unsigned *order,unsigned column,KwCompare,const void *);
+int kw_table_event(KwTable *,const KgEvent *,int focused);
+void kw_table_header(KwPanel *,KwRect,KwTable *,unsigned first_id,const char *,const char *);
+void kw_table_selection(const KwTable *,int focused);
 int kw_inside(KwRect,int,int);
 int kw_focus(KwFocus *,const KgEvent *);
 int kw_input(KwInput *,const KgEvent *);

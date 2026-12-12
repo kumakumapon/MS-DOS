@@ -3,7 +3,31 @@
 #include "ui-picker.h"
 static unsigned upper(unsigned c){return c>='a'&&c<='z'?c-32:c;}
 static int match(const char *s,const char *f){if(!*f)return 1;for(;*s;s++){unsigned i=0;while(f[i]&&s[i]&&upper(f[i])==upper(s[i]))i++;if(!f[i])return 1;}return 0;}
-static void rebuild(KpPicker *p){p->list.count=0;for(unsigned i=0;i<p->count;i++)if(match(p->entries[i].name,p->filter.text))p->matches[p->list.count++]=i;kw_reveal(&p->list);}
+enum { FILTER=697, FILES, NAME, ACCEPT=701, CANCEL, DRIVES, UP, BY_NAME, BY_SIZE };
+static int compare(const void *ctx,unsigned a,unsigned b,unsigned column){
+ const KpPicker *p=ctx;
+ const K32DirEntry *x=&p->entries[a],*y=&p->entries[b];
+ if(column==2){
+  if((x->attributes^y->attributes)&16)return x->attributes&16?-1:1;
+  if(x->bytes!=y->bytes)return x->bytes<y->bytes?-1:1;
+ }
+ for(unsigned i=0;i<12;i++){
+  int diff=(int)upper(x->name[i])-(int)upper(y->name[i]);
+  if(diff||!x->name[i])return diff;
+ }
+ return 0;
+}
+static void rebuild(KpPicker *p){
+ KwList *list=&p->table.list;
+ unsigned old=list->count?p->matches[list->selected]:~0u;
+ list->count=0;list->selected=0;
+ for(unsigned i=0;i<p->count;i++)if(match(p->entries[i].name,p->filter.text)){
+  if(i==old)list->selected=list->count;
+  p->matches[list->count++]=i;
+ }
+ kw_table_sort(&p->table,p->matches,0,compare,p);
+ kw_reveal(list);
+}
 void kp_workspace_info(K32WorkInfo *out){
  *out=(K32WorkInfo){.flags=K32_WORK_FD,.max_bytes=K32_WORK_LIMIT,.root="A:\\WORK"};
  K32WorkInfo got;int e=k32_work_info(&got);
@@ -13,8 +37,8 @@ void kp_workspace_info(K32WorkInfo *out){
  *out=got;
 }
 static void browse(KpPicker *p){
- p->count=p->cursor=p->list.selected=p->list.top=p->list.count=0;
- p->scroll.dragging=p->accept_pending=0;p->loading=1;p->error=0;p->filter=(KwInput){0};
+ p->count=p->cursor=p->table.list.selected=p->table.list.top=p->table.list.count=0;
+ p->table.scroll.dragging=p->accept_pending=0;p->loading=1;p->error=0;p->filter=(KwInput){0};
 }
 static void volume(KpPicker *p,unsigned next){p->volume=next;p->work=!next;p->folder[0]=0;browse(p);}
 static void up(KpPicker *p){
@@ -30,7 +54,7 @@ static int join(char out[K32_FS_PATH],const char *folder,const char *name){
 }
 void kp_close(KpPicker *p){p->cursor=p->loading=p->accept_pending=0;}
 void kp_open_kind(KpPicker *p,unsigned kind){
- *p=(KpPicker){.focus={.count=6},.list={.rows=1},.kind=kind};
+ *p=(KpPicker){.panel.focus=FILTER,.table.list.rows=1,.kind=kind};
  kp_workspace_info(&p->location);
  K32Fs drives=k32_fs_request(K32_FS_DRIVES,0,0);
  p->drives=k32_fs(&drives)?1:drives.length;
@@ -38,7 +62,7 @@ void kp_open_kind(KpPicker *p,unsigned kind){
 }
 void kp_open(KpPicker *p){kp_open_kind(p,0);}
 void kp_save_kind(KpPicker *p,const char *name,unsigned bytes,unsigned kind){
- kp_open_kind(p,kind);volume(p,0);p->document_bytes=bytes;p->saving=1;p->focus.count=7;p->focus.current=2;
+ kp_open_kind(p,kind);volume(p,0);p->document_bytes=bytes;p->saving=1;p->panel.focus=NAME;
  for(unsigned i=0;i<12&&name[i];i++){p->name.text[i]=name[i];p->name.length++;}
  p->name.cursor=p->name.length;
 }
@@ -58,17 +82,27 @@ int kp_tick(KpPicker *p){
  }
  rebuild(p);return 1;
 }
-static unsigned picker_top(void){return kg_large_text()?54:44;}
-static void layout(KpPicker *p){
- unsigned h=kg_height(),top=picker_top(),limit=p->saving?82:48;
- p->list.line_height=kg_large_text()?32:16;
- p->list.rows=h>top+limit?(h-top-limit)/p->list.line_height:1;if(p->list.rows>20)p->list.rows=20;
- kw_reveal(&p->list);
- p->scroll.r=(KwRect){(int)kg_width()-28,(int)top,20,(int)(p->list.rows*p->list.line_height)};
- p->scroll.total=p->list.count;p->scroll.rows=p->list.rows;p->scroll.top=p->list.top;
+typedef struct {KwRect filter,name,headers,actions;int large;} Layout;
+static Layout layout(KpPicker *p){
+ int h=kg_height(),w=kg_width();
+ int compact=h<(p->saving?228:192);
+ int large=kg_large_text()&&!compact;
+ int input=large?36:compact?22:28,button=compact?28:36;
+ Layout l={.filter={8,compact?22:28,w-16,input},.large=large};
+ l.actions=(KwRect){8,h-18-button,w-16,button};
+ l.name=(KwRect){8,l.actions.y-input-3,w-16,input};
+ l.headers=(KwRect){8,l.filter.y+input+2,w-40,compact?20:26};
+ int top=l.headers.y+l.headers.h+2;
+ int end=(p->saving?l.name.y:l.actions.y)-2;
+ kw_table_layout(&p->table,(KwRect){8,top,w-16,end-top},large?32:16);
+ /* The header leaves a gutter. Include it so even the shortest save
+  * dialog has room for both scroll arrows and the thumb. */
+ p->table.scroll.r.y=l.headers.y;
+ p->table.scroll.r.h=end-l.headers.y;
+ return l;
 }
 static int accept(KpPicker *p,const K32DirEntry *d,char name[13]){
- if(d&&(d->attributes&16)&&(!p->saving||p->focus.current==1||!p->work)){
+ if(d&&(d->attributes&16)&&(!p->saving||p->panel.focus==FILES||!p->work)){
   char folder[K32_FS_PATH];
   if(!join(folder,p->folder,d->name)){p->error=-22;return 0;}
   k32_memcpy(p->folder,folder,k32_len(folder)+1);browse(p);return 0;
@@ -90,52 +124,52 @@ static int accept(KpPicker *p,const K32DirEntry *d,char name[13]){
  kp_close(p);return 1;
 }
 int kp_event(KpPicker *p,const KgEvent *e,char name[13]){
+ KwList *list=&p->table.list;
+ KwPanel *panel=&p->panel;
  if(!e){
   if(!p->accept_pending)return 0;
-  const K32DirEntry *d=p->list.count?&p->entries[p->matches[p->list.selected]]:0;
   p->accept_pending=0;
-  return accept(p,d,name);
+  return accept(p,list->count?&p->entries[p->matches[list->selected]]:0,name);
  }
- layout(p);
  if(e->type==KG_KEY||(e->type==KG_MOUSE&&(e->key&1)))p->accept_pending=0;
- unsigned key=e->type==KG_KEY?e->key:0;
- unsigned cancel=p->saving?4:3,drive=cancel+1,parent=cancel+2,top=picker_top();
- if(key==6){p->focus.current=0;return 0;}
- if(key==14&&p->saving){p->focus.current=2;return 0;}
- if(!p->focus.current&&(key==256||key==257)){p->focus.current=1;return 0;}
- if(key==27||kw_button(702,e)||(key==13&&p->focus.current==cancel)){kp_close(p);return -1;}
+ unsigned key=e->type==KG_KEY?e->key:0,source=panel->focus;
+ int action=kw_panel_event(panel,e);
+ if(action==KW_MOVED)return 0;
+ if(key==6){panel->focus=FILTER;return 0;}
+ if(key==14&&p->saving){panel->focus=NAME;return 0;}
+ if(panel->focus==FILTER&&(key==256||key==257)){panel->focus=FILES;return 0;}
+ if(key==27||action==CANCEL){kp_close(p);return -1;}
  if(key==23){volume(p,p->work?1:0);return 0;}
- if(kw_button(703,e)||key==4||(key==13&&p->focus.current==drive)){
+ if(action==DRIVES||key==4){
   unsigned next=p->volume;
   do{next=next==26?0:next+1;}while(next&&!(p->drives&(1u<<(next-1))));
-  volume(p,next);return 0;
+  volume(p,next);panel->focus=FILTER;return 0;
  }
- if(kw_button(704,e)||(key==13&&p->focus.current==parent)||(key==8&&p->focus.current==1)){up(p);return 0;}
- if(kw_focus(&p->focus,e))return 0;
- if(e->type==KG_MOUSE&&(e->key&1)){
-  if(p->saving&&e->y>=(int)kg_height()-82&&e->y<(int)kg_height()-48)p->focus.current=2;
-  else if(e->y<(int)top)p->focus.current=0;
-  else if(e->y<(int)kg_height()-(p->saving?80:48))p->focus.current=1;
+ if(action==UP||(key==8&&panel->focus==FILES)){up(p);panel->focus=FILES;return 0;}
+ if(action==BY_NAME||action==BY_SIZE){
+  kw_table_sort(&p->table,p->matches,action-BY_NAME+1,compare,p);
+  return 0;
  }
- if(!p->focus.current&&kw_input(&p->filter,e)==2){p->list.selected=p->list.top=0;rebuild(p);}
- if(p->saving&&p->focus.current==2)kw_input(&p->name,e);
- int selected=p->focus.current==1&&kw_list(&p->list,(KwRect){8,(int)top,(int)kg_width()-40,(int)(p->list.rows*p->list.line_height)},e);
- K32DirEntry *d=p->list.count?&p->entries[p->matches[p->list.selected]]:0;
- if(selected&&p->saving&&d&&!(d->attributes&16)){
+ if(panel->focus==FILTER&&kw_input(&p->filter,e)==2){
+  list->count=list->top=0;rebuild(p);
+ }
+ if(p->saving&&panel->focus==NAME)kw_input(&p->name,e);
+ int selected=kw_table_event(&p->table,e,panel->focus==FILES);
+ K32DirEntry *d=list->count?&p->entries[p->matches[list->selected]]:0;
+ if(selected&&p->saving&&d&&!(d->attributes&16)&&
+    (e->type==KG_KEY||(e->type==KG_MOUSE&&(e->key&1)&&kw_inside(p->table.body,e->x,e->y)))){
   p->name=(KwInput){0};
   for(unsigned i=0;i<12&&d->name[i];i++)p->name.text[p->name.length++]=d->name[i];
   p->name.cursor=p->name.length;
  }
- if(kw_scroll(&p->scroll,e)){
-  p->list.top=p->scroll.top;
-  if(p->list.selected<p->list.top||p->list.selected>=p->list.top+p->list.rows)p->list.selected=p->list.top;
- }
- if(!kw_button(701,e)&&!(key==13&&p->focus.current&&p->focus.current<cancel))return 0;
+ if(action!=ACCEPT&&!(key==13&&(panel->focus==FILES||panel->focus==NAME)))return 0;
+ /* Clicking Save while a folder is selected navigates into it. */
+ if(source==FILES||source==BY_NAME||source==BY_SIZE)panel->focus=FILES;
  return accept(p,d,name);
 }
 static void append(char *s,unsigned *n,const char *text){while(*text&&*n<79)s[(*n)++]=*text++;s[*n]=0;}
 static void number(char *s,unsigned *n,unsigned value){char b[11];unsigned i=10;b[i]=0;do{b[--i]='0'+value%10;value/=10;}while(value);append(s,n,b+i);}
-int kp_draw(KpPicker *p){layout(p);unsigned w=kg_width(),h=kg_height();char title[80]={0},status[80]={0};unsigned n=0;
+int kp_draw(KpPicker *p){Layout l=layout(p);unsigned w=kg_width(),h=kg_height();char title[80]={0},status[80]={0};unsigned n=0;
  if(p->work){append(title,&n,p->saving?KU("Save As / "):KU("Open / "));append(title,&n,p->location.root);if(p->folder[0]){append(title,&n,"\\");append(title,&n,p->folder);}
   else append(title,&n,p->location.flags&K32_WORK_HDD?" / HDD":" / FD");
  }else{
@@ -154,22 +188,38 @@ int kp_draw(KpPicker *p){layout(p);unsigned w=kg_width(),h=kg_height();char titl
   unsigned c=p->location.sector_bytes*p->location.cluster_sectors;
   if(p->saving&&c&&c<=65536&&p->document_bytes<=K32_WORK_LIMIT){append(status,&n,KU(" / temp "));number(status,&n,((p->document_bytes+c-1)/c*c+1023)/1024);append(status,&n," KiB");}
  }else append(status,&n,"Tab: controls / Esc: cancel");
- unsigned top=picker_top(),row=p->list.line_height;
- unsigned cancel=p->saving?4:3,drive=cancel+1,parent=cancel+2,large=kg_large_text();
- kg_begin();kg_rect(0,0,w,h,0xeaf0f5);kw_text(8,4,title,(w-148)/8,0x20344a);
- KwRect up_button={(int)w-138,0,48,20},drives={(int)w-84,0,76,20};
- KwRect accept={8,(int)h-46,72,28},back={88,(int)h-46,72,28};
- kw_draw_button(up_button,704,KU("Up"),KW_SECONDARY,p->focus.current==parent?KW_FOCUSED:0);
- kw_draw_button(drives,703,KU("Drives"),KW_SECONDARY,p->focus.current==drive?KW_FOCUSED:0);
- kw_draw_input((KwRect){8,large?18:20,(int)w-20,large?36:24},&p->filter,p->focus.current==0);
- if(p->list.count&&p->list.selected>=p->list.top&&p->list.selected<p->list.top+p->list.rows){
-  int y=top+(p->list.selected-p->list.top)*row;
-  kg_rect(8,y,w-40,row,DESKTOP_COLOR_HIGHLIGHT);
-  if(p->focus.current==1)kg_rect(8,y,3,row,DESKTOP_COLOR_FOCUS);
+ KwPanel *panel=&p->panel;
+ KwTable *t=&p->table;
+ kw_reset(panel);
+ kg_begin();kg_rect(0,0,w,h,DESKTOP_COLOR_SURFACE);
+ kw_text(8,4,title,(w-148)/8,DESKTOP_COLOR_INK);
+ kw_add(panel,l.filter,FILTER,0,0,0);
+ kw_add(panel,t->body,FILES,0,0,0);
+ if(p->saving)kw_add(panel,l.name,NAME,0,0,0);
+ kw_add(panel,kw_cell(l.actions,2,1,0),ACCEPT,KU(p->saving?"Save":"Open"),KW_PRIMARY,0);
+ kw_add(panel,kw_cell(l.actions,2,1,1),CANCEL,KU("Cancel"),KW_SECONDARY,0);
+ kw_add(panel,(KwRect){w-84,0,76,l.filter.y-2},DRIVES,KU("Drives"),KW_SECONDARY,0);
+ kw_add(panel,(KwRect){w-138,0,50,l.filter.y-2},UP,KU("Up"),KW_SECONDARY,0);
+ kw_table_header(panel,l.headers,t,BY_NAME,KU("Name"),KU("Bytes"));
+ int error=kw_paint(panel);if(error)return error;
+ kw_draw_input(l.filter,&p->filter,panel->focus==FILTER);
+ kw_table_selection(t,panel->focus==FILES);
+ int half=t->body.w/2;
+ for(unsigned i=0;i<t->list.rows&&t->list.top+i<t->list.count;i++){
+  const K32DirEntry *d=&p->entries[p->matches[t->list.top+i]];
+  int y=t->body.y+i*t->list.line_height+(t->list.line_height-(l.large?32:16))/2;
+  char bytes[80]={0};unsigned len=0;
+  number(bytes,&len,d->bytes);
+  const char *size=d->attributes&16?"<DIR>":bytes;
+  if(l.large&&half>=200){
+   kw_readable(12,y,d->name,half-8,DESKTOP_COLOR_INK);
+   kw_readable(12+half,y,size,half-8,DESKTOP_COLOR_INK);
+  }else{
+   if(l.large)y+=8;
+   kg_text(12,y,d->name,DESKTOP_COLOR_INK);
+   kg_text(12+half,y,size,DESKTOP_COLOR_INK);
+  }
  }
- for(unsigned i=0;i<p->list.rows&&p->list.top+i<p->list.count;i++)kw_readable(12,top+i*row,p->entries[p->matches[p->list.top+i]].name,w-46,0x20344a);
- kw_draw_scroll(&p->scroll);
- if(p->saving)kw_draw_input((KwRect){8,(int)h-(large?82:78),(int)w-20,large?36:24},&p->name,p->focus.current==2);
- kw_draw_button(accept,701,KU(p->saving?"Save":"Open"),KW_PRIMARY,p->focus.current==cancel-1?KW_FOCUSED:0);
- kw_draw_button(back,702,KU("Cancel"),KW_SECONDARY,p->focus.current==cancel?KW_FOCUSED:0);
+ kw_draw_scroll(&t->scroll);
+ if(p->saving)kw_draw_input(l.name,&p->name,panel->focus==NAME);
  kw_text(8,h-16,status,(w-16)/8,0x20344a);return kg_present();}
