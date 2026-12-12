@@ -2,6 +2,9 @@
 #include "hardware.h"
 #include "../display/cirrus.h"
 #include "../desktop-style.h"
+#ifdef KGUI32_DRIVER
+#include "../kgui32/desktop-palette.h"
+#endif
 
 /* PC-98 planar / PC-9821 PEGC VRAM and CG-ROM; no external font or TSR. */
 static const unsigned segments[] = {0xa800, 0xb000, 0xb800, 0xe000};
@@ -132,8 +135,12 @@ u32 gfx_rgb(int index) {
         index -= 16;
         return (index / 36 * 51u << 16) | (index / 6 % 6 * 51u << 8) | (index % 6 * 51u);
     }
+#ifdef KGUI32_DRIVER
+    return kg_desktop_palette[index-232];
+#else
     unsigned t = index - 232;
     return ((22 + t) << 16) | ((32 + t * 2) << 8) | (52 + t * 3);
+#endif
 }
 int gfx_nearest(int r, int g, int b) {
     int found = packed ? 16 + (r + 25) / 51 * 36 + (g + 25) / 51 * 6 + (b + 25) / 51 : 0;

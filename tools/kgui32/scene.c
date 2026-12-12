@@ -61,7 +61,17 @@ void scene_window_damage(Scene *s,int id,Rect r){
  for(int n=0;n<s->slots+2;n++)if(s->order[n]==id){visible_damage(s,r,n+1);return;}
 }
 Rect scene_launcher_button(unsigned index){
- return (Rect){18+(int)(index%2)*156,80+(int)(index/2)*36,140,28};
+ if(index==LAUNCHER_SEARCH)return (Rect){10,37,192,34};
+ if(index==LAUNCHER_MEMO)return (Rect){208,37,114,34};
+ return (Rect){10+(int)(index%2)*158,77+(int)(index/2)*36,154,34};
+}
+Rect scene_title_control(Rect r,int close){
+ return (Rect){r.x+r.w-(close?26:51),r.y+2,24,26};
+}
+int scene_launcher_action(unsigned index){
+ static const unsigned char actions[LAUNCHER_BUTTONS]={ACT_NONE,ACT_WORDS,ACT_CALCULATOR,ACT_CLOCK,
+  ACT_SHELL,ACT_FILES,ACT_EDITOR,ACT_IMAGE,ACT_SHELL32,ACT_CALENDAR,ACT_NONE,ACT_MEMO};
+ return actions[index];
 }
 Rect scene_notice_rect(const Scene *s){
  return (Rect){(s->width-NOTICE_WIDTH)/2,s->height-32-DESKTOP_SPACE_MEDIUM-DESKTOP_CONTROL_HEIGHT,
@@ -79,8 +89,14 @@ void scene_notice_tick(Scene *s,u32 ticks){
  if(s->notice&&elapsed>=NOTICE_TICKS&&elapsed<0x800000)scene_notice_set(s,GN_NONE);
 }
 static void launcher_page(Scene *s,int page){
+ s->launcher_focus=0;
  s->help=page;
  scene_damage(s,s->window[0].r);
+}
+static int launch(Scene *s,int item){
+ if(!item||s->launcher_focus)launcher_page(s,item?LAUNCHER_APPS:LAUNCHER_GUIDE);
+ if(item==LAUNCHER_SEARCH){shell_search(s);return ACT_NOTICE_INPUT;}
+ return scene_launcher_action(item);
 }
 void scene_init(Scene *s,int width,int height){
  *s=(Scene){.width=width,.height=height,.mx=320,.my=200,.active=0,.inline_order={3,2,1,0},.slots=2,.reserved_windows=6,.window_serial=2};
@@ -109,14 +125,14 @@ int scene_task_step(const Scene *s){
 }
 void scene_focus(Scene *s,int id){
  if(s->active==id&&s->window[id].open&&!s->window[id].hidden)return;
- s->terminal_focus=s->task_menu=0;
+ s->terminal_focus=s->task_menu=s->launcher_focus=0;
  for(int i=0;i<s->slots+2;i++)if(s->window[i].open&&!s->window[i].hidden)scene_damage(s,covered(&s->window[i]));
  for(int i=0;i<s->slots+1;i++)if(s->order[i]==id){for(int j=i;j<s->slots+1;j++)s->order[j]=s->order[j+1];break;}
  s->order[s->slots+1]=id;s->active=id;s->window[id].open=1;s->window[id].hidden=0;scene_damage(s,covered(&s->window[id]));
  scene_damage(s,(Rect){0,s->height-32,s->width,32});
 }
 static void next_visible(Scene *s){
- s->terminal_focus=0;
+ s->terminal_focus=s->launcher_focus=0;
  scene_damage(s,(Rect){0,s->height-32,s->width,32});
  for(int n=s->slots+1;n>=0;n--){int id=s->order[n];if(s->window[id].open&&!s->window[id].hidden){s->active=id;scene_damage(s,covered(&s->window[id]));return;}}
  s->active=0;
@@ -168,7 +184,7 @@ int scene_event(Scene *s,const GuiEvent *e){
   shell_timer(s,e->key);
   GuiWindow *w=&s->window[1];
   for(int i=0;i<2;i++){
-   if(w->open&&!w->hidden){
+   if(!s->dynamic&&w->open&&!w->hidden){
     if(s->states[i]!=e->states[i])scene_window_damage(s,1,(Rect){w->r.x+32,w->r.y+98+i*24,76,16});
     if(s->counters[i]!=e->counters[i])scene_window_damage(s,1,(Rect){w->r.x+108,w->r.y+98+i*24,120,16});
    }
@@ -184,7 +200,22 @@ int scene_event(Scene *s,const GuiEvent *e){
    if(e->key==283){s->slot=id-2;scene_close(s,id);return ACT_END;}
    if(e->key>=256&&e->key<=259){static const unsigned mode[]={1,0,2,3};place_window(s,id,mode[e->key-256]);return ACT_NONE;}
   }
-  if(e->key==281){if(s->help)launcher_page(s,LAUNCHER_APPS);scene_focus(s,0);return ACT_NONE;}
+  if(e->key==281){
+   scene_focus(s,0);launcher_page(s,LAUNCHER_APPS);
+   s->launcher_focus=3; /* Calculator, first row of applications. */
+   return ACT_NONE;
+  }
+  if(!s->active&&s->launcher_focus){
+   int i=s->launcher_focus-1;
+   if(e->key==13||e->key==' ')return launch(s,i);
+   if(e->key==27){launcher_page(s,LAUNCHER_APPS);return ACT_NONE;}
+   if(e->key>=256&&e->key<=259){
+    /* Search and Memo follow Calendar in the table, wrapping to the top. */
+    if(e->key>=258)i^=1;
+    else i=(i+LAUNCHER_BUTTONS+(e->key==256?-2:2))%LAUNCHER_BUTTONS;
+    s->launcher_focus=i+1;scene_damage(s,s->window[0].r);return ACT_NONE;
+   }
+  }
   if(s->active>=2&&!s->graphical[s->active-2]&&!s->command[s->active-2]){
    int toggle=e->key==9&&(e->buttons&KG_MOD_CTRL);
    if(toggle||s->terminal_focus){
@@ -250,12 +281,12 @@ int scene_event(Scene *s,const GuiEvent *e){
   scene_notice_set(s,GN_NONE);s->notice_click=1;return ACT_NOTICE_INPUT;
  }
  if(!down)return ACT_NONE;
- if(inside((Rect){s->width-128,4,120,24},s->mx,s->my))return ACT_EXIT;
+ if(inside((Rect){s->width-128,3,120,26},s->mx,s->my))return ACT_EXIT;
  int dos=s->dynamic?2:s->slots;
  for(int i=0;i<dos;i++)if(inside((Rect){s->width-(dos==2?312:360)+i*(dos==2?92:56),3,dos==2?84:52,28},s->mx,s->my)){
   s->slot=i;scene_focus(s,i+2);return ACT_NEW;
  }
- if(s->my>=s->height-28){
+ if(s->my>=s->height-32){
   if(s->mx<146)scene_focus(s,0);else if(s->mx<292)scene_focus(s,1);
   else {
    int step=scene_task_step(s),i=(s->mx-300)/step;
@@ -281,8 +312,8 @@ int scene_event(Scene *s,const GuiEvent *e){
   if(!w->open||w->hidden||!inside(w->r,s->mx,s->my))continue;
   scene_focus(s,id);
   s->terminal_focus=0;
-  if(inside((Rect){w->r.x+w->r.w-25,w->r.y+6,18,18},s->mx,s->my)){w->open=0;scene_damage(s,covered(w));next_visible(s);if(id>=2){s->slot=id-2;return ACT_END;}return ACT_NONE;}
-  if(inside((Rect){w->r.x+w->r.w-47,w->r.y+6,18,18},s->mx,s->my)){w->hidden=1;scene_damage(s,covered(w));next_visible(s);return ACT_NONE;}
+  if(inside(scene_title_control(w->r,1),s->mx,s->my)){w->open=0;scene_damage(s,covered(w));next_visible(s);if(id>=2){s->slot=id-2;return ACT_END;}return ACT_NONE;}
+  if(inside(scene_title_control(w->r,0),s->mx,s->my)){w->hidden=1;scene_damage(s,covered(w));next_visible(s);return ACT_NONE;}
   if(id>=2){
    s->slot=id-2;
    if(inside((Rect){w->r.x+w->r.w-84,w->r.y+2,32,26},s->mx,s->my)){
@@ -336,13 +367,8 @@ int scene_event(Scene *s,const GuiEvent *e){
     if(inside(scene_launcher_button(1),x,y))launcher_page(s,LAUNCHER_GALLERY);
     return ACT_NONE;
    }
-   if(inside((Rect){216,38,98,36},x,y))return ACT_MEMO;
-   static const unsigned actions[LAUNCHER_BUTTONS]={0,ACT_WORDS,ACT_CALCULATOR,ACT_CLOCK,
-    ACT_SHELL,ACT_FILES,ACT_EDITOR,ACT_IMAGE,ACT_SHELL32,ACT_CALENDAR};
    for(unsigned i=0;i<LAUNCHER_BUTTONS;i++){
-    if(!inside(scene_launcher_button(i),x,y))continue;
-    if(!i)launcher_page(s,LAUNCHER_GUIDE);
-    return actions[i];
+    if(inside(scene_launcher_button(i),x,y))return launch(s,i);
    }
   }
   if(id==1)for(int i=0;i<s->slots;i++){
@@ -364,7 +390,7 @@ int scene_event4(Scene *s,const GuiEvent4 *e){
  if(e->base.type==GUI_TIMER){
   GuiWindow *w=&s->window[1];
   for(int i=2;i<s->slots&&i<4;i++){
-   if(w->open&&!w->hidden){
+   if(!s->dynamic&&w->open&&!w->hidden){
     if(s->states[i]!=e->extra_states[i-2])scene_window_damage(s,1,(Rect){w->r.x+32,w->r.y+98+i*24,76,16});
     if(s->counters[i]!=e->extra_counters[i-2])scene_window_damage(s,1,(Rect){w->r.x+108,w->r.y+98+i*24,120,16});
    }

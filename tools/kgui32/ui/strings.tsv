@@ -278,6 +278,9 @@ EOF	終了
 Enter	実行
 Esc	取消
 Welcome	ようこそ
+Dictionary	ユーザー辞書
+F2: Select app    F8: Language	F2: アプリ選択　 F8: 言語
+Arrows: select  Enter: open  Esc: back	矢印: 選択　Enter: 開く　Esc: 戻る
 Shortcuts	キー操作
 Keyboard shortcuts	キーボード操作
 F1: Shortcuts	F1: キー操作

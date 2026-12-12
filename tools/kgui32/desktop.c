@@ -2,6 +2,7 @@
  * execute only in CPL3 protected mode. No physical VRAM or I/O mapping. */
 #include "scene.h"
 #include "chrome.h"
+#include "desktop-palette.h"
 #include "draw-v2.h"
 #include "shell-ui.h"
 #include "layout.h"
@@ -710,7 +711,7 @@ static void action(int act){
 static void input_focus(void){
  unsigned id=scene.active>=2?(unsigned)scene.active-2:0;
  unsigned on=0;
- if(scene.shell_page)on=2;
+ if(scene.shell_page||(!scene.active&&(scene.help||scene.launcher_focus)))on=2;
  else if(scene.active>=2&&scene.window[scene.active].open&&!scene.window[scene.active].hidden)on=editing[id]?2:views[id].owned?1:0;
  session_command(id,GS_FOCUS,on);
 }
@@ -780,10 +781,7 @@ static void text_double(int x,int y,const char *s,u32 c){
 }
 static void ui_label(int x,int y,const char *s,u32 c){text(x,y,KU(s),c);}
 static void number(int x,int y,u32 n,u32 c){char rev[10],out[11];unsigned k=0,i=0;do{rev[k++]=(char)('0'+n%10);n/=10;}while(n);while(k)out[i++]=rev[--k];out[i]=0;text(x,y,out,c);}
-static void button(int x,int y,int w,const char *s){
- s=KU(s);
- box(x,y,w,28,color(11));box(x+1,y+1,w-2,26,color(3));box(x+2,y+2,w-4,1,color(7));text(x+(w-8*(int)k32_len(s))/2,y+6,s,color(0));
-}
+static void button(int x,int y,int w,const char *s);
 static u32 style_color(u32 value){return rgb(value>>16,(value>>8)&255,value&255);}
 static void style_box(int x,int y,int w,int h,u32 value){box(x,y,w,h,style_color(value));}
 static void style_label(int x,int y,const char *s,u32 value){text(x,y,s,style_color(value));}
@@ -1287,10 +1285,66 @@ static void chrome_icon(int x,int y,unsigned id,unsigned size,u32 ink){
  for(unsigned row=0;row<8;row++)for(unsigned col=0;col<8;col++)
   if(kg_chrome_icons[id][row]&(0x80>>col))box(x+col*step,y+row*step,step,step,ink);
 }
+/* The same colours go through the hardware DAC and the RGB565 renderer. */
+static u32 tone(unsigned i){return info.bpp==1?232+i:style_color(kg_desktop_palette[i]);}
+static u32 panel(void){return preferences.theme==KG_THEME_CLASSIC?tone(KG_MIST):style_color(kg_chrome_themes[preferences.theme].face);}
+static u32 paper(void){return preferences.theme==KG_THEME_CLASSIC?tone(KG_FROST):style_color(kg_chrome_themes[preferences.theme].button);}
+static u32 ink(void){return preferences.theme==KG_THEME_CLASSIC?tone(KG_INK):style_color(kg_chrome_themes[preferences.theme].ink);}
+static u32 accent(void){return preferences.theme==KG_THEME_CONTRAST?color(0):tone(KG_BLUE);}
+static u32 hairline(void){return preferences.theme==KG_THEME_CLASSIC?tone(KG_RULE):style_color(kg_chrome_themes[preferences.theme].edge);}
+
+/* Two stepped corners. All primitives respect the current damage clip. */
+static void pad(Rect r,u32 c){
+ box(r.x+2,r.y,r.w-4,r.h,c);
+ box(r.x,r.y+2,2,r.h-4,c);box(r.x+r.w-2,r.y+2,2,r.h-4,c);
+ box(r.x+1,r.y+1,1,r.h-2,c);box(r.x+r.w-2,r.y+1,1,r.h-2,c);
+}
+static void keycap(Rect r,u32 face,u32 edge){
+ pad(r,edge);
+ pad((Rect){r.x+1,r.y+1,r.w-2,r.h-2},face);
+}
+static void desktop_button(Rect r,const char *label,unsigned role){
+ if(!in_clip(r))return;
+ int secondary=role==DESKTOP_BUTTON_SECONDARY;
+ u32 face=secondary?paper():role==DESKTOP_BUTTON_DANGER&&preferences.theme!=KG_THEME_CONTRAST?tone(KG_CORAL):accent();
+ keycap(r,face,secondary?hairline():face);
+ text(r.x+(r.w-8*(int)k32_len(label))/2,r.y+(r.h-16)/2,label,secondary?ink():color(7));
+}
+static void button(int x,int y,int w,const char *s){
+ desktop_button((Rect){x,y,w,28},KU(s),DESKTOP_BUTTON_SECONDARY);
+}
 static void chrome_control(Rect r,unsigned icon){
- const KgChromeTheme *t=&kg_chrome_themes[preferences.theme];
- style_box(r.x,r.y,r.w,r.h,t->button);
- chrome_icon(r.x+(r.w-16)/2,r.y+(r.h-16)/2,icon,16,style_color(t->ink));
+ if(!in_clip(r))return;
+ int close=icon==KG_ICON_CLOSE&&preferences.theme!=KG_THEME_CONTRAST;
+ pad(r,close?tone(KG_CORAL):paper());
+ chrome_icon(r.x+(r.w-16)/2,r.y+(r.h-16)/2,icon,16,close?color(7):ink());
+}
+static void app_icon(int x,int y,int action,unsigned fallback){
+ static const unsigned char hues[]={KG_BLUE,KG_TEAL,KG_STEEL,KG_VIOLET,KG_BLUE,KG_TEAL,
+  KG_VIOLET,KG_SLATE,KG_CORAL,KG_STEEL,KG_CORAL};
+ _Static_assert(sizeof hues==ACT_MEMO-ACT_CALCULATOR+1,"app colours");
+ _Static_assert(sizeof kg_chrome_icons/8==KG_ICON_CALC+sizeof hues,"app icons");
+ unsigned i=(unsigned)(action-ACT_CALCULATOR);
+ int app=i<sizeof hues;
+ pad((Rect){x,y,24,24},preferences.theme==KG_THEME_CONTRAST?color(0):tone(app?hues[i]:KG_STEEL));
+ chrome_icon(x+4,y+4,app?KG_ICON_CALC+i:fallback,16,color(7));
+}
+static void launcher(int x,int y){
+ for(int i=0;i<LAUNCHER_BUTTONS;i++){
+  Rect r=scene_launcher_button(i);r.x+=x;r.y+=y;
+  if(!in_clip(r))continue;
+  int action=scene_launcher_action(i);
+  const char *label=i==LAUNCHER_SEARCH?"Find apps":i==LAUNCHER_MEMO?"Memo  F4":
+   i==0?"Shortcuts":action==ACT_WORDS?"Dictionary":shell_app(action)->name;
+  int focus=scene.active==0&&scene.launcher_focus==i+1;
+  keycap(r,focus?accent():paper(),focus?accent():hairline());
+  if(focus)box(r.x+2,r.y+4,3,r.h-8,preferences.theme==KG_THEME_CONTRAST?color(7):tone(KG_GOLD));
+  app_icon(r.x+7,r.y+5,action,i==LAUNCHER_SEARCH?KG_ICON_SEARCH:KG_ICON_KEYS);
+  ui_label(r.x+37,r.y+9,label,focus?color(7):ink());
+  if(i==LAUNCHER_SEARCH)text(r.x+138,r.y+9,"Ctrl+K",focus?color(7):ink());
+ }
+ ui_label(x+14,y+LAUNCHER_HINT_Y,scene.action_result<0?"Slots full / error":
+  scene.launcher_focus?"Arrows: select  Enter: open  Esc: back":"F2: Select app    F8: Language",ink());
 }
 static void child_window(ChildWindow *w){
  Rect r=w->bounds;if(!r.w||!in_clip(child_damage(r)))return;
@@ -1339,13 +1393,24 @@ static void window(int id){
  box(x+width,y+5,5,height-5,shadow);box(x+5,y+height,width,5,shadow);
  box(x,y,width,1,border);box(x,y+height-1,width,1,border);
  box(x,y+1,1,height-2,border);box(x+width-1,y+1,1,height-2,border);
- box(x+1,y+1,width-2,height-2,id>=2&&scene.graphical[id-2]?style_color(t->face):color(2));
- style_box(x+1,y+1,width-2,DESKTOP_TITLE_HEIGHT,scene.active==id?t->active:t->inactive);
- char label[6]="DOS 1";if(id>=2){if(scene.graphical[id-2]){label[0]='A';label[1]='p';label[2]='p';}label[4]='1'+id-2;}
+ box(x+1,y+1,width-2,height-2,id<2?panel():scene.graphical[id-2]?style_color(t->face):color(2));
+ u32 title=scene.active==id?t->active:t->inactive;
+ box(x+1,y+1,width-2,DESKTOP_TITLE_HEIGHT,preferences.theme==KG_THEME_CLASSIC?
+  tone(scene.active==id?KG_BLUE:KG_RULE):style_color(title));
+ char label[7]="DOS 1";
+ if(id>=2){
+  if(scene.graphical[id-2]){label[0]='A';label[1]='p';label[2]='p';}
+  if(id-1>=10){label[4]='0'+(id-1)/10;label[5]='0'+(id-1)%10;}
+  else label[4]='0'+id-1;
+ }
  if(id>=2&&scene.menu[id-2]){box(x+8,y+3,56,26,color(3));ui_label(x+12,y+9,"Menu",color(0));}
- else ui_label(x+12,y+9,id>=2?label:id?"System":"Welcome",style_color(scene.active==id?t->active_ink:t->idle_ink));
- chrome_control((Rect){x+width-47,y+6,18,18},KG_ICON_MINIMIZE);
- chrome_control((Rect){x+width-25,y+6,18,18},KG_ICON_CLOSE);
+ else {
+  u32 fg=style_color(scene.active==id?t->active_ink:t->idle_ink);
+  if(id<2)chrome_icon(x+10,y+7,id?KG_ICON_TILE:KG_ICON_BEAR,16,fg);
+  ui_label(x+(id>=2?12:34),y+7,id>=2?label:id?"System":"Welcome",fg);
+ }
+ chrome_control(scene_title_control(w->r,0),KG_ICON_MINIMIZE);
+ chrome_control(scene_title_control(w->r,1),KG_ICON_CLOSE);
  if(id>=2){
   Rect saved=clip;
   int title_right=x+width-126;
@@ -1356,67 +1421,77 @@ static void window(int id){
   chrome_control((Rect){x+width-84,y+2,32,26},scene.placement[id-2]==1?KG_ICON_RESTORE:KG_ICON_MAXIMIZE);
   if(scene.graphical[id-2])graphical(id-2,x,y,width,height);else terminal(id-2,x,y,width,height);
  }else if(!id){
-  static const char *const apps[LAUNCHER_BUTTONS]={"Shortcuts","User dictionary",
-   "Calculator","Clock","DOS Shell","Files","Editor","Images","32-bit shell","Calendar"};
+  if(!scene.help){launcher(x,y);return;}
   if(scene.help==LAUNCHER_GALLERY){kgallery_draw(x,y,&gallery_painter);return;}
-  ui_label(x+18,y+46,scene.help==LAUNCHER_GUIDE?"Keyboard shortcuts":"32-bit protected mode",color(0));
-  for(unsigned i=0;i<(scene.help==LAUNCHER_GUIDE?2u:LAUNCHER_BUTTONS);i++){
+  ui_label(x+18,y+46,"Keyboard shortcuts",ink());
+  for(unsigned i=0;i<2;i++){
    Rect b=scene_launcher_button(i);
-   button(x+b.x,y+b.y,b.w,scene.help==LAUNCHER_GUIDE?(i?"Components":"Back"):apps[i]);
+   b.x+=x;b.y+=y;
+   desktop_button(b,KU(i?"Components":"Back"),DESKTOP_BUTTON_SECONDARY);
   }
-  if(!scene.help)styled_button(x+216,y+38,98,36,KU("Memo  F4"),DESKTOP_BUTTON_SECONDARY,0);
   if(scene.help){
-   ui_label(x+18,y+124,"F1: Shortcuts   F2: Apps",color(0));
-   ui_label(x+18,y+150,"Tab: Switch window",color(0));
-   ui_label(x+18,y+176,"F8: Language   F10: Exit",color(0));
-   ui_label(x+18,y+202,"G: Components",color(0));
-   ui_label(x+18,y+228,"Ctrl+Tab: DOS controls",color(0));
+   ui_label(x+18,y+124,"F1: Shortcuts   F2: Apps",ink());
+   ui_label(x+18,y+150,"Tab: Switch window",ink());
+   ui_label(x+18,y+176,"F8: Language   F10: Exit",ink());
+   ui_label(x+18,y+202,"G: Components",ink());
+   ui_label(x+18,y+228,"Ctrl+Tab: DOS controls",ink());
   }
-  ui_label(x+18,y+LAUNCHER_HINT_Y,scene.action_result<0?"Slots full / error":"F1: Shortcuts",color(10));
  }else{
-  ui_label(x+16,y+46,"Desktop: private context",color(0));
   if(scene.dynamic){
-   ui_label(x+16,y+36,"Application windows",color(0));
+   ui_label(x+16,y+35,"Application windows",ink());
    for(int i=0;i<scene.slots;i++){
     int yy=y+54+i*18;
-    number(x+16,yy,i+1,color(10));
-    text(x+40,yy,views[i].program[0]?views[i].program:"Empty",color(0));
-    if(views[i].state==4)text(x+170,yy,"Fault",color(10));
+    number(x+16,yy,i+1,ink());
+    text(x+40,yy,views[i].program[0]?views[i].program:KU("Free"),ink());
+    if(views[i].state==4)ui_label(x+170,yy,"Faulted",ink());
    }
    return;
   }
-  ui_label(x+16,y+70,scene.slots==4?"Application slots: 4":"Application slots: 2",color(0));
+  ui_label(x+16,y+44,"32-bit protected mode",ink());
+  box(x+16,y+66,212,1,hairline());
+  ui_label(x+16,y+73,scene.slots==4?"Application slots: 4":"Application slots: 2",ink());
   for(int i=0;i<scene.slots;i++){
-   int yy=y+98+i*24;number(x+16,yy,i+1,color(0));ui_label(x+32,yy,scene.states[i]==1?"Running":scene.states[i]==2?"Waiting":scene.states[i]==3?"Stopped":scene.states[i]==4?"Faulted":"Free",color(10));if(views[i].owned&&views[i].program[0])text(x+108,yy,views[i].program,color(0));
-   else number(x+108,yy,scene.counters[i],color(0));
+   int yy=y+98+i*24;
+   pad((Rect){x+10,yy-3,224,22},paper());
+   number(x+16,yy,i+1,ink());
+   ui_label(x+32,yy,scene.states[i]==1?"Running":scene.states[i]==2?"Waiting":scene.states[i]==3?"Stopped":scene.states[i]==4?"Faulted":"Free",ink());
+   if(views[i].owned&&views[i].program[0])text(x+108,yy,views[i].program,ink());
+   else number(x+108,yy,scene.counters[i],ink());
   }
-  ui_label(x+16,y+146+(scene.slots-2)*24,scene.action_result<0?"Slots busy / unavailable":"CPU workers: T=start S=stop",color(10));
-  styled_button(x+16,y+168+(scene.slots-2)*24,94,28,KU("Test CPU"),DESKTOP_BUTTON_PRIMARY,0);
-  styled_button(x+124,y+168+(scene.slots-2)*24,94,28,KU("Stop"),DESKTOP_BUTTON_DANGER,0);
-  styled_button(x+16,y+198+(scene.slots-2)*24,202,24,KU("Settings  F9"),DESKTOP_BUTTON_SECONDARY,0);
+  ui_label(x+16,y+146+(scene.slots-2)*24,scene.action_result<0?"Slots busy / unavailable":"CPU workers: T=start S=stop",ink());
+  int row=y+168+(scene.slots-2)*24;
+  desktop_button((Rect){x+16,row,94,28},KU("Test CPU"),DESKTOP_BUTTON_PRIMARY);
+  desktop_button((Rect){x+124,row,94,28},KU("Stop"),DESKTOP_BUTTON_DANGER);
+  desktop_button((Rect){x+16,row+30,202,24},KU("Settings  F9"),DESKTOP_BUTTON_SECONDARY);
  }
 }
 static void draw_shell(void){
  if(!scene.shell_page)return;
  Rect r=shell_panel();if(!in_clip(r))return;
- box(r.x,r.y,r.w,r.h,color(2));box(r.x,r.y,r.w,24,color(0));
+ keycap(r,panel(),ink());
+ box(r.x,r.y,r.w,26,accent());
+ Rect close=shell_close();
+ chrome_icon(close.x+10,close.y+5,KG_ICON_CLOSE,16,color(7));
  const char *title=scene.shell_page==SHELL_KUMA?"Kuma":scene.shell_page==SHELL_SEARCH?"Find apps":scene.shell_page==SHELL_SWITCH?"Switch windows":scene.shell_page==SHELL_RECENT?"Recent items":scene.shell_page==SHELL_REBOOT?"Restart computer":"About KGUI32";
  ui_label(r.x+8,r.y+5,title,color(7));
  if(scene.shell_page==SHELL_ABOUT){
-  ui_label(20,76,"KGUI32 32-bit protected desktop",color(0));
-  ui_label(20,102,info.bpp==2?"Cirrus 800x600 RGB565":"PEGC 640x400 indexed",color(0));
-  ui_label(20,130,"Alt+arrows: place window",color(0));
-  ui_label(20,154,"Alt+F4: close / Esc: back",color(0));return;
+  ui_label(20,76,"KGUI32 32-bit protected desktop",ink());
+  ui_label(20,102,info.bpp==2?"Cirrus 800x600 RGB565":"PEGC 640x400 indexed",ink());
+  ui_label(20,130,"Alt+arrows: place window",ink());
+  ui_label(20,154,"Alt+F4: close / Esc: back",ink());return;
  }
  unsigned count=shell_count(&scene);
  if(scene.shell_page==SHELL_KUMA){button(16,62,92,"Recent");button(112,62,120,"Restart");}
  if(scene.shell_page==SHELL_SEARCH){
-  box(16,62,204,26,color(7));text(20,68,scene.shell_query,color(0));
-  if(!count)ui_label(20,103,"No matching apps",color(0));
- }else if(scene.shell_page==SHELL_SWITCH)ui_label(20,66,"Alt+Tab / Enter",color(0));
- else if(scene.shell_page==SHELL_RECENT)ui_label(20,count?66:102,count?"Del: forget selected":"Nothing opened yet",color(0));
- else if(scene.shell_page==SHELL_REBOOT)ui_label(20,66,"Review unsaved changes first",color(0));
- if((scene.shell_page==SHELL_SEARCH||scene.shell_page==SHELL_RECENT)&&count>SHELL_ROWS)button(224,62,88,"Next page");
+  keycap((Rect){16,62,204,28},paper(),hairline());
+  unsigned start=scene.shell_length>23?scene.shell_length-23:0;
+  text(22,68,scene.shell_query+start,ink());
+  box(22+8*(scene.shell_length-start),67,2,18,ink());
+  if(!count)ui_label(20,103,"No matching apps",ink());
+ }else if(scene.shell_page==SHELL_SWITCH)ui_label(20,66,"Alt+Tab / Enter",ink());
+ else if(scene.shell_page==SHELL_RECENT)ui_label(20,count?66:102,count?"Del: forget selected":"Nothing opened yet",ink());
+ else if(scene.shell_page==SHELL_REBOOT)ui_label(20,66,"Review unsaved changes first",ink());
+ if(count>SHELL_ROWS)button(224,62,88,"Next page");
  for(unsigned i=0;i<SHELL_ROWS&&i+scene.shell_top<count;i++){
   unsigned at=i+scene.shell_top;Rect row=shell_row(i);
   int item=shell_item(&scene,at);
@@ -1429,14 +1504,17 @@ static void draw_shell(void){
   }
   if(scene.shell_page==SHELL_RECENT){button(174,row.y+2,64,"Forget");row.w=150;}
   label=KU(label);
-  unsigned role=at==scene.shell_selected?DESKTOP_BUTTON_PRIMARY:DESKTOP_BUTTON_SECONDARY;
-  styled_button(row.x,row.y,row.w,row.h,preferences.large?"":label,role,0);
-  if(preferences.large){
-   char clipped[48];unsigned n=kt_prefix(label,k32_len(label),(row.w-12)/16);
-   for(unsigned j=0;j<n;j++)clipped[j]=label[j];
-   clipped[n]=0;
-   text_double(row.x+6,row.y,clipped,role==DESKTOP_BUTTON_PRIMARY?color(7):color(0));
-  }
+  int selected=at==scene.shell_selected;
+  keycap(row,selected?accent():paper(),selected?accent():hairline());
+  int app=scene.shell_page==SHELL_SEARCH&&!preferences.large;
+  if(app)app_icon(row.x+6,row.y+4,item,KG_ICON_WINDOW);
+  int left=app?36:10;
+  char clipped[48];unsigned n=kt_prefix(label,k32_len(label),(row.w-left-4)/(preferences.large?16:8));
+  for(unsigned j=0;j<n;j++)clipped[j]=label[j];
+  clipped[n]=0;
+  u32 fg=selected?color(7):ink();
+  if(preferences.large)text_double(row.x+left,row.y,clipped,fg);
+  else text(row.x+left,row.y+8,clipped,fg);
  }
 }
 static void two_digits(char *out,unsigned n){out[0]='0'+n/10%10;out[1]='0'+n%10;}
@@ -1446,7 +1524,9 @@ static void draw_desktop_status(void){
  char suffix[2]={0};
  if(preferences.time){suffix[0]=hour>=12?'P':'A';hour=hour%12;if(!hour)hour=12;}
  two_digits(clock,hour);two_digits(clock+3,min);
- char slots[]="0/0";slots[0]+=desktop_slots;slots[2]+=scene.slots;
+ char slots[]="00/00";
+ two_digits(slots,desktop_slots);two_digits(slots+3,scene.slots);
+ if(scene.slots<10){slots[3]=slots[4];slots[4]=0;}
  text(96,0,clock,color(7));text(136,0,suffix,color(7));
  char ime[5]="IME-";
  if((desktop_ime&3)==KG_IME_ROMAJI){ime[0]='R';ime[1]='O';ime[2]='M';}
@@ -1454,7 +1534,7 @@ static void draw_desktop_status(void){
  if(desktop_ime==KG_IME_OFF){ime[0]='O';ime[1]='F';ime[2]='F';}
  if(desktop_ime&KG_IME_COMPOSING)ime[3]='*';
  else if(desktop_ime&KG_IME_CANDIDATES)ime[3]='+';
- text(148,0,ime,color(9));text(184,0,slots,color(7));
+ text(148,0,ime,color(9));text(185,0,slots+(desktop_slots<10),color(7));
  unsigned date=desktop_status.date,year=date>>16,month=date>>8&255,day=date&255;
  char label[16]="----/--/--";
  if(date){
@@ -1471,15 +1551,16 @@ static void draw_desktop_status(void){
   two_digits(label,desktop_status.free_kib/1024);label[2]='M';label[3]=0;
   text(184,16,desktop_status.free_kib<10240?label+1:label,color(9));
  }else text(184,16,"--",color(9));
- if(desktop_status.volume==100)text(208,16,"Vol 100%",color(7));
+ text(216,16,"Vol",color(9));
+ if(desktop_status.volume==100)text(244,16,"100%",color(7));
  else if(desktop_status.volume!=~0u){
   two_digits(label,desktop_status.volume);label[2]='%';label[3]=0;
-  text(208,16,"Vol",color(7));text(240,16,desktop_status.volume<10?label+1:label,color(7));
- }else text(208,16,"Vol --",color(7));
+  text(244,16,desktop_status.volume<10?label+1:label,color(7));
+ }else text(244,16,"--",color(7));
  for(unsigned i=0;i<2;i++){
-  int x=216+i*26,fill=color((drive_lamps&(1u<<i))?9:4);
+  int x=228+i*26,fill=drive_lamps&(1u<<i)?tone(KG_GOLD):tone(KG_STEEL);
   box(x+1,12,4,6,fill);box(x,13,6,4,fill);
-  text(x+7,0,i?"HD":"FD",color(i==layout_available?7:4));
+  text(x+7,0,i?"HD":"FD",color(i==layout_available?7:9));
  }
 }
 static void update_status(const GuiEvent *event){
@@ -1496,7 +1577,7 @@ static void update_status(const GuiEvent *event){
    if(count!=drive_counts[i]){drive_counts[i]=count;drive_last[i]=event->ticks;lights|=1u<<i;}
    else if(((event->ticks-drive_last[i])&0xffffff)>=153600)lights&=~(1u<<i);
   }
-  if(lights!=drive_lamps){drive_lamps=lights;scene_damage(&scene,(Rect){216,3,58,28});}
+  if(lights!=drive_lamps){drive_lamps=lights;scene_damage(&scene,(Rect){224,0,52,18});}
  }
  if(((event->ticks-desktop_clock_poll)&0xffffff)<307200)return;
  desktop_clock_poll=event->ticks;
@@ -1543,10 +1624,68 @@ static void compose_windows(void){
  }
  clip=saved;
 }
+/* The sky, ridges and water are anchored to the whole screen. No extra
+ * framebuffer is needed and a small repaint never walks the whole skyline. */
+static void dusk(void){
+ int h=info.height-32,water=h/10,shore=h-water;
+ int scale=info.width==800?2:1,sun=info.width-112*scale,cy=shore-23*scale;
+ int end=clip.y+clip.h;
+ for(int y=clip.y;y<end;y++){
+  int band=y<shore?y*10/shore:5-(y-shore)*4/water;
+  if(y>=h)break;
+  box(clip.x,y,clip.w,1,tone(KG_SKY+band));
+ }
+ if(clip.y<140){
+  for(int i=0;i<32;i++){
+   int x=(i*239+34)%info.width,y=38+(i*i*19+7)%97;
+   box(x,y,2,1,tone(KG_MIST));
+   if(!(i%5)){box(x-1,y,4,1,tone(KG_MIST));box(x,y-2,1,5,tone(KG_MIST));}
+  }
+ }
+ if(clip.y>=h||end<shore-65*scale)return;
+ static const unsigned char disk[]={16,16,16,16,15,15,15,14,14,13,12,11,10,9,7,5};
+ for(int i=-15;i<=15;i++){
+  int w=disk[i<0?-i:i]*scale;
+  box(sun-w,cy+i*scale,w*2,scale,tone(KG_SKY+10));
+  if(i==2||i==6)box(sun-w,cy+i*scale,w*2,scale,tone(KG_SKY+9));
+ }
+ /* Two-pixel steps on an eight-segment skyline, repeated every 256 pixels. */
+ static const unsigned char ridge[][9]={{9,29,55,40,26,49,32,22,9},{19,12,6,6,5,21,16,23,19}};
+ for(int layer=0;layer<2;layer++){
+  const unsigned char *r=ridge[layer];
+  u32 shade=tone(KG_SKY+(layer?0:3));
+  for(int x=clip.x&~1;x<clip.x+clip.w;x+=2){
+   int p=(x-sun+1024+layer*112)/scale,k=(p>>5)&7;
+   int rise=(r[k]+(r[k+1]-r[k])*(p&31)/32)*scale;
+   if(layer&&rise>14*scale)rise+=((x*41^(x>>3))%5)*scale;
+   box(x,shore-rise,2,rise,shade);
+  }
+ }
+ for(int i=0;i<water;i+=3){
+  int x=sun+(i*13%17-8)*scale,w=(water-i)*3/4;
+  box(x-w/2,shore+i,w,1,tone(KG_SKY+9));
+  for(int j=0;j<4;j++){
+   int p=(i*137+j*181)%info.width;
+   box(p,shore+i,(p%17+4)*scale,1,tone(KG_SKY+4-i*4/water));
+  }
+ }
+}
+static void bar_button(int x,int width,const char *label,int icon,int selected,int bottom){
+ int y=bottom?(int)info.height-32:0;
+ Rect r={x,y+3,width,26};
+ if(!in_clip(r))return;
+ unsigned hc=preferences.theme==KG_THEME_CONTRAST;
+ u32 fill=hc?color(selected?7:0):tone(selected?KG_BLUE:KG_STEEL);
+ u32 fg=hc&&selected?color(0):color(7);
+ if(hc)keycap(r,fill,color(7));else pad(r,fill);
+ if(icon>=0){chrome_icon(x+9,y+8,icon,16,hc?fg:tone(icon==KG_ICON_BEAR?KG_GOLD:KG_CYAN));x+=22;width-=22;}
+ label=KU(label);
+ Rect saved=clip;clip=intersect(clip,(Rect){x,y,width,32});
+ text(x+(width-(int)k32_len(label)*8)/2,y+8,label,fg);clip=saved;
+}
 static void compose(void){
  unsigned dark=preferences.theme!=KG_THEME_CLASSIC;
- if(preferences.wallpaper==KG_WALL_GRADIENT&&!dark)
-  for(int y=clip.y;y<clip.y+clip.h;y++)box(clip.x,y,clip.w,1,rgb(18+y*14/info.height,30+y*34/info.height,58+y*40/info.height));
+ if(preferences.wallpaper==KG_WALL_GRADIENT&&!dark)dusk();
  else box(clip.x,clip.y,clip.w,clip.h,dark?color(0):rgb(22,50,69));
  if(preferences.wallpaper==KG_WALL_GRID){
   unsigned line=dark?color(4):rgb(40,75,94);
@@ -1554,28 +1693,34 @@ static void compose(void){
   for(int x=(clip.x+31)&~31;x<clip.x+clip.w;x+=32)box(x,clip.y,1,clip.h,line);
  }
  if(clip.y<32){
-  box(0,0,info.width,32,color(0));box(0,31,info.width,1,color(4));
-  Rect kuma=shell_button();button(kuma.x,kuma.y,kuma.w,"Kuma");draw_desktop_status();
+  box(0,0,info.width,32,preferences.theme==KG_THEME_CONTRAST?color(0):tone(KG_NIGHT));
+  Rect kuma=shell_button();bar_button(kuma.x,kuma.w,"Kuma",KG_ICON_BEAR,1,0);draw_desktop_status();
   int dos=scene.dynamic?2:scene.slots;
-  for(int i=0;i<dos;i++){char label[]="DOS 1";label[4]+=i;if(dos==2)button(info.width-312+i*92,3,84,i?"New DOS 2":"New DOS 1");else button(info.width-360+i*56,3,52,label);}
-  button(info.width-128,3,120,"Exit to DOS");
+  for(int i=0;i<dos;i++){
+   char label[]="DOS 1";label[4]+=i;
+   if(dos==2)bar_button(info.width-312+i*92,84,i?"New DOS 2":"New DOS 1",-1,0,0);
+   else bar_button(info.width-360+i*56,52,label,-1,0,0);
+  }
+  bar_button(info.width-128,120,"Exit to DOS",-1,0,0);
  }
  compose_windows();
  if(clip.y+clip.h>(int)info.height-32){
- box(0,info.height-32,info.width,32,color(0));box(0,info.height-32,info.width,1,color(4));
- button(6,info.height-29,136,"Welcome");button(152,info.height-29,136,"System");
- chrome_icon(12,info.height-23,KG_ICON_WINDOW,16,color(0));
- chrome_icon(158,info.height-23,KG_ICON_TILE,16,color(0));
- if(scene.active<=1)box(10+146*scene.active,info.height-5,128,DESKTOP_ACTIVE_MARKER_HEIGHT,color(6));
+ box(0,info.height-32,info.width,32,preferences.theme==KG_THEME_CONTRAST?color(0):tone(KG_NIGHT));
+ for(int i=0;i<2;i++){
+  int active=scene.active==i&&scene.window[i].open&&!scene.window[i].hidden;
+  bar_button(6+i*146,136,i?"System":"Welcome",i?KG_ICON_TILE:KG_ICON_BEAR,active,1);
+  if(active)box(10+146*i,info.height-4,128,DESKTOP_ACTIVE_MARKER_HEIGHT,color(6));
+ }
  int step=scene_task_step(&scene);
  for(int i=0;i<scene.slots;i++)if(scene.window[i+2].open){
   unsigned group=scene.task_group[i];
   if(group&&!(group&(1u<<i)))continue;
   char label[40]="DOS 1";label[4]+=i;
   const char *name=scene.graphical[i]?clients[i].title:label;
-  if(scene.dynamic){
-   char short_name[]="00";two_digits(short_name,i+1);
-   button(300+i*step,info.height-29,step-10,short_name[0]=='0'?short_name+1:short_name);
+  int active=scene.active==i+2||(scene.active>=2&&(group&(1u<<(scene.active-2))));
+  char grouped[40],short_name[]="00";
+  if(scene.dynamic){two_digits(short_name,i+1);
+   name=short_name[0]=='0'?short_name+1:short_name;
   }else if(group&(group-1)){
    unsigned count=0;for(int j=0;j<scene.slots;j++)count+=!!(group&(1u<<j));
    const ShellApp *app=0;
@@ -1587,11 +1732,12 @@ static void compose(void){
    }
    if(app)name=KU(app->name);
    unsigned cols=(step-18)/8,n=kt_prefix(name,k32_len(name),cols>4?cols-4:0);
-   char grouped[40];for(unsigned j=0;j<n;j++)grouped[j]=name[j];
+   for(unsigned j=0;j<n;j++)grouped[j]=name[j];
    grouped[n++]=' ';grouped[n++]='x';grouped[n++]='0'+count;grouped[n]=0;
-   button(300+i*step,info.height-29,step-10,grouped);
-  }else button(300+i*step,info.height-29,step-10,name);
-  if(scene.active==i+2||(scene.active>=2&&(group&(1u<<(scene.active-2)))))
+   name=grouped;
+  }
+  bar_button(300+i*step,step-10,name,-1,active,1);
+  if(active)
    box(304+i*step,info.height-5,step-18,DESKTOP_ACTIVE_MARKER_HEIGHT,color(6));
  }
  }
@@ -1832,7 +1978,7 @@ int main(int argc,char **argv){
   }
   if(act==ACT_END&&scene.slot<scene.slots&&clients[scene.slot].token&&(clients[scene.slot].event.control&KG_INPUT_CLOSE)&&
      ((event.type==GUI_KEY&&(event.buttons&KG_MOD_ALT)&&event.key==283)||
-      (event.type==GUI_BUTTON&&event.x>=(u32)(scene.window[scene.slot+2].r.x+scene.window[scene.slot+2].r.w-25)&&event.y<(u32)(scene.window[scene.slot+2].r.y+30)))){
+      (event.type==GUI_BUTTON&&point_in(scene_title_control(scene.window[scene.slot+2].r,1),event.x,event.y)))){
    unsigned id=scene.slot;scene.window[id+2].open=1;scene_focus(&scene,id+2);
    KgEvent q={.type=KG_QUIT,.key=1};if(!client_event(id,&q)){close_generation[id]=views[id].generation;close_token[id]=clients[id].token;close_cancel[id]=clients[id].event.key;}act=ACT_NONE;
   }

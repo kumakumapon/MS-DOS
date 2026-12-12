@@ -26,6 +26,7 @@ const ShellApp *shell_app(int action){
 }
 Rect shell_button(void){return (Rect){8,3,80,26};}
 Rect shell_panel(void){return (Rect){8,34,312,284};}
+Rect shell_close(void){return (Rect){284,34,36,26};}
 Rect shell_row(unsigned row){return (Rect){16,94+(int)row*34,296,32};}
 static int inside(Rect r,int x,int y){return x>=r.x&&y>=r.y&&x<r.x+r.w&&y<r.y+r.h;}
 static char upper(char c){return c>='a'&&c<='z'?c-32:c;}
@@ -182,6 +183,7 @@ static void open_page(Scene *s,unsigned page){
  if(page==SHELL_REBOOT)s->shell_selected=1;
  scene_damage(s,shell_panel());
 }
+void shell_search(Scene *s){open_page(s,SHELL_SEARCH);}
 static void select_row(Scene *s,int step){
  unsigned n=shell_count(s);if(!n)return;
  s->shell_selected=(s->shell_selected+n+step)%n;
@@ -259,7 +261,7 @@ int shell_key(Scene *s,const GuiEvent *e){
  if((s->shell_page==SHELL_SEARCH||s->shell_page==SHELL_RECENT)&&e->key==16)return toggle_pin(s);
  if(s->shell_page==SHELL_RECENT&&(e->key==264||e->key=='d'||e->key=='D'))return forget_recent(s);
  if(e->key==13)return activate(s);
- if(e->key==256||e->key==257||e->key==9){select_row(s,e->key==256?-1:1);return ACT_NOTICE_INPUT;}
+ if(e->key==256||e->key==257||e->key==9){select_row(s,e->key==256||(e->key==9&&(e->buttons&KG_MOD_SHIFT))?-1:1);return ACT_NOTICE_INPUT;}
  if(s->shell_page==SHELL_SEARCH){
   if(e->key==8&&s->shell_length)s->shell_length--;
   else if(e->key>=32&&e->key<=126&&s->shell_length+1<sizeof s->shell_query)s->shell_query[s->shell_length++]=e->key;
@@ -278,21 +280,27 @@ int shell_mouse(Scene *s,const GuiEvent *e,int down){
  }
  if(!s->shell_page)return -1;
  s->shell_swallow=1;
+ if(s->shell_page==SHELL_ABOUT||inside(shell_close(),e->x,e->y)){open_page(s,SHELL_CLOSED);return ACT_NOTICE_INPUT;}
  if(s->shell_page==SHELL_KUMA){
   if(inside((Rect){16,61,92,28},e->x,e->y)){open_page(s,SHELL_RECENT);return ACT_NOTICE_INPUT;}
   if(inside((Rect){112,61,120,28},e->x,e->y)){open_page(s,SHELL_REBOOT);return ACT_NOTICE_INPUT;}
  }
  for(unsigned i=0;i<SHELL_ROWS;i++)if(inside(shell_row(i),e->x,e->y)){
+  if(s->shell_top+i>=shell_count(s))return ACT_NOTICE_INPUT;
   s->shell_selected=s->shell_top+i;
   if(s->shell_page==SHELL_RECENT&&e->x>=174&&e->x<238)return forget_recent(s);
   if((s->shell_page==SHELL_SEARCH||(s->shell_page==SHELL_RECENT&&shell_document(s,shell_item(s,s->shell_selected))))&&e->x>=244)return toggle_pin(s);
   return activate(s);
  }
- if((s->shell_page==SHELL_SEARCH||s->shell_page==SHELL_RECENT)&&inside((Rect){224,61,88,28},e->x,e->y)){
+ if((s->shell_page==SHELL_SEARCH||s->shell_page==SHELL_RECENT||s->shell_page==SHELL_SWITCH)&&inside((Rect){224,61,88,28},e->x,e->y)){
   unsigned count=shell_count(s);
-  if(count>SHELL_ROWS){s->shell_top=(s->shell_top+SHELL_ROWS)%count;s->shell_selected=s->shell_top;scene_damage(s,shell_panel());}
+  if(count>SHELL_ROWS){
+   s->shell_top+=SHELL_ROWS;
+   if(s->shell_top>=count)s->shell_top=0;
+   s->shell_selected=s->shell_top;scene_damage(s,shell_panel());
+  }
   return ACT_NOTICE_INPUT;
  }
- if(s->shell_page==SHELL_ABOUT||!inside(shell_panel(),e->x,e->y))open_page(s,SHELL_CLOSED);
+ if(!inside(shell_panel(),e->x,e->y))open_page(s,SHELL_CLOSED);
  return ACT_NOTICE_INPUT;
 }

@@ -21,7 +21,7 @@ $(BUILD)/sessions.o: sessions.c gui.h | $(BUILD)
 	$(CC) $(NATIVE) -c $< -o $@
 $(BUILD)/%.broker.o: $(K32)/%.c $(K32)/elf.h $(K32)/services.h | $(BUILD)
 	$(CC) $(NATIVE) -c $< -o $@
-$(BUILD)/hardware.o: ../window/hardware.c ../window/hardware.h ../desktop-style.h | $(BUILD)
+$(BUILD)/hardware.o: ../window/hardware.c ../window/hardware.h ../desktop-style.h desktop-palette.h | $(BUILD)
 	$(CC) $(NATIVE) -DKGUI32_DRIVER -c $< -o $@
 $(BUILD)/memory.o: ../window/memory.c Makefile | $(BUILD)
 	$(CC) $(NATIVE) -DK32_FAST_RAM -c $< -o $@
@@ -41,7 +41,11 @@ $(BUILD)/driver.elf: $(BUILD)/image-clipboard.native.o $(BUILD)/video-policy.o $
 	$(CC) $(NATIVE) -nostdlib -no-pie -Wl,--build-id=none,--gc-sections,-T,driver.ld,-Map,$(BUILD)/driver.map $(filter %.o,$^) -o $@
 $(BUILD)/KGUILDR.EXE: $(BUILD)/driver.elf ../mz/build.py
 	python3 ../mz/build.py --desktop-app 'KGUI32 native loader' $< $@
-$(BUILD)/desktop.o: desktop.c gui.h chrome.h ../desktop-style.h | $(BUILD)
+# Keep space for Work on the complete 1.23 MB floppy. These freestanding
+# i386 objects have no frame-chain unwinder. Keep the .su stack budget test.
+$(BUILD)/desktop.o $(BUILD)/scene.o $(BUILD)/shell-ui.o: private CFLAGS += -fomit-frame-pointer
+$(BUILD)/desktop.o $(BUILD)/scene.o $(BUILD)/shell-ui.o: Makefile
+$(BUILD)/desktop.o: desktop.c gui.h chrome.h desktop-palette.h ../desktop-style.h | $(BUILD)
 	$(CC) $(CFLAGS) -fstack-usage -m32 -I$(K32)/sdk -c $< -o $@
 $(BUILD)/gallery.o: gallery.c gallery.h ../desktop-style.h $(BUILD)/ui-gallery.h | $(BUILD)
 	$(CC) $(CFLAGS) -m32 -c $< -o $@

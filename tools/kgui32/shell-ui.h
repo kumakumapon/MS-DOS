@@ -10,6 +10,8 @@ const ShellApp *shell_app(int action);
 Rect shell_button(void);
 Rect shell_panel(void);
 Rect shell_row(unsigned row);
+Rect shell_close(void);
+void shell_search(Scene *);
 unsigned shell_count(const Scene *s);
 int shell_item(const Scene *s, unsigned index);
 const char *shell_label(const Scene *s, unsigned index);
