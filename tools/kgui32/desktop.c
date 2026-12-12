@@ -765,7 +765,8 @@ static void text(int x,int y,const char *s,u32 c){
   }
  }
 }
-static void text_double(int x,int y,const char *s,u32 c){
+/* Scale in half-pixels. At 150% adjacent source pixels alternate widths. */
+static void text_scaled(int x,int y,const char *s,u32 c,unsigned scale){
  if(y+32<=clip.y||y>=clip.y+clip.h)return;
  for(;*s;){
   unsigned cells=kt_unit(s,s[1]?2:1),ch=(u8)*s;
@@ -774,11 +775,15 @@ static void text_double(int x,int y,const char *s,u32 c){
   if(ch!=' '&&x<clip.x+clip.w&&x+(int)cells*16>clip.x&&y<clip.y+clip.h&&y+32>clip.y){
    const u8 *bits=code>=32&&code<=126?font+(code-32)*16:glyph(code);
    for(unsigned row=0;row<16;row++)for(unsigned col=0;col<cells*8;col++)
-    if(bits[col/8*16+row]&(128>>(col%8)))box(x+col*2,y+row*2,2,2,c);
+    if(bits[col/8*16+row]&(128>>(col%8))){
+     unsigned a=col*scale/2,b=row*scale/2;
+     box(x+a,y+b,(col+1)*scale/2-a,(row+1)*scale/2-b,c);
+    }
   }
-  x+=cells*16;
+  x+=cells*4*scale;
  }
 }
+static void text_double(int x,int y,const char *s,u32 c){text_scaled(x,y,s,c,4);}
 static void ui_label(int x,int y,const char *s,u32 c){text(x,y,KU(s),c);}
 static void number(int x,int y,u32 n,u32 c){char rev[10],out[11];unsigned k=0,i=0;do{rev[k++]=(char)('0'+n%10);n/=10;}while(n);while(k)out[i++]=rev[--k];out[i]=0;text(x,y,out,c);}
 static void button(int x,int y,int w,const char *s);
@@ -938,10 +943,28 @@ static void terminal(unsigned id,int x,int y,int width,int height){
   ui_label(x+16,y+126,"Enter: start   Esc: cancel",color(10));
  }
 }
-static void client_button_label(int x,int y,const KgDraw *d){
+/* The same colours go through the hardware DAC and the RGB565 renderer. */
+static u32 tone(unsigned i){return info.bpp==1?232+i:style_color(kg_desktop_palette[i]);}
+static u32 panel(void){return preferences.theme==KG_THEME_CLASSIC?tone(KG_MIST):style_color(kg_chrome_themes[preferences.theme].face);}
+static u32 paper(void){return preferences.theme==KG_THEME_CLASSIC?tone(KG_FROST):style_color(kg_chrome_themes[preferences.theme].button);}
+static u32 ink(void){return preferences.theme==KG_THEME_CLASSIC?tone(KG_INK):style_color(kg_chrome_themes[preferences.theme].ink);}
+static u32 accent(void){return preferences.theme==KG_THEME_CONTRAST?color(0):tone(KG_BLUE);}
+static u32 hairline(void){return preferences.theme==KG_THEME_CLASSIC?tone(KG_RULE):style_color(kg_chrome_themes[preferences.theme].edge);}
+
+/* Two stepped corners. All primitives respect the current damage clip. */
+static void pad(Rect r,u32 c){
+ box(r.x+2,r.y,r.w-4,r.h,c);
+ box(r.x,r.y+2,2,r.h-4,c);box(r.x+r.w-2,r.y+2,2,r.h-4,c);
+ box(r.x+1,r.y+1,1,r.h-2,c);box(r.x+r.w-2,r.y+1,1,r.h-2,c);
+}
+static void keycap(Rect r,u32 face,u32 edge){
+ pad(r,edge);
+ pad((Rect){r.x+1,r.y+1,r.w-2,r.h-2},face);
+}
+static void client_button_label(int x,int y,const KgDraw *d,u32 fg){
  int n=k32_len(d->text),cols=(d->w-4)/16;
  if(preferences.large&&d->h>=34&&n<=cols){
-  text_double(x+(d->w-16*n)/2,y+(d->h-32)/2,d->text,style_color(kg_chrome_themes[preferences.theme].ink));return;
+  text_double(x+(d->w-16*n)/2,y+(d->h-32)/2,d->text,fg);return;
  }
  if(preferences.large&&d->h>=64&&cols>=2&&d->id>=KM_ITEM&&d->id<KM_ITEM+KM_MAX){
   unsigned split=kt_prefix(d->text,n,cols),rest=split;
@@ -952,10 +975,13 @@ static void client_button_label(int x,int y,const KgDraw *d){
   unsigned size=kt_prefix(d->text+rest,n-rest,cols);
   for(unsigned i=0;i<size;i++)last[i]=d->text[rest+i];
   last[size]=0;
-  text_double(x+(d->w-16*(int)split)/2,y,first,style_color(kg_chrome_themes[preferences.theme].ink));
-  text_double(x+(d->w-16*(int)size)/2,y+32,last,style_color(kg_chrome_themes[preferences.theme].ink));return;
+  text_double(x+(d->w-16*(int)split)/2,y,first,fg);
+  text_double(x+(d->w-16*(int)size)/2,y+32,last,fg);return;
  }
- text(x+(d->w-8*n)/2,y+(d->h-16)/2,d->text,style_color(kg_chrome_themes[preferences.theme].ink));
+ if(preferences.large&&d->h>=26&&n*12<=d->w-4){
+  text_scaled(x+(d->w-12*n)/2,y+(d->h-24)/2,d->text,fg,3);return;
+ }
+ text(x+(d->w-8*n)/2,y+(d->h-16)/2,d->text,fg);
 }
 static Rect intersect(Rect a,Rect b){
  int x=a.x>b.x?a.x:b.x,y=a.y>b.y?a.y:b.y;
@@ -997,15 +1023,22 @@ static void shade_rect(const KgDraw *d,int x,int y){
  }
 }
 static u32 client_color(u32 value){
+ if(value==DESKTOP_COLOR_ON_ACCENT)return color(7);
+ if((value==DESKTOP_COLOR_SELECTION||value==DESKTOP_COLOR_HIGHLIGHT)&&preferences.theme!=KG_THEME_CLASSIC)
+  return preferences.theme==KG_THEME_CONTRAST?tone(KG_GOLD):tone(KG_BLUE);
+ if(value==DESKTOP_COLOR_SURFACE)return panel();
+ if(value==DESKTOP_COLOR_INK)return ink();
+ if(value==DESKTOP_COLOR_ACCENT||value==0x327ac0)return accent();
+ if(value==DESKTOP_COLOR_BORDER)return hairline();
+ if(value==DESKTOP_COLOR_SECONDARY_BUTTON)return paper();
  if(preferences.theme!=KG_THEME_CLASSIC){
   const KgChromeTheme *t=&kg_chrome_themes[preferences.theme];
   switch(value){
-   case DESKTOP_COLOR_INK:case 0x263e58:case 0x466581:value=t->ink;break;
+   case 0x263e58:case 0x466581:value=t->ink;break;
    case DESKTOP_COLOR_MUTED:value=t->muted;break;
    case DESKTOP_COLOR_DISABLED:value=t->disabled;break;
-   case DESKTOP_COLOR_PAPER:case DESKTOP_COLOR_SURFACE:value=t->face;break;
-   case DESKTOP_COLOR_BORDER:value=t->edge;break;
-   case DESKTOP_COLOR_PRIMARY_BUTTON:case DESKTOP_COLOR_SECONDARY_BUTTON:value=t->button;break;
+   case DESKTOP_COLOR_PAPER:value=t->face;break;
+   case DESKTOP_COLOR_PRIMARY_BUTTON:value=t->button;break;
   }
  }
  return style_color(value);
@@ -1038,8 +1071,16 @@ static void render_draw(unsigned id,Rect area,const KgRequest *r,const KgDraw *d
    }
   }
   if(d->op==KG_BUTTON){
-   box(xx,yy,d->w,d->h,color(11));box(xx+1,yy+1,d->w-2,d->h-2,preferences.theme==KG_THEME_CONTRAST?color(7):c);box(xx+2,yy+2,d->w-4,1,color(7));
-   client_button_label(xx,yy,d);
+   Rect r={xx,yy,d->w,d->h};
+   int focus=d->color==DESKTOP_COLOR_FOCUS_BUTTON||d->color==DESKTOP_COLOR_FOCUS_DANGER;
+   int primary=d->color==DESKTOP_COLOR_PRIMARY_BUTTON;
+   int danger=d->color==DESKTOP_COLOR_DANGER_BUTTON||d->color==DESKTOP_COLOR_FOCUS_DANGER;
+   int contrast=preferences.theme==KG_THEME_CONTRAST;
+   if(focus||primary||danger){
+    pad(r,contrast?color(0):tone(danger?KG_CORAL:focus?KG_BLUE:KG_TEAL));
+    if(focus)box(xx+2,yy+4,2,r.h-8,contrast?color(7):tone(KG_GOLD));
+   }else keycap(r,contrast?color(7):c,hairline());
+   client_button_label(xx,yy,d,focus||primary||danger?color(7):ink());
   }
  if(d->op==KG_GRADIENT||d->op==KG_ROUND_RECT)shade_rect(d,xx,yy);
  if(d->op==KG_LINE)line(xx,yy,area.x+d->w,area.y+d->h,c);
@@ -1284,24 +1325,6 @@ static void chrome_icon(int x,int y,unsigned id,unsigned size,u32 ink){
  unsigned step=size/8;
  for(unsigned row=0;row<8;row++)for(unsigned col=0;col<8;col++)
   if(kg_chrome_icons[id][row]&(0x80>>col))box(x+col*step,y+row*step,step,step,ink);
-}
-/* The same colours go through the hardware DAC and the RGB565 renderer. */
-static u32 tone(unsigned i){return info.bpp==1?232+i:style_color(kg_desktop_palette[i]);}
-static u32 panel(void){return preferences.theme==KG_THEME_CLASSIC?tone(KG_MIST):style_color(kg_chrome_themes[preferences.theme].face);}
-static u32 paper(void){return preferences.theme==KG_THEME_CLASSIC?tone(KG_FROST):style_color(kg_chrome_themes[preferences.theme].button);}
-static u32 ink(void){return preferences.theme==KG_THEME_CLASSIC?tone(KG_INK):style_color(kg_chrome_themes[preferences.theme].ink);}
-static u32 accent(void){return preferences.theme==KG_THEME_CONTRAST?color(0):tone(KG_BLUE);}
-static u32 hairline(void){return preferences.theme==KG_THEME_CLASSIC?tone(KG_RULE):style_color(kg_chrome_themes[preferences.theme].edge);}
-
-/* Two stepped corners. All primitives respect the current damage clip. */
-static void pad(Rect r,u32 c){
- box(r.x+2,r.y,r.w-4,r.h,c);
- box(r.x,r.y+2,2,r.h-4,c);box(r.x+r.w-2,r.y+2,2,r.h-4,c);
- box(r.x+1,r.y+1,1,r.h-2,c);box(r.x+r.w-2,r.y+1,1,r.h-2,c);
-}
-static void keycap(Rect r,u32 face,u32 edge){
- pad(r,edge);
- pad((Rect){r.x+1,r.y+1,r.w-2,r.h-2},face);
 }
 static void desktop_button(Rect r,const char *label,unsigned role){
  if(!in_clip(r))return;

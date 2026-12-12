@@ -35,10 +35,24 @@ void kw_draw_focus(KwRect r){
  kg_rect(r.x,r.y+edge,edge,r.h-2*edge,DESKTOP_COLOR_FOCUS);
  kg_rect(r.x+r.w-edge,r.y+edge,edge,r.h-2*edge,DESKTOP_COLOR_FOCUS);
 }
+enum {PANEL_FOCUS=8};
+int kw_paint(KwPanel *p){
+ if(p->error)return p->error;
+ kw_resolve(p);
+ for(unsigned i=0;i<p->count;i++){
+  KwItem *item=&p->items[i];
+  if(!item->label)continue;
+  unsigned state=item->disabled?KW_DISABLED:p->focus==item->id?PANEL_FOCUS:0;
+  int err=kw_draw_button(item->bounds,item->id,item->label,item->role,state);
+  if(err)return err;
+ }
+ return 0;
+}
 int kw_draw_button(KwRect r,unsigned id,const char *text,unsigned role,unsigned state){
  if(r.w<12||r.h<18)return -22;
  char label[48];int n=fit_text(label,text,(r.w-4)/8);
- unsigned fill=desktop_button_fill(role,state);
+ /* A focused button still costs one command in a legacy 40-command frame. */
+ unsigned fill=state&PANEL_FOCUS?(role==KW_DANGER?DESKTOP_COLOR_FOCUS_DANGER:DESKTOP_COLOR_FOCUS_BUTTON):desktop_button_fill(role,state);
  int error;
  if(state&KW_DISABLED){
   error=kg_rect(r.x,r.y,r.w,r.h,fill);

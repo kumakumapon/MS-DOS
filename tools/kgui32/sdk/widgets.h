@@ -10,6 +10,18 @@ typedef struct {char text[KW_INPUT_BYTES];unsigned length,cursor;} KwInput;
 typedef struct {unsigned count,selected,top,rows,line_height;} KwList;
 typedef struct {KwRect r;int dragging,offset;unsigned top,total,rows;} KwScroll;
 typedef struct {unsigned current,count;} KwFocus;
+/* One live group per panel. Add controls in tab order. Bounds and IDs
+ * survive until the next layout. Labels are borrowed through kw_paint.
+ * A null label registers an app-painted field or list. Zero means no focus. */
+enum {KW_PANEL_LIMIT=24, KW_MOVED=-1};
+typedef struct {KwRect bounds;const char *label;unsigned id;unsigned char role,disabled,field;} KwItem;
+typedef struct {unsigned focus,count;int error;KwItem items[KW_PANEL_LIMIT];} KwPanel;
+static inline void kw_reset(KwPanel *p){p->count=0;p->error=0;}
+KwRect kw_cell(KwRect,unsigned columns,unsigned rows,unsigned index);
+int kw_add(KwPanel *,KwRect,unsigned,const char *,unsigned role,int disabled);
+void kw_resolve(KwPanel *);
+int kw_panel_event(KwPanel *,const KgEvent *);
+int kw_paint(KwPanel *);
 int kw_inside(KwRect,int,int);
 int kw_focus(KwFocus *,const KgEvent *);
 int kw_input(KwInput *,const KgEvent *);

@@ -14,11 +14,8 @@ typedef struct {char data[K32_FS_BOOT_LIMIT];unsigned n,hash;int error;} BootFil
 static BootFile boot[2];
 static const char *const boot_path[]={"CONFIG.SYS","AUTOEXEC.BAT"};
 static KgBootSettings old,next;
-static KwFocus focus;
-static const unsigned preference_order[]={S_LANG,S_THEME,S_SIZE,S_IME,S_APPLY,S_BACK,S_OPTIONS};
-static const unsigned options_order[]={S_WALL,S_KEYS,S_SPEED,S_DATE,S_TIME,S_START,S_APPLY,S_OPTIONS_BACK};
+static KwPanel controls,confirm_controls;
 static unsigned dialog,page,closing;
-static const unsigned *page_order(void){return page==2?options_order:preference_order;}
 static KgPreferences prefs,next_prefs;
 static K32Revision prefs_revision;
 static int prefs_error;
@@ -76,16 +73,14 @@ static void save(unsigned startup){
   e==-13?"Boot file is read-only":e==-17||e==-117?"TMP or BAK needs recovery":e==-28?"Disk full / TMP kept":"Boot file save failed";
 }
 static void button(int x,int y,int w,unsigned id,const char *label,unsigned disabled,unsigned primary){
- unsigned state=(disabled?KW_DISABLED:0)|(focus.current==id-S_XMS?KW_FOCUSED:0);
  int compact=kg_height()<216;
  if(compact)y=28+(y-30)/40*34;
- kw_draw_button((KwRect){x,y,w,compact?30:36},id,KU(label),primary?KW_PRIMARY:KW_SECONDARY,state);
+ kw_add(&controls,(KwRect){x,y,w,compact?30:36},id,KU(label),primary?KW_PRIMARY:KW_SECONDARY,disabled);
 }
 static void preference_button(int x,int y,int w,unsigned id,const char *label,unsigned disabled){
  int compact=kg_height()<216;
  if(compact)y=28+(y-34)/40*34;
- kw_draw_button((KwRect){x,y,w,compact?30:36},id,KU(label),id==S_APPLY?KW_PRIMARY:KW_SECONDARY,
-   (disabled?KW_DISABLED:0)|(page_order()[focus.current]==id?KW_FOCUSED:0));
+ kw_add(&controls,(KwRect){x,y,w,compact?30:36},id,KU(label),id==S_APPLY?KW_PRIMARY:KW_SECONDARY,disabled);
 }
 static void draw_options(unsigned w){
  int half=(w-24)/2,right=16+half;
@@ -108,9 +103,9 @@ static void draw_preferences(unsigned w){
  kw_readable(8,kg_large_text()?0:8,KU("Desktop preferences"),w-16,0x20344a);
  int half=(w-24)/2,right=16+half;
  preference_button(8,34,half,S_LANG,next_prefs.language?"Language: Japanese":"Language: English",prefs_error);
- preference_button(right,34,half,S_IME,next_prefs.ime==KI_ROMAJI?"Input: Romaji":next_prefs.ime==KI_KANA?"Input: JIS kana":"Input: IME off",prefs_error);
- preference_button(8,74,half,S_THEME,next_prefs.theme==KG_THEME_DARK?"Display: Dark":next_prefs.theme?"Display: High contrast":"Display: Classic",prefs_error);
- preference_button(right,74,half,S_SIZE,next_prefs.large?"Text: Large":"Text: Standard",prefs_error);
+ preference_button(right,34,half,S_THEME,next_prefs.theme==KG_THEME_DARK?"Display: Dark":next_prefs.theme?"Display: High contrast":"Display: Classic",prefs_error);
+ preference_button(8,74,half,S_SIZE,next_prefs.large?"Text: Large":"Text: Standard",prefs_error);
+ preference_button(right,74,half,S_IME,next_prefs.ime==KI_ROMAJI?"Input: Romaji":next_prefs.ime==KI_KANA?"Input: JIS kana":"Input: IME off",prefs_error);
  preference_button(8,114,half,S_APPLY,"Apply preferences",prefs_error||!preferences_dirty());
  preference_button(right,114,half,S_BACK,"Boot settings",0);
  preference_button(8,154,w-16,S_OPTIONS,"Desktop and startup",0);
@@ -121,8 +116,8 @@ static void preference_command(unsigned cmd){
  if(cmd==S_THEME&&!prefs_error)next_prefs.theme=(next_prefs.theme+1)%3;
  if(cmd==S_SIZE&&!prefs_error)next_prefs.large^=1;
  if(cmd==S_IME&&!prefs_error)next_prefs.ime=(next_prefs.ime+1)%3;
- if(cmd==S_OPTIONS){page=2;focus=(KwFocus){.count=8};return;}
- if(cmd==S_OPTIONS_BACK){page=1;focus=(KwFocus){.count=7,.current=6};return;}
+ if(cmd==S_OPTIONS){page=2;controls.focus=S_WALL;return;}
+ if(cmd==S_OPTIONS_BACK){page=1;controls.focus=S_OPTIONS;return;}
  if(cmd==S_WALL&&!prefs_error)next_prefs.wallpaper=(next_prefs.wallpaper+1)%KG_WALL_COUNT;
  if(cmd==S_KEYS&&!prefs_error)next_prefs.keyboard^=1;
  if(cmd==S_SPEED&&!prefs_error)next_prefs.mouse=(next_prefs.mouse+1)%3;
@@ -135,17 +130,17 @@ static void preference_command(unsigned cmd){
   kg_notify(e<0?KG_NOTICE_SAVE_FAILED:KG_NOTICE_SAVED);
   status=e>=0?"Preferences saved / IME for new apps":e==-116?"Desktop preferences changed / reload":"Preference save failed / original kept";
  }
- if(cmd==S_BACK){page=0;focus=(KwFocus){.count=11,.current=10};status="Changes take effect after reboot";}
+ if(cmd==S_BACK){page=0;controls.focus=S_PREFS;status="Changes take effect after reboot";}
 }
 static int draw(void){
  unsigned w=kg_width(),h=kg_height(),dirty=modified();
  char label[32];
- kg_begin();kg_rect(0,0,w,h,0xeaf0f5);
+ kw_reset(&controls);
+ kg_begin();kg_rect(0,0,w,h,DESKTOP_COLOR_SURFACE);
  if(page==2)draw_options(w);
  else if(page)draw_preferences(w);
  else {
  kg_label(8,8,"Boot settings / A:",0x20344a);
- kw_draw_button((KwRect){(int)w-180,0,172,28},S_PREFS,KU("Desktop preferences"),KW_SECONDARY,focus.current==10?KW_FOCUSED:0);
  unsigned half=(w-26)/2;
  button(8,30,half,S_XMS,next.xms?"XMS on":"XMS off",boot[0].error,0);
  button(18+half,30,half,S_EMS,next.ems?"EMS on":"EMS off",boot[0].error||!next.xms,0);
@@ -161,6 +156,7 @@ static int draw(void){
  int quarter=(half-6)/2;
  button(18+half,150,quarter,S_RELOAD,"Reload",0,0);
  button(24+half+quarter,150,quarter,S_CLOSE,"Close",0,0);
+ kw_add(&controls,(KwRect){(int)w-180,0,172,28},S_PREFS,KU("Desktop preferences"),KW_SECONDARY,0);
  if(h>=210)kw_label(8,194,status,(w-16)/8,0x20344a);
  }
  if(dialog){
@@ -168,9 +164,11 @@ static int draw(void){
   unsigned y=(h-136)/2;
   kg_rect(12,y,w-24,136,0xffffff);
   kw_label(24,y+12,dialog==S_CONFIG?(!next.xms?"XMS off may stop KGUI32 after reboot":"EMS on may stop KGUI32 after reboot"):dialog==S_RELOAD?"Discard edits and reload?":"Discard unsaved settings?",(w-40)/8,0x20344a);
-  kw_draw_button((KwRect){24,(int)y+79,114,36},S_OK,KU("OK"),KW_DANGER,0);
-  kw_draw_button((KwRect){148,(int)y+79,114,36},S_CANCEL,KU("Cancel"),KW_SECONDARY,KW_FOCUSED);
+  kw_reset(&confirm_controls);
+  kw_add(&confirm_controls,(KwRect){24,(int)y+79,114,36},S_OK,KU("OK"),KW_DANGER,0);
+  kw_add(&confirm_controls,(KwRect){148,(int)y+79,114,36},S_CANCEL,KU("Cancel"),KW_SECONDARY,0);
  }
+ int err=kw_paint(dialog?&confirm_controls:&controls);if(err)return err;
  stats.xms=next.xms;stats.ems=next.ems;stats.files=next.files;stats.buffers=next.buffers;stats.fd98=next.fd98;stats.dirty=dirty;
  stats.ready=(!boot[0].error?1:0)|(!boot[1].error?2:0);
  int e=kg_present();if(!e)stats.frames++;return e;
@@ -194,38 +192,37 @@ static int command(unsigned cmd){
  return 0;
 }
 int main(void){
+ controls.focus=S_XMS;confirm_controls.focus=S_CANCEL;
  if(kg_open("Settings",484,248)<0)return 1;
  if(kg_capabilities()<0||kg_subscribe(KG_INPUT_FLAGS|KG_INPUT_CLOSE|KG_INPUT_MODIFIERS)){kg_close();return 2;}
- focus.count=11;reload();int redraw=1,closed=0;
+ reload();int redraw=1,closed=0;
  while(!closed){
   KgEvent e;int got=kg_poll(&e);
   if(got<0)break;
   if(got){
-   unsigned cmd=e.type==KG_MOUSE&&(e.key&1)?e.control:0;
+   int action=kw_panel_event(dialog?&confirm_controls:&controls,&e);
+   unsigned cmd=action>0?(unsigned)action:0;
    if(e.type==KG_QUIT){
     if(modified()||preferences_dirty()){dialog=S_CLOSE;closing=1;}else closed=1;
    }else if(dialog){
-    if(cmd==S_CANCEL||(e.type==KG_KEY&&(e.key==27||e.key==13))){if(closing){kg_cancel_close();closing=0;}dialog=0;}
+    if(cmd==S_CANCEL||(e.type==KG_KEY&&e.key==27)){if(closing){kg_cancel_close();closing=0;}dialog=0;}
     else if(cmd==S_OK||(e.type==KG_KEY&&(e.key=='y'||e.key=='Y'))){
      unsigned confirm=dialog;dialog=0;
      if(confirm==S_CONFIG)save(0);
      if(confirm==S_RELOAD)reload();
      if(confirm==S_CLOSE)closed=1;
     }
-   }else if(!kw_focus(&focus,&e)){
-    if(page){
-     if(e.type==KG_KEY&&e.key==13)cmd=page_order()[focus.current];
-     if(e.type==KG_KEY&&e.key==27)cmd=page==2?S_OPTIONS_BACK:S_BACK;
-     for(unsigned i=0;i<focus.count;i++)if(page_order()[i]==cmd){focus.current=i;preference_command(cmd);break;}
-    }else {
-    if(e.type==KG_KEY&&e.key==13)cmd=focus.current==10?S_PREFS:S_XMS+focus.current;
+   }else if(page){
+    if(e.type==KG_KEY&&e.key==27)cmd=page==2?S_OPTIONS_BACK:S_BACK;
+    if(cmd)preference_command(cmd);
+   }else{
     if(cmd==S_PREFS||(e.type==KG_KEY&&(e.key=='p'||e.key=='P'))){
-     page=1;focus=(KwFocus){.count=7};status="Choose display, input, and language";
+     page=1;controls.focus=S_LANG;status="Choose display, input, and language";
     }
     if(e.type==KG_KEY&&e.key==27)cmd=S_CLOSE;
-    if(cmd>=S_XMS&&cmd<=S_CLOSE){focus.current=cmd-S_XMS;closed=command(cmd);}
-    }
+    if(cmd>=S_XMS&&cmd<=S_CLOSE)closed=command(cmd);
    }
+   if(!dialog)confirm_controls.focus=S_CANCEL;
    redraw=1;
   }
   if(redraw&&!closed){int e=draw();redraw=e==-22;if(e<0&&!redraw)break;}

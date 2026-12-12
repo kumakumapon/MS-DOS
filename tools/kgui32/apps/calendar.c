@@ -13,7 +13,7 @@ static const KmItem menu[]={
  {"Close",KG_KEY,'q',0},
 };
 static const unsigned keys[]={'p','t','n','q',263};
-static KwFocus focus;
+static KwPanel controls;
 static unsigned week,week_rows;
 
 volatile KgStats calendar_stats __attribute__((section(".data.gui_stats")))={
@@ -23,10 +23,10 @@ volatile KgStats calendar_stats __attribute__((section(".data.gui_stats")))={
 static void draw_calendar(unsigned year,unsigned month,unsigned today){
  unsigned width=kg_width(),height=kg_height();
  unsigned large=kg_large_text()&&width>=336,row_height=large?32:height<184?14:16;
- week_rows=large?(height-82)/32:6;if(!week_rows)week_rows=1;if(week_rows>6)week_rows=6;
+ week_rows=large?(height-92)/32:6;if(!week_rows)week_rows=1;if(week_rows>6)week_rows=6;
  unsigned first_row=large?week:0;
  if(first_row+week_rows>6)first_row=6-week_rows;
- week=first_row;focus.count=week_rows<6?5:4;if(focus.current>=focus.count)focus.current=0;
+ week=first_row;
  unsigned first=calendar_weekday(year,month),days=calendar_days(year,month);
  char title[]="0000-00";
  for(unsigned i=0,value=year;i<4;i++,value/=10)title[3-i]='0'+value%10;
@@ -34,11 +34,14 @@ static void draw_calendar(unsigned year,unsigned month,unsigned today){
  title[6]='0'+month%10;
 
  kg_begin();
- kg_rect(0,0,width,height,0xeaf0f5);
- kw_readable(16,kg_large_text()?0:8,title,128,0x182c46);
+ kg_rect(0,0,width,height,DESKTOP_COLOR_SURFACE);
+ kg_rect(0,0,width,32,0x182c46);
+ kw_readable(12,large?0:8,title,128,DESKTOP_COLOR_ON_ACCENT);
  unsigned pitch=large?48:40,cells=large?3:5;
+ unsigned left=(width-pitch*6-(large?32:16))/2;
  static const char *days_short[]={"Su","Mo","Tu","We","Th","Fr","Sa"};
- for(unsigned col=0;col<7;col++)kg_text(16+col*pitch,34,days_short[col],0x263e58);
+ kg_rect(8,50,width-16,week_rows*row_height+(row_height<16?2:0),DESKTOP_COLOR_PAPER);
+ for(unsigned col=0;col<7;col++)kg_text(left+col*pitch,34,KU(days_short[col]),DESKTOP_COLOR_INK);
  for(unsigned row=0;row<week_rows;row++){
   char line[33];
   unsigned length=6*cells+2;
@@ -47,17 +50,23 @@ static void draw_calendar(unsigned year,unsigned month,unsigned today){
   for(unsigned col=0;col<7;col++){
    unsigned cell=(first_row+row)*7+col,day=cell-first+1;
    if(cell<first||day>days)continue;
-   if(day==today)kg_rect(14+col*pitch,50+row*row_height,large?36:22,row_height,0x98c9f1);
+   if(day==today)kg_rect(left-2+col*pitch,50+row*row_height,large?36:20,row_height,DESKTOP_COLOR_SELECTION);
    if(day>=10)line[col*cells]='0'+day/10;
    line[col*cells+1]='0'+day%10;
   }
-  if(large)kg_text_double(16,50+row*row_height,line,0x182c46);
-  else kg_text(16,50+row*row_height,line,0x182c46);
+  if(large)kg_text_double(left,50+row*row_height,line,DESKTOP_COLOR_INK);
+  else kg_text(left,50+row*row_height,line,DESKTOP_COLOR_INK);
  }
  const char *labels[]={"Previous","Today","Next","Close"};
- int button_width=(width-18)/4;
- for(unsigned i=0;i<4;i++)kw_draw_button((KwRect){8+i*button_width,(int)height-26,button_width-4,24},keys[i],KU(labels[i]),KW_SECONDARY,focus.current==i?KW_FOCUSED:0);
- if(week_rows<6)kw_draw_button((KwRect){(int)width-108,2,100,28},keys[4],KU("More weeks"),KW_SECONDARY,focus.current==4?KW_FOCUSED:0);
+ int bh=height>=188?36:28;
+ KwRect row={8,(int)height-bh-4,width-16,bh};
+ kw_reset(&controls);
+ for(unsigned i=0;i<4;i++){
+  int disabled=(i==0&&year==1980&&month==1)||(i==2&&year==2099&&month==12);
+  kw_add(&controls,kw_cell(row,4,1,i),keys[i],KU(labels[i]),i==1?KW_PRIMARY:KW_SECONDARY,disabled);
+ }
+ if(week_rows<6)kw_add(&controls,(KwRect){(int)width-136,2,128,28},keys[4],KU("More weeks"),KW_SECONDARY,0);
+ int error=kw_paint(&controls);
  kg_menu_state(0x3fu
   &~(year==1980&&month==1?1u:0u)
   &~(year==2099&&month==12?2u:0u)
@@ -66,13 +75,13 @@ static void draw_calendar(unsigned year,unsigned month,unsigned today){
  calendar_stats.seconds=today;
  calendar_stats.width=width;
  calendar_stats.height=height;
- int result=kg_present();
+ int result=error?error:kg_present();
  calendar_stats.error=result<0?-result:0;
  if(!result)calendar_stats.frames++;
 }
 
 int main(void){
- focus.count=4;
+ controls.focus='p';
  kg_menu(menu,sizeof menu/sizeof *menu);
  kg_menu_labels(ku_labels,sizeof ku_labels/sizeof *ku_labels);
  int token=kg_open("Calendar",344,194);
@@ -91,10 +100,11 @@ int main(void){
    calendar_stats.events++;
    if(event.type==KG_KEY){
     key=event.key;calendar_stats.keys++;
-    if(kw_focus(&focus,&event))dirty=1;
-    if(key==13)key=keys[focus.current];
    }
-   if(event.type==KG_MOUSE&&(event.key&1)){key=event.control;calendar_stats.clicks++;}
+   if(event.type==KG_MOUSE&&(event.key&1))calendar_stats.clicks++;
+   int cmd=kw_panel_event(&controls,&event);
+   if(cmd==KW_MOVED)dirty=1;
+   if(cmd>0)key=cmd;
    if(event.type==KG_RESIZE)dirty=1;
   }
   if(key=='q'||key=='Q'||key==27)return kg_close()?4:0;
