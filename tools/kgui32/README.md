@@ -39,14 +39,25 @@ Cirrus uses 800×600 RGB565 (65,536 colours).
 To use four application slots at 16 MiB, press F10 to exit to DOS and run
 `KGUILDR KGUI32.EXE /4`. See [execution and memory profiles](CAPACITY.md).
 
-Welcome has a two-column app launcher and a Shortcuts button. F1 opens or
-closes its key guide. Tap Components in the guide or press G to see the shared
+Welcome opens apps with one tap. **Find apps** (Ctrl+K) opens search and
+**Memo** (F4) opens a note. Press F2 to select Calculator in the two-column
+launcher. Arrow keys move the highlight, Enter or Space activates it and
+Esc returns the arrow keys to window movement. Tab switches windows.
+Use the X in the Kuma panel to dismiss it without a keyboard. Next page
+wraps to the beginning of search, recent items and window lists.
+
+F1 opens or closes the key guide. Tap Components in the guide or press G to see the shared
 button states and icon sizes. F8 switches the desktop language for the current
 run. Desktop notices report launch failures, app faults and CPU test results.
 They clear after four seconds or when tapped.
 Use `ECHO JA>A:\KUMAUI.CFG` before starting the desktop to begin in Japanese;
 `KGUILDR KGUI32.EXE ja` selects Japanese for an explicit launch.
 See the [desktop guidelines](../../docs/design-guidelines.md).
+
+The classic gradient wallpaper draws a dusk landscape in the damaged area
+without a wallpaper buffer. KGUI32 uses PEGC entries 232–255 for the desktop
+and the same RGB values on Cirrus. The DOS colours and the client colour cube
+keep their original indices. Solid and grid wallpapers remain available.
 
 Drag a title bar to move a window. Tab changes focus; arrow keys move built-in
 windows and are forwarded to focused PM32 sessions. The taskbar restores
@@ -65,7 +76,8 @@ keyboard input keeps shell prompts visible. Text is ASCII, 8x16; the viewport
 may clip rows/columns at PEGC resolution. Tab and Ctrl+L/P/R/E are reserved
 by the desktop. Ctrl+C interrupts the session (V86 child returns to its
 parent); normal letters including Q/T/S reach the focused app. F10 or Exit
-to DOS always ends the desktop. Escape/Q also exit from built-in windows.
+to DOS always ends the desktop. Q also exits from built-in windows. Escape
+backs out of the launcher selection, guide and menus before it exits.
 At the DOS prompt, type `KDESK` for the existing environment.
 
 System / Test CPU (T, when a built-in is focused) starts two diagnostic

@@ -72,7 +72,7 @@ static void launcher(int width,int height){
  scene_slots(&s,4);assert(s.window[1].r.y+s.window[1].r.h+6<=height-32);
  for(unsigned i=0;i<LAUNCHER_BUTTONS;i++){
   Rect r=scene_launcher_button(i);
-  assert(r.x>=0&&r.x+r.w<=w.w&&r.y+r.h<=LAUNCHER_HINT_Y);
+  assert(r.x>=0&&r.x+r.w<=w.w&&r.h>=32&&r.y+r.h<=LAUNCHER_HINT_Y);
   for(unsigned j=0;j<i;j++){
    Rect q=scene_launcher_button(j);
    assert(r.x>=q.x+q.w||q.x>=r.x+r.w||r.y>=q.y+q.h||q.y>=r.y+r.h);
@@ -86,6 +86,33 @@ static void launcher(int width,int height){
  assert(s.help==LAUNCHER_GALLERY);
  key(&s,27);assert(s.help==LAUNCHER_GUIDE);
  key(&s,281);assert(s.help==LAUNCHER_APPS);
+ assert(s.launcher_focus==3);
+ key(&s,259);assert(s.launcher_focus==4);
+ key(&s,257);assert(s.launcher_focus==6);
+ GuiEvent enter={.type=GUI_KEY,.key=13};
+ assert(scene_event(&s,&enter)==ACT_FILES&&!s.launcher_focus);
+ key(&s,281);key(&s,256);key(&s,256);
+ assert(s.launcher_focus==LAUNCHER_SEARCH+1);
+ assert(scene_event(&s,&enter)==ACT_NOTICE_INPUT&&s.shell_page==SHELL_SEARCH);
+ assert(shell_count(&s)>SHELL_ROWS&&shell_count(&s)<2*SHELL_ROWS);
+ for(int i=0;i<2;i++){
+  mouse(&s,GUI_BUTTON,260,74,1);mouse(&s,GUI_BUTTON,260,74,0);
+  assert(s.shell_top==(i?0:SHELL_ROWS)&&s.shell_top==s.shell_selected);
+ }
+ GuiEvent back={.type=GUI_KEY,.key=9,.buttons=KG_MOD_SHIFT};
+ assert(scene_event(&s,&back)==ACT_NOTICE_INPUT&&s.shell_selected+1==shell_count(&s));
+ Rect close=shell_close();
+ mouse(&s,GUI_BUTTON,close.x+1,close.y+1,1);mouse(&s,GUI_BUTTON,close.x+1,close.y+1,0);
+ assert(!s.shell_page&&!s.drag);
+ key(&s,281);key(&s,27);key(&s,259);
+ assert(!s.launcher_focus&&s.window[0].r.x==w.x+8);
+ key(&s,281);key(&s,9);assert(s.active==1&&!s.launcher_focus);
+ Rect minimize=scene_title_control(system,0);
+ assert(minimize.w>=24&&minimize.h>=24&&minimize.x+minimize.w<=scene_title_control(system,1).x);
+ mouse(&s,GUI_BUTTON,minimize.x+1,minimize.y+1,1);mouse(&s,GUI_BUTTON,minimize.x+1,minimize.y+1,0);
+ assert(s.window[1].hidden);
+ mouse(&s,GUI_BUTTON,170,height-1,1);mouse(&s,GUI_BUTTON,170,height-1,0);
+ assert(!s.window[1].hidden&&s.active==1);
 }
 static void notices(void){
  Scene s;scene_init(&s,640,400);s.damage_count=0;
