@@ -1,7 +1,7 @@
 # Paired MS-DOS / webnp2 CI references
 
 Status: maintained. Native workflows currently use webnp2 master-line commit
-`60e4fd59d6b7f915647fcf054d9514b6b59c5375`. CI checks its ancestry against master.
+`05ceaca8ef941a9ebf8a51fae740ee84e4ea82fe`. CI checks its ancestry against master.
 Never pin a development-only branch: it may disappear after branch deletion/GC.
 
 The KGUI32 window and input release builds its HDD and FD images from MS-DOS
@@ -34,12 +34,21 @@ pushes are covered by their PR, avoiding duplicate native builds. The CI-only
 Vite command executes Node directly so the exit trap owns and terminates the
 actual server process. Browser assertions and media inputs remain unchanged.
 
-DOS 4 publishes the host Editor, scene and draw checks independently. The native
-build produces one image. Two fresh runners check its manifest digest and boot
-private copies at clk=8. One runner keeps KDESK file operations, recovery and
-reload in one browser. The other boots DOS, Filer and Editor, then checks KDESK
+DOS 4 publishes the host Editor, scene and draw checks independently. On the
+Linux CI runner, `make -j2 -f .github/scripts/dos4-media.mk` runs a clean NMAKE
+build with the DOSBox dynamic core alongside JWasm, the independent HDD OEM
+tree and FD applications. Packaging reuses the checked kernel build. The
+normal local build still uses the automatic core. DOS 2 still builds JWlink.
+
+Two fresh runners check the FD manifest digest and boot private copies at
+clk=8. After KDESK saves the memo and exits, the desktop runner boots an
+in-memory snapshot of that FD in a separate browser context for Explorer.
+The original context runs the media and recovery checks in parallel with
+Explorer and verifies persistence on reload. The default `all` mode keeps the
+serial path. The other runner boots DOS, Filer and Editor, then checks KDESK
 Calculator, Clock and displayed-frame redraw in a fresh browser. The native
 application suites and IBM/QEMU Filer use the same source-built kernel outputs.
-The `build-and-boot` check joins the KDESK reports and requires both groups.
+The `build-and-boot` check joins the KDESK reports and requires at least 15
+desktop and 5 utility results.
 The combined `msdos4-pc98` artifact keeps the original report and screenshot
 paths and includes the utilities report and each server log.

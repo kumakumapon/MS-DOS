@@ -13,16 +13,18 @@ TOOLS = {
 def main():
     p = argparse.ArgumentParser()
     p.add_argument('--output', type=Path, default=Path('.work/pc98-tools'))
+    p.add_argument('--jwasm-only', action='store_true', help='DOS 4 uses the bundled DOS linker')
     args = p.parse_args()
     args.output.mkdir(parents=True, exist_ok=False)
-    for name, (url, commit) in TOOLS.items():
+    tools = {'JWasm': TOOLS['JWasm']} if args.jwasm_only else TOOLS
+    for name, (url, commit) in tools.items():
         dest = args.output / name
         subprocess.run(['git', 'init', str(dest)], check=True)
         subprocess.run(['git', '-C', str(dest), 'remote', 'add', 'origin', url], check=True)
         subprocess.run(['git', '-C', str(dest), 'fetch', '--depth', '1', 'origin', commit], check=True)
         subprocess.run(['git', '-C', str(dest), 'checkout', '--detach', commit], check=True)
         subprocess.run(['make', '-C', str(dest), '-f', 'GccUnix.mak', '-j2', 'CC=cc -std=gnu17'], check=True)
-    (args.output / 'versions.json').write_text(json.dumps(TOOLS, indent=2) + '\n')
+    (args.output / 'versions.json').write_text(json.dumps(tools, indent=2) + '\n')
 
 if __name__ == '__main__':
     main()

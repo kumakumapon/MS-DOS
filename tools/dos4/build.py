@@ -44,7 +44,7 @@ def prepare(work):
     (work / "checkpoint.json").write_text(json.dumps({"base": BASE, "stage": "prepared"}, indent=2))
 
 
-def build(work, dosbox):
+def build(work, dosbox, *, core="auto"):
     src = work / "v4.0/src"
     if not (work / "checkpoint.json").is_file():
         raise ValueError("Run prepare first")
@@ -57,7 +57,7 @@ def build(work, dosbox):
         ":failed", "echo FAILED>BUILD.ERR", ":end", "exit", ""])
     (src / "BUILD.BAT").write_bytes(batch.encode("ascii"))
     conf = work / "dosbox.conf"
-    conf.write_text("[sdl]\noutput=surface\n[cpu]\ncycles=max\n[dos]\nfile access tries=100\n[autoexec]\n"
+    conf.write_text(f"[sdl]\noutput=surface\n[cpu]\ncore={core}\ncycles=max\n[dos]\nfile access tries=100\n[autoexec]\n"
                     f'mount d "{work / "v4.0"}"\nd:\ncd \\src\ncall BUILD.BAT\n', encoding="utf-8")
     with (work / "dosbox-host.log").open("wb") as log:
         subprocess.run([str(dosbox), "-conf", str(conf), "-fastlaunch", "-exit"],
@@ -84,6 +84,8 @@ if __name__ == "__main__":
     parser.add_argument("stage", choices=["prepare", "build"])
     parser.add_argument("--work", type=Path, default=ROOT / ".work/build")
     parser.add_argument("--dosbox", type=Path)
+    parser.add_argument("--core", choices=("auto", "dynamic"), default="auto",
+                        help="DOSBox CPU core for the source build")
     args = parser.parse_args()
     work = args.work.resolve()
     if args.stage == "prepare":
@@ -91,4 +93,4 @@ if __name__ == "__main__":
     else:
         if not args.dosbox:
             parser.error("build requires --dosbox")
-        build(work, args.dosbox.resolve())
+        build(work, args.dosbox.resolve(), core=args.core)

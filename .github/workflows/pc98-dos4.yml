@@ -39,16 +39,12 @@ jobs:
         run: |
           sudo apt-get -o APT::Update::Error-Mode=any -o Acquire::Languages=none -o Acquire::Retries=1 update
           sudo apt-get -o Acquire::Retries=1 install -y --no-install-recommends dosbox
-      - timeout-minutes: 4
-        run: python3 ports/pc98/toolchain.py
-        working-directory: dos
-      - timeout-minutes: 10
+      - name: Build the DOS kernel alongside JWasm and HDD OEM, then package the FD
+        timeout-minutes: 10
         run: |
-          python3 ports/pc98/dos4.py --dosbox /usr/bin/dosbox --jwasm .work/pc98-tools/JWasm/GccUnixR/jwasm
-          python3 ports/pc98/hdd/oem.py --dosbox /usr/bin/dosbox --jwasm .work/pc98-tools/JWasm/GccUnixR/jwasm
+          make -j2 -f .github/scripts/dos4-media.mk
           python3 -m unittest discover -s ports/pc98 -p 'test_*.py'
           python3 -m unittest discover -s tools/dos4 -p 'test_*.py'
-          make -C ports/pc98/hdd all test
         working-directory: dos
         env:
           SDL_VIDEODRIVER: dummy
@@ -136,7 +132,7 @@ jobs:
       - uses: actions/checkout@v4
         with:
           repository: kumakumapon/webnp2
-          ref: 60e4fd59d6b7f915647fcf054d9514b6b59c5375
+          ref: 05ceaca8ef941a9ebf8a51fae740ee84e4ea82fe
           path: webnp2
           fetch-depth: 0
       - name: Require the pinned emulator to remain on master history
@@ -183,7 +179,7 @@ jobs:
         working-directory: bundle/tools/window/build/pc98-validation
         run: |
           jq -e --slurpfile utility utilities.json '
-            select((.results | length) > 0 and ($utility[0].results | length) > 0)
+            select((.results | length) >= 15 and ($utility[0].results | length) >= 5)
             | .results += $utility[0].results' verification.json > combined.json
           mv combined.json verification.json
       - uses: actions/upload-artifact@v4

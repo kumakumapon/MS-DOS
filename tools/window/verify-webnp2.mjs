@@ -7,8 +7,32 @@ import { verifyWindow, verifyWindowUtilities } from './verify-ui.mjs';
 const [checkout, base = 'http://127.0.0.1:5173/', output = 'tools/window/build/pc98-validation', group = 'all'] = process.argv.slice(2);
 if (!checkout) throw new Error('WEBNP2_CHECKOUT is required');
 if (!['all', 'desktop', 'utilities'].includes(group)) throw Error('Unknown KDESK verification group: ' + group);
+const errors = [];
+const floppy = './test/dos4-window.xdf';
+async function boot(disk) {
+  const page = await browser.newPage();
+  page.on('pageerror', error => errors.push(error.message));
+  if (disk) {
+    await page.route(new URL(floppy, base).href, route =>
+      route.fulfill({ contentType: 'application/octet-stream', body: disk }));
+  }
+  await page.goto(new URL(`?fd1=${floppy}&run=1&clk=8&worklet=0`, base).href,
+    { waitUntil: 'networkidle2' });
+  await waitForDosPrompt(page, 60000);
+  return page;
+}
+
+async function forkExplorer(page) {
+  const { base64 } = await page.evaluate(() => window.np2debug.np2.exportDiskBase64('fd1'));
+  return boot(Buffer.from(base64, 'base64'));
+}
+
 async function verifyDesktopAndReload(page) {
-  const results = await verifyWindow(page, { screenshot: join(output, 'desktop.png'), withUtilities: group === 'all' });
+  const results = await verifyWindow(page, {
+    screenshot: join(output, 'desktop.png'),
+    withUtilities: group === 'all',
+    forkExplorer: group === 'desktop' ? forkExplorer : undefined,
+  });
   await page.evaluate(() => window.np2debug.np2.persistNow({ force: true }));
   await page.reload({ waitUntil: 'networkidle2' });
   await waitForDosPrompt(page, 60000);
@@ -35,11 +59,7 @@ async function verifyDesktopAndReload(page) {
 const browser = await launchBrowser(checkout);
 try {
   await mkdir(output, { recursive: true });
-  const page = await browser.newPage(); const errors = [];
-  page.on('pageerror', error => errors.push(error.message));
-  await page.goto(new URL('?fd1=./test/dos4-window.xdf&run=1&clk=8&worklet=0', base).href,
-    { waitUntil: 'networkidle2' });
-  await waitForDosPrompt(page, 60000);
+  const page = await boot();
   const results = group === 'utilities'
     ? await verifyWindowUtilities(page, { screenshot: join(output, 'desktop-utilities.png') })
     : await verifyDesktopAndReload(page);
