@@ -164,7 +164,7 @@ int kp_draw(KpPicker *p){layout(p);unsigned w=kg_width(),h=kg_height();char titl
  kw_draw_input((KwRect){8,large?18:20,(int)w-20,large?36:24},&p->filter,p->focus.current==0);
  if(p->list.count&&p->list.selected>=p->list.top&&p->list.selected<p->list.top+p->list.rows){
   int y=top+(p->list.selected-p->list.top)*row;
-  kg_rect(8,y,w-40,row,0xb4c2d0);
+  kg_rect(8,y,w-40,row,DESKTOP_COLOR_HIGHLIGHT);
   if(p->focus.current==1)kg_rect(8,y,3,row,DESKTOP_COLOR_FOCUS);
  }
  for(unsigned i=0;i<p->list.rows&&p->list.top+i<p->list.count;i++)kw_readable(12,top+i*row,p->entries[p->matches[p->list.top+i]].name,w-46,0x20344a);

@@ -72,6 +72,33 @@ Labels are fitted at whole Shift-JIS character boundaries.
 `kg_button` continues to submit the standard secondary appearance.
 See the [desktop guidelines](../../docs/design-guidelines.md).
 
+### Shared keyboard and pointer controls
+
+Keep a zero-initialized `KwPanel` for each live toolbar or dialog. Set
+`panel.focus` to the initial control ID, or zero for text entry outside the
+panel. Rebuild after a resize or a change of page or language.
+
+1. Call `kw_reset(&panel)` to clear the layout and preserve the focus ID.
+2. Use `kw_cell(bounds, columns, rows, index)` for a grid with four-pixel
+   gaps. Register up to 24 visible items in Tab order with `kw_add`. Use
+   unique positive signed IDs. A null label registers an app-painted field
+   or list. Translated labels must stay valid until `kw_paint` returns.
+3. Call `kw_paint(&panel)` before `kg_present()`. A failed registration
+   rejects the layout with -22. Missing or disabled focus moves to an
+   enabled item. Focused buttons take one command, including the marker.
+   Disabled buttons take two commands and expose no button ID.
+4. Subscribe to `KG_INPUT_TAB | KG_INPUT_MODIFIERS`. Route input to the
+   active panel only. `kw_panel_event` returns `KW_MOVED` for Tab or
+   Shift+Tab, a positive button ID for a tap, Enter or Space, and zero for
+   other input. A pointer press inside a field sets focus and returns zero
+   so the field can handle the press. Keep document Tab and IME composition
+   in the editor until the user enters the toolbar with Ctrl+Tab.
+
+The panel is local to the client. Existing frame limits, command formats
+and button hit testing are unchanged. The bundled freestanding i386
+programs use a four-byte stack boundary in every 32-bit compilation unit.
+They link only the matching runtime, without system libraries or SSE.
+
 No per-pixel traps are used. Frames are retained by the server and remain
 available during movement, occlusion and minimize. Hidden clients continue
 executing; hidden drawing damage is omitted. A resize delivers current canvas

@@ -36,7 +36,26 @@ int kg_present(void){return kg_validate(&frame,canvas_w,canvas_h);}
 #define main image_guest_main
 #include "apps/image.c"
 #undef main
+static void panel_controls(void){
+ KwPanel p={.focus=42};
+ assert(!kw_add(&p,(KwRect){8,8,40,36},40,0,0,0));
+ assert(!kw_add(&p,(KwRect){52,8,52,36},42,"Wait",KW_PRIMARY,1));
+ assert(!kw_add(&p,(KwRect){108,8,20,36},43,"A\x93\xfa",KW_SECONDARY,0));
+ kg_begin();assert(!kw_paint(&p)&&!kg_present());
+ assert(p.focus==43&&frame.count==3);
+ assert(frame.draw[0].op==KG_RECT&&frame.draw[1].op==KG_TEXT);
+ const KgDraw *button=&frame.draw[2];
+ assert(button->op==KG_BUTTON&&button->color==DESKTOP_COLOR_FOCUS_BUTTON);
+ assert(button->id==43&&!strcmp(button->text,"A"));
+ kw_reset(&p);kg_begin();
+ assert(!kw_add(&p,(KwRect){8,8,48,36},43,"Erase",KW_DANGER,0));
+ assert(!kw_paint(&p)&&frame.count==1&&frame.draw[0].color==DESKTOP_COLOR_FOCUS_DANGER);
+ kg_begin();
+ assert(kw_add(&p,(KwRect){8,8,48,36},43,"Again",0,0)==-22);
+ assert(kw_paint(&p)==-22&&!frame.count);
+}
 static void styled_controls(void){
+ panel_controls();
  KwRect rect={8,8,28,DESKTOP_CONTROL_HEIGHT};
  kg_begin();
  assert(!kw_draw_button(rect,1200,"A\x93\xfa",KW_PRIMARY,KW_FOCUSED));

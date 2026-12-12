@@ -545,7 +545,7 @@ static void row(const K32DirEntry *d,unsigned y,unsigned w,int active,unsigned f
  if(kg_large_text()){
   if(d->attributes&16)k32_snprintf(line,sizeof line,"%s /",d->name);
   else k32_snprintf(line,sizeof line,"%s %u",d->name,d->bytes);
-  kw_readable(12,y,line,w-42,active?0xffffff:0x20344a);return;
+  kw_readable(12,y,line,w-42,active?DESKTOP_COLOR_ON_ACCENT:DESKTOP_COLOR_INK);return;
  }
  k32_memset(line,' ',sizeof line);line[47]=0;
  k32_memcpy(line,d->name,k32_len(d->name));
@@ -566,7 +566,7 @@ static void row(const K32DirEntry *d,unsigned y,unsigned w,int active,unsigned f
   const char *ext=find_char(d->name,'.'),*kind=d->attributes&16?KU("Folder"):ext?ext+1:KU("File");
   k32_memcpy(line+42,kind,k32_len(kind)>5?5:k32_len(kind));
  }
- kw_text(12,y,line,(w-42)/8,active?0xffffff:0x20344a);
+ kw_text(12,y,line,(w-42)/8,active?DESKTOP_COLOR_ON_ACCENT:DESKTOP_COLOR_INK);
 }
 static void draw_preview(unsigned w,unsigned h){
  kw_readable(8,4,preview_name,w-16,0x20344a);
@@ -672,7 +672,7 @@ int files_manager_draw(void){
   for(unsigned i=0;i<list.rows&&list.top+i<list.count;i++){
    unsigned y=top+i*list.line_height,at=list.top+i;
    int active=list.selected==at;
-   if(active)kg_rect(8,y,area.w,list.line_height,0x3270a2);
+   if(active)kg_rect(8,y,area.w,list.line_height,DESKTOP_COLOR_ACCENT);
    row(&entries[at],y,w,active,format<0?0:(unsigned)format);
   }
   kw_draw_scroll(&scroll);

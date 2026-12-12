@@ -1,7 +1,42 @@
 #include <assert.h>
 #include <string.h>
 #include "sdk/widgets.h"
+static void panel_test(void){
+ KwRect grid={8,12,329,75};
+ KwRect a=kw_cell(grid,3,2,0),b=kw_cell(grid,3,2,1),c=kw_cell(grid,3,2,5);
+ assert(a.x==8&&a.y==12&&a.x+a.w+4==b.x&&a.y+a.h+4==c.y);
+ assert(c.x+c.w==337&&c.y+c.h==87);
+ assert(!kw_cell(grid,3,2,6).w&&!kw_cell(grid,0,2,0).h&&!kw_cell(grid,3,0,0).w);
+ assert(!kw_cell((KwRect){0,0,4,4},3,1,0).w);
+ KwPanel p={0};
+ KgEvent key={.type=KG_KEY,.key=9},click={.type=KG_MOUSE,.key=1};
+ assert(!kw_panel_event(&p,&key));
+ assert(kw_add(&p,a,0,"Zero",0,0)<0&&kw_add(&p,a,~0u,"Invalid",0,0)<0);
+ assert(!kw_add(&p,a,33,0,0,0)&&kw_add(&p,a,33,"Duplicate",0,0)<0);
+ assert(p.error<0&&!kw_panel_event(&p,&key));
+ kw_reset(&p);assert(!p.error&&!kw_add(&p,a,33,0,0,0));
+ assert(!kw_add(&p,b,14,"Pending",KW_PRIMARY,1));
+ assert(!kw_add(&p,c,51,"Cancel",KW_SECONDARY,0));
+ assert(kw_panel_event(&p,&key)==KW_MOVED&&p.focus==33);
+ key.key=' ';assert(!kw_panel_event(&p,&key));
+ key.key=9;assert(kw_panel_event(&p,&key)==KW_MOVED&&p.focus==51);
+ key.control=KG_MOD_SHIFT;assert(kw_panel_event(&p,&key)==KW_MOVED&&p.focus==33);
+ p.focus=0;assert(kw_panel_event(&p,&key)==KW_MOVED&&p.focus==51);
+ key.key=13;assert(kw_panel_event(&p,&key)==51);
+ key.key=' ';assert(kw_panel_event(&p,&key)==51);
+ click.control=14;assert(!kw_panel_event(&p,&click)&&p.focus==51);
+ click.control=0;click.x=a.x;click.y=a.y;
+ assert(!kw_panel_event(&p,&click)&&p.focus==33);
+ click.control=51;assert(kw_panel_event(&p,&click)==51);
+ p.count--;kw_resolve(&p);assert(p.focus==33&&!kw_panel_event(&p,&click));
+ p.items[0].disabled=1;kw_resolve(&p);assert(!p.focus);
+ p.items[1].disabled=0;p.focus=33;kw_resolve(&p);assert(p.focus==14);
+ kw_reset(&p);
+ for(unsigned i=1;i<=KW_PANEL_LIMIT;i++)assert(!kw_add(&p,a,i,"Key",0,0));
+ assert(kw_add(&p,a,99,"Overflow",0,0)<0&&p.count==KW_PANEL_LIMIT);
+}
 int main(void){
+ panel_test();
  KwInput input={0};KgEvent e={.type=KG_KEY,.key='b'};
  assert(kw_input(&input,&e)==2);e.key=260;assert(kw_input(&input,&e)==1);e.key='a';kw_input(&input,&e);
  assert(!strcmp(input.text,"ab")&&input.cursor==1);e.key=264;kw_input(&input,&e);assert(!strcmp(input.text,"a"));

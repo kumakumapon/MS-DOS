@@ -26,7 +26,9 @@ static unsigned matches[ENTRIES],count,cursor,loading,holding,mode,bytes,line_co
 static unsigned char *contents;
 static unsigned work,work_stage,edit_pending,managing;static K32WorkInfo destination;
 static KwInput filter;
-static KwList list;static KwFocus focus;static KwScroll scroll;
+enum {FILTER=98,LIST=99};
+static KwPanel controls;
+static KwList list;static KwScroll scroll;
 static const char *message;static char filename[13];
 static unsigned list_y(void){return kg_large_text()?68:52;}
 static unsigned hash(const void *p,unsigned n){const unsigned char *b=p;unsigned h=2166136261u;while(n--)h=(h^*b++)*16777619;return h;}
@@ -96,12 +98,11 @@ static void open_preview(void){
  if(!kt_valid((const char *)contents,bytes,KT_LINES|KT_CRLF)){k32_free(contents);contents=0;message="Select valid Shift-JIS text";return;}
  for(unsigned i=0;i<13;i++)filename[i]=d->name[i];
  files_stats.hash=hash(contents,bytes);files_stats.bytes=bytes;
- preview_lines();preview_top=0;mode=1;focus.current=1;focus.count=8;scroll.dragging=0;
+ preview_lines();preview_top=0;mode=1;controls.focus=LIST;scroll.dragging=0;
 }
-static void back(void){if(contents)k32_free(contents);contents=0;mode=0;scroll.dragging=0;focus.current=1;focus.count=work?9:8;}
+static void back(void){if(contents)k32_free(contents);contents=0;mode=0;scroll.dragging=0;controls.focus=LIST;}
 static void switch_root(void){
  back();close_cursor();work=!work;files_stats.error=0;
- focus.count=work?9:8;if(focus.current>=focus.count)focus.current=1;
  if(work){int e=k32_work_info(&destination);if(e<0||destination.error){message="Workspace unavailable";destination.error=-5;files_stats.error=e<0?-e:-destination.error;count=list.count=0;return;}}
  refresh();
 }
@@ -115,7 +116,7 @@ static void edit_selected(void){
  int e=kg_edit_document(d->name,work);if(e<0){files_stats.error=-e;message="Editor request rejected";}else{edit_pending=1;files_stats.error=0;}
 }
 static void diagnostics(void){
- files_stats.focus=focus.current;files_stats.selected=list.selected;files_stats.entries=count;files_stats.matches=list.count;
+ files_stats.focus=controls.focus-FILTER;files_stats.selected=list.selected;files_stats.entries=count;files_stats.matches=list.count;
  files_stats.top=mode?preview_top:list.top;files_stats.mode=(work?32u:0u)|(edit_pending?64u:0u)|mode|(loading?2u:0u)|(message?4u:0u)|(scroll.dragging?8u:0u)|(holding?16u:0u);
  files_stats.name_hash=mode?hash(filename,k32_len(filename)):list.count?hash(entries[matches[list.selected]].name,k32_len(entries[matches[list.selected]].name)):0;
  unsigned metadata=2166136261u;
@@ -129,17 +130,24 @@ static int manage_work(unsigned show_drive){
  managing=1;files_stats.mode=160;return 1;
 }
 static int draw(void){
- kg_menu_enable(!message&&!holding);layout();unsigned w=kg_width(),h=kg_height();kg_begin();kg_rect(0,0,w,h,0xeaf0f5);
- kg_label(8,8,mode?filename:work?destination.root:"A: root / read only",0x20344a);
- if(focus.current>=6&&focus.current<=7)kg_rect(w-(focus.current==6?169:89),1,focus.current==6?78:82,22,0x327ac0);
- if(!mode){
-  if(focus.current==8)kw_draw_focus((KwRect){(int)w-268,0,96,24});
-  kg_button(106,w-266,2,92,20,work?"Manage":"Drives");
- }
- kg_button(104,w-168,2,76,20,work?"Root":"Work");kg_button(105,w-88,2,80,20,"Open app");
- if(mode)kg_label(8,30,"TXT preview / 40 columns",0x466581);
- else {kg_label(8,32,"Filter",0x466581);kw_draw_input((KwRect){64,24,(int)w-76,kg_large_text()?36:26},&filter,focus.current==0);}
- kg_rect(8,list_y(),w-40,list.rows*list.line_height,0xffffff);
+ kg_menu_enable(!message&&!holding);layout();unsigned w=kg_width(),h=kg_height();
+ kg_begin();kg_rect(0,0,w,h,DESKTOP_COLOR_SURFACE);
+ kw_reset(&controls);
+ KwRect input={64,24,(int)w-76,kg_large_text()?36:26};
+ KwRect body={8,list_y(),w-40,list.rows*list.line_height};
+ if(!mode)kw_add(&controls,input,FILTER,0,0,0);
+ kw_add(&controls,body,LIST,0,0,0);
+ const char *labels[]={mode?"Back":"Open",mode?"List":"Refresh","About","Close"};
+ KwRect row={8,(int)h-50,w-16,32};
+ for(unsigned i=0;i<4;i++)kw_add(&controls,kw_cell(row,4,1,i),100+i,KU(labels[i]),i?KW_SECONDARY:KW_PRIMARY,0);
+ kw_add(&controls,(KwRect){(int)w-168,1,76,22},104,KU(work?"Root":"Work"),KW_SECONDARY,0);
+ kw_add(&controls,(KwRect){(int)w-88,1,80,22},105,KU("Open app"),KW_SECONDARY,0);
+ if(!mode)kw_add(&controls,(KwRect){(int)w-266,1,92,22},106,KU(work?"Manage":"Drives"),KW_SECONDARY,0);
+ int error=kw_paint(&controls);if(error)return error;
+ kw_label(8,4,mode?filename:work?destination.root:"A: root / read only",(w-(mode?180:280))/8,DESKTOP_COLOR_INK);
+ if(mode)kg_label(8,30,"TXT preview / 40 columns",DESKTOP_COLOR_MUTED);
+ else {kg_label(8,32,"Filter",DESKTOP_COLOR_INK);kw_draw_input(input,&filter,controls.focus==FILTER);}
+ kg_rect(body.x,body.y,body.w,body.h,DESKTOP_COLOR_PAPER);
  if(mode){
   for(unsigned row=0;row<scroll.rows&&row+preview_top<line_count;row++){
    char line[41];unsigned at=offsets[row+preview_top],i=0;
@@ -147,22 +155,16 @@ static int draw(void){
    kw_readable(12,list_y()+row*list.line_height,line,w-48,0x20344a);
   }
  }else {
-  if(list.count&&list.selected>=list.top&&list.selected<list.top+list.rows)kg_rect(8,list_y()+(list.selected-list.top)*list.line_height,w-40,list.line_height,focus.current==1?0x327ac0:0xdce7ef);
+  if(list.count&&list.selected>=list.top&&list.selected<list.top+list.rows)kg_rect(8,list_y()+(list.selected-list.top)*list.line_height,w-40,list.line_height,controls.focus==LIST?DESKTOP_COLOR_ACCENT:DESKTOP_COLOR_HIGHLIGHT);
   for(unsigned row=0;row<list.rows&&row+list.top<list.count;row++){
    K32DirEntry *d=&entries[matches[row+list.top]];char line[44];unsigned n=0;
    for(;d->name[n]&&n<12;n++)line[n]=d->name[n];
    for(;n<12;n++)line[n]=' ';
    line[12]=' ';line[13]=' ';if(d->attributes&16){line[14]='<';line[15]='D';line[16]='I';line[17]='R';line[18]='>';line[19]=0;}else number(line+14,d->bytes);
-   kw_readable(12,list_y()+row*list.line_height,line,w-48,row+list.top==list.selected&&focus.current==1?0xffffff:0x20344a);
+   kw_readable(12,list_y()+row*list.line_height,line,w-48,row+list.top==list.selected&&controls.focus==LIST?DESKTOP_COLOR_ON_ACCENT:DESKTOP_COLOR_INK);
   }
  }
  kw_draw_scroll(&scroll);
- int y=h-46;const char *labels[]={mode?"Back":"Open",mode?"List":"Refresh","About","Close"};
- for(unsigned i=0;i<4;i++){
-  int x=8+i*((w-16)/4),bw=(w-24)/4;
-  if(focus.current==i+2)kg_rect(x-1,y-1,bw+2,30,0x327ac0);
-  kg_button(100+i,x,y,bw,28,labels[i]);
- }
  char n[11];number(n,mode?bytes:list.count);kg_text(8,h-16,n,0x466581);kw_label(64,h-16,loading?"Loading...":"Ctrl W:root O:Editor",(w-72)/8,0x466581);
  /* A modal uses its own frame, keeping even a maximized canvas inside the
   * 40-command ABI budget rather than silently losing its OK button. */
@@ -170,20 +172,21 @@ static int draw(void){
  diagnostics();int e=kg_present();if(!e)files_stats.frames++;return e;
 }
 int main(int argc,char **argv){
+ controls.focus=FILTER;
  kg_menu(app_menu,sizeof app_menu/sizeof *app_menu);
  kg_menu_labels(ku_labels,sizeof ku_labels/sizeof *ku_labels);
  int fault=argc>1&&k32_len(argv[1])==5&&contains(argv[1],"fault");
  holding=argc>1&&k32_len(argv[1])==4&&contains(argv[1],"hold");
  int t=kg_open("Files",576,320);if(t<0){files_stats.error=-t;return 1;}
  if((k32_query()&K32_FEATURE_DIRECTORY)==0||kg_capabilities()<0||kg_subscribe(KG_INPUT_FLAGS|KG_INPUT_CLOSE|KG_INPUT_MODIFIERS)){kg_close();return 2;}
- list.rows=1;focus.count=8;refresh();int dirty=1,quit=0;
+ list.rows=1;refresh();int dirty=1,quit=0;
  while(!quit){
   KgEvent e;int got=kg_poll(&e);files_stats.heartbeat++;
   if(got<0){files_stats.error=-got;break;}
   if(got&&e.type==KG_QUIT){quit=1;break;}
   if(managing){
    if(got){files_stats.events++;int result=files_manager_event(&e);
-    if(result<0){files_manager_close();managing=0;refresh();focus.current=1;}
+    if(result<0){files_manager_close();managing=0;refresh();controls.focus=LIST;}
     if(result)dirty=1;
    }
    if(managing){
@@ -200,23 +203,17 @@ int main(int argc,char **argv){
    if(mode)*(volatile unsigned *)0x10000=1;
   }
   if(got){files_stats.events++;layout();
-   if(e.type==KG_KEY&&(e.key==16643||e.key==16644)){focus.current=1;e.key=e.key==16643?262:263;}
+   if(e.type==KG_KEY&&(e.key==16643||e.key==16644)){controls.focus=LIST;e.key=e.key==16643?262:263;}
    if(e.type==KG_RESIZE){scroll.dragging=0;dirty=1;}
    if(e.type==KG_FOCUS&&!e.key&&scroll.dragging){scroll.dragging=0;dirty=1;}
    if(holding&&e.type==KG_KEY&&e.key==32){holding=0;dirty=1;}
    else if(message){if(kw_dialog(&e)){message=0;dirty=1;}}
-   else if(kw_focus(&focus,&e))dirty=1;
    else {
-    if(e.type==KG_MOUSE&&(e.key&1)){
-     if(!mode&&kw_inside((KwRect){64,24,(int)kg_width()-76,kg_large_text()?36:26},e.x,e.y))focus.current=0;
-     if(kw_inside((KwRect){8,list_y(),(int)kg_width()-40,(int)(list.rows*list.line_height)},e.x,e.y))focus.current=1;
-     if(e.control>=100&&e.control<=103)focus.current=e.control-98;
-     if(e.control>=104&&e.control<=106)focus.current=e.control-98;
-     dirty=1;
-    }
+    int action=kw_panel_event(&controls,&e);
+    if(action==KW_MOVED||(e.type==KG_MOUSE&&(e.key&1)))dirty=1;
     if(kw_scroll(&scroll,&e)){if(mode)preview_top=scroll.top;else {list.top=scroll.top;if(list.selected<list.top||list.selected>=list.top+list.rows)list.selected=list.top;}dirty=1;}
-    if(!mode&&focus.current==0){int changed=kw_input(&filter,&e);if(changed){if(changed==2){list.selected=list.top=0;rebuild();}dirty=1;}}
-    if(focus.current==1){
+    if(action!=KW_MOVED&&!mode&&controls.focus==FILTER){int changed=kw_input(&filter,&e);if(changed){if(changed==2){list.selected=list.top=0;rebuild();}dirty=1;}}
+    if(controls.focus==LIST){
      if(!mode){if(kw_list(&list,(KwRect){8,list_y(),(int)kg_width()-40,(int)(list.rows*list.line_height)},&e))dirty=1;}
      else if(e.type==KG_KEY){unsigned k=e.key,max=line_count>scroll.rows?line_count-scroll.rows:0;
       if(k==256&&preview_top)preview_top--;
@@ -228,13 +225,12 @@ int main(int argc,char **argv){
       dirty=1;
      }
     }
-    unsigned command=0;
-    if(e.type==KG_MOUSE&&(e.key&1)&&e.control>=100&&e.control<=106)command=e.control-99;
-    if(e.type==KG_KEY&&e.key==13)command=focus.current>=2?focus.current-1:focus.current==1&&!mode?1:0;
+    unsigned command=action>=100&&action<=106?action-99:0;
+    if(e.type==KG_KEY&&e.key==13&&controls.focus==LIST&&!mode)command=1;
     if(e.type==KG_KEY&&e.key==27&&mode)command=1;
     if(e.type==KG_KEY&&e.key==23)command=5;
     if(e.type==KG_KEY&&e.key==15)command=6;
-    if(e.type==KG_DOUBLE_CLICK&&!mode&&focus.current==1&&
+    if(e.type==KG_DOUBLE_CLICK&&!mode&&controls.focus==LIST&&
        kw_inside((KwRect){8,list_y(),(int)kg_width()-40,(int)(list.rows*list.line_height)},e.x,e.y)&&
        list.top+(unsigned)(e.y-list_y())/list.line_height<list.count)command=1;
     if(command==5){switch_root();dirty=1;}

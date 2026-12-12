@@ -2,7 +2,11 @@ CC ?= gcc
 BUILD ?= build
 K32 = ../k38632
 CFLAGS = -I$(BUILD) -march=i386 -Oz -ffreestanding -fno-pie -fno-pic -fno-stack-protector -fno-asynchronous-unwind-tables -fno-builtin -msoft-float -mno-sse -mno-mmx -ffunction-sections -fdata-sections -Wall -Wextra -Werror -MMD -MP
-NATIVE = $(CFLAGS) -flto -mregparm=3 -m16 -mpreferred-stack-boundary=2 -mincoming-stack-boundary=2 -DDOS -DPC98 -DK32_HOST -DK32_GUI
+NATIVE := $(CFLAGS) -flto -mregparm=3 -m16 -mpreferred-stack-boundary=2 -mincoming-stack-boundary=2 -DDOS -DPC98 -DK32_HOST -DK32_GUI
+# All PM32 units here are freestanding i386, soft-float and linked without
+# system libraries. Keep 4-byte stack alignment throughout each executable.
+# Avoiding 16-byte call padding leaves room on the full FD for the shared UI.
+CFLAGS += -fomit-frame-pointer -mpreferred-stack-boundary=2 -mincoming-stack-boundary=2
 all: $(BUILD)/KGUILDR.EXE $(BUILD)/KGUI32.EXE
 all: $(BUILD)/KGPROOF.COM
 $(BUILD):
@@ -41,21 +45,17 @@ $(BUILD)/driver.elf: $(BUILD)/image-clipboard.native.o $(BUILD)/video-policy.o $
 	$(CC) $(NATIVE) -nostdlib -no-pie -Wl,--build-id=none,--gc-sections,-T,driver.ld,-Map,$(BUILD)/driver.map $(filter %.o,$^) -o $@
 $(BUILD)/KGUILDR.EXE: $(BUILD)/driver.elf ../mz/build.py
 	python3 ../mz/build.py --desktop-app 'KGUI32 native loader' $< $@
-# Keep space for Work on the complete 1.23 MB floppy. These freestanding
-# i386 objects have no frame-chain unwinder. Keep the .su stack budget test.
-$(BUILD)/desktop.o $(BUILD)/scene.o $(BUILD)/shell-ui.o: private CFLAGS += -fomit-frame-pointer
-$(BUILD)/desktop.o $(BUILD)/scene.o $(BUILD)/shell-ui.o: Makefile
-$(BUILD)/desktop.o: desktop.c gui.h chrome.h desktop-palette.h ../desktop-style.h | $(BUILD)
+$(BUILD)/desktop.o: desktop.c gui.h chrome.h desktop-palette.h ../desktop-style.h Makefile | $(BUILD)
 	$(CC) $(CFLAGS) -fstack-usage -m32 -I$(K32)/sdk -c $< -o $@
-$(BUILD)/gallery.o: gallery.c gallery.h ../desktop-style.h $(BUILD)/ui-gallery.h | $(BUILD)
+$(BUILD)/gallery.o: gallery.c gallery.h ../desktop-style.h $(BUILD)/ui-gallery.h Makefile | $(BUILD)
 	$(CC) $(CFLAGS) -m32 -c $< -o $@
-$(BUILD)/scene.o: scene.c scene.h gui.h gallery.h ../desktop-style.h | $(BUILD)
+$(BUILD)/scene.o: scene.c scene.h gui.h gallery.h ../desktop-style.h Makefile | $(BUILD)
 	$(CC) $(CFLAGS) -m32 -c $< -o $@
 $(BUILD)/crt.o: $(K32)/sdk/crt1.S | $(BUILD)
 	as --32 $< -o $@
-$(BUILD)/shell-ui.o: shell-ui.c shell-ui.h scene.h | $(BUILD)
+$(BUILD)/shell-ui.o: shell-ui.c shell-ui.h scene.h Makefile | $(BUILD)
 	$(CC) $(CFLAGS) -m32 -c $< -o $@
-$(BUILD)/draw-v2.o: draw-v2.c draw-v2.h | $(BUILD)
+$(BUILD)/draw-v2.o: draw-v2.c draw-v2.h Makefile | $(BUILD)
 	$(CC) $(CFLAGS) -m32 -c $< -o $@
 $(BUILD)/desktop.elf: $(BUILD)/draw-v2.o $(BUILD)/shell-ui.o $(BUILD)/terminal-video.o $(BUILD)/desktop.o $(BUILD)/scene.o $(BUILD)/gallery.o $(BUILD)/surface.app.o $(BUILD)/crt.o $(K32)/sdk/app.ld
 	ld -m elf_i386 --gc-sections -T $(K32)/sdk/app.ld $(filter %.o,$^) -o $@
@@ -88,13 +88,13 @@ test: all $(BUILD)/test-bitmap $(BUILD)/test-surface $(BUILD)/test-scene $(BUILD
 -include $(wildcard $(BUILD)/*.d)
 
 # Independent graphical clients, using the same PM32 CRT and memory budget.
-$(BUILD)/sdk.o: sdk/kgui.c sdk/kgui.h sdk/protocol.h ../desktop-style.h | $(BUILD)
+$(BUILD)/sdk.o: sdk/kgui.c sdk/kgui.h sdk/protocol.h ../desktop-style.h Makefile | $(BUILD)
 	$(CC) $(CFLAGS) -m32 -c $< -o $@
-$(BUILD)/%.app.o: apps/%.c apps/stats.h sdk/kgui.h sdk/protocol.h | $(BUILD)
+$(BUILD)/%.app.o: apps/%.c apps/stats.h sdk/kgui.h sdk/protocol.h Makefile | $(BUILD)
 	$(CC) $(CFLAGS) -m32 -c $< -o $@
-$(BUILD)/calculator-core.o: ../window/utilities.c ../window/utilities.h | $(BUILD)
+$(BUILD)/calculator-core.o: ../window/utilities.c ../window/utilities.h Makefile | $(BUILD)
 	$(CC) $(CFLAGS) -m32 -DCALCULATOR_TEST -c $< -o $@
-$(BUILD)/client-core.o: ../filer/core.c | $(BUILD)
+$(BUILD)/client-core.o: ../filer/core.c Makefile | $(BUILD)
 	$(CC) $(CFLAGS) -m32 -c $< -o $@
 $(BUILD)/calculator.elf: $(BUILD)/calculator.app.o $(BUILD)/calculator-core.o $(BUILD)/client-core.o $(BUILD)/sdk.o $(BUILD)/crt.o $(K32)/sdk/app.ld
 	ld -m elf_i386 --gc-sections -T $(K32)/sdk/app.ld $(filter %.o,$^) -o $@
@@ -111,9 +111,9 @@ $(BUILD)/KGBAD.EXE: $(BUILD)/boundary.elf $(K32)/package.py
 	python3 $(K32)/package.py $< $@ --abi 257 --features 39 --client --compact
 all: $(BUILD)/KGBAD.EXE
 
-$(BUILD)/widgets.o: sdk/widgets.c sdk/widgets.h ../desktop-style.h | $(BUILD)
+$(BUILD)/widgets.o: sdk/widgets.c sdk/widgets.h ../desktop-style.h Makefile | $(BUILD)
 	$(CC) $(CFLAGS) -m32 -c $< -o $@
-$(BUILD)/widgets-draw.o: sdk/widgets-draw.c sdk/widgets.h sdk/kgui.h ../desktop-style.h | $(BUILD)
+$(BUILD)/widgets-draw.o: sdk/widgets-draw.c sdk/widgets.h sdk/kgui.h ../desktop-style.h Makefile | $(BUILD)
 	$(CC) $(CFLAGS) -m32 -c $< -o $@
 $(BUILD)/files.elf: $(BUILD)/files.app.o $(BUILD)/files-manager.app.o $(BUILD)/bitmap.o $(BUILD)/io.sdk.o $(BUILD)/libc.sdk.o $(BUILD)/fs.sdk.o $(BUILD)/widgets.o $(BUILD)/widgets-draw.o $(BUILD)/sdk.o $(BUILD)/crt.o $(K32)/sdk/app.ld
 	ld -m elf_i386 --gc-sections -T $(K32)/sdk/app.ld $(filter %.o,$^) -o $@
@@ -132,15 +132,15 @@ $(BUILD)/KGDIRNO.EXE: $(BUILD)/directory-test.elf $(K32)/package.py
 	python3 $(K32)/package.py $< $@ --abi 257 --features 39 --client --compact
 all: $(BUILD)/KGDIRNO.EXE
 
-$(BUILD)/editor-model.o: sdk/editor.c sdk/editor.h | $(BUILD)
+$(BUILD)/editor-model.o: sdk/editor.c sdk/editor.h Makefile | $(BUILD)
 	$(CC) $(CFLAGS) -m32 -c $< -o $@
-$(BUILD)/picker.o: sdk/picker.c sdk/picker.h | $(BUILD)
+$(BUILD)/picker.o: sdk/picker.c sdk/picker.h Makefile | $(BUILD)
 	$(CC) $(CFLAGS) -m32 -c $< -o $@
 $(BUILD)/editor.elf: $(BUILD)/recovery.o $(BUILD)/document.app.o $(BUILD)/workspace-policy.o $(BUILD)/workspace-services.o $(BUILD)/editor.app.o $(BUILD)/editor-model.o $(BUILD)/picker.o $(BUILD)/widgets.o $(BUILD)/widgets-draw.o $(BUILD)/sdk.o $(BUILD)/crt.o $(K32)/sdk/app.ld
 	ld -m elf_i386 --gc-sections -T $(K32)/sdk/app.ld $(filter %.o,$^) -o $@
-$(BUILD)/workspace-policy.o: $(K32)/workspace.c $(K32)/workspace.h | $(BUILD)
+$(BUILD)/workspace-policy.o: $(K32)/workspace.c $(K32)/workspace.h Makefile | $(BUILD)
 	$(CC) $(CFLAGS) -m32 -c $< -o $@
-$(BUILD)/workspace-services.o: $(K32)/services.c | $(BUILD)
+$(BUILD)/workspace-services.o: $(K32)/services.c Makefile | $(BUILD)
 	$(CC) $(CFLAGS) -m32 -c $< -o $@
 $(BUILD)/KGEDIT.EXE: $(BUILD)/editor.elf $(K32)/package.py
 	python3 $(K32)/package.py $< $@ --abi 258 --features 487 --client --compact --stack-bytes 16384 --min-heap 65536 --heap-budget 262144
@@ -164,10 +164,10 @@ $(BUILD)/picker.o $(BUILD)/editor.app.o $(BUILD)/save-wide.app.o $(BUILD)/save-t
 
 $(BUILD)/document.o: document.c document.h | $(BUILD)
 	$(CC) $(NATIVE) -c $< -o $@
-$(BUILD)/document.app.o: document.c document.h | $(BUILD)
+$(BUILD)/document.app.o: document.c document.h Makefile | $(BUILD)
 	$(CC) $(CFLAGS) -m32 -c $< -o $@
 
-$(BUILD)/recovery.o: sdk/recovery.c sdk/recovery.h sdk/kgui.h sdk/widgets.h | $(BUILD)
+$(BUILD)/recovery.o: sdk/recovery.c sdk/recovery.h sdk/kgui.h sdk/widgets.h Makefile | $(BUILD)
 	$(CC) $(CFLAGS) -m32 -c $< -o $@
 
 $(BUILD)/recovery-test.elf: $(BUILD)/recovery-test.app.o $(BUILD)/crt.o $(K32)/sdk/app.ld
@@ -181,11 +181,11 @@ all: $(BUILD)/KGRECNEG.EXE $(BUILD)/KGRECNON.EXE
 # Original UTF-8 input tables and word list become bounded Shift-JIS artifacts.
 $(BUILD)/ime-tables.h $(BUILD)/KGIME.DIC &: ime-build.py ime/words.tsv | $(BUILD)
 	python3 ime-build.py $(BUILD)
-$(BUILD)/ime.o: sdk/ime.c sdk/ime.h sdk/text.h $(BUILD)/ime-tables.h | $(BUILD)
+$(BUILD)/ime.o: sdk/ime.c sdk/ime.h sdk/text.h $(BUILD)/ime-tables.h Makefile | $(BUILD)
 	$(CC) $(CFLAGS) -m32 -I$(BUILD) -c $< -o $@
 $(BUILD)/editor.elf: $(BUILD)/ime.o $(BUILD)/ime-user.o $(BUILD)/ime-store.o $(BUILD)/io.sdk.o $(BUILD)/libc.sdk.o
 all: $(BUILD)/KGIME.DIC
-$(BUILD)/terminal.o: ../k386/text.c ../k386/text.h ../filer/sjis.h | $(BUILD)
+$(BUILD)/terminal.o: ../k386/text.c ../k386/text.h ../filer/sjis.h Makefile | $(BUILD)
 	$(CC) $(CFLAGS) -m32 -c $< -o $@
 $(BUILD)/desktop.elf: $(BUILD)/terminal.o
 $(BUILD)/test-ime: test-ime.c sdk/ime.c sdk/ime.h sdk/text.h sdk/editor.c sdk/widgets.c $(BUILD)/ime-tables.h | $(BUILD)
@@ -200,12 +200,12 @@ $(BUILD)/test-ime-user: test-ime-user.c sdk/ime-user.c sdk/ime.c $(BUILD)/ime-ta
 
 $(BUILD)/surface.native.o: surface.c surface.h sdk/protocol.h | $(BUILD)
 	$(CC) $(NATIVE) -c $< -o $@
-$(BUILD)/surface.app.o: surface.c surface.h sdk/protocol.h | $(BUILD)
+$(BUILD)/surface.app.o: surface.c surface.h sdk/protocol.h Makefile | $(BUILD)
 	$(CC) $(CFLAGS) -m32 -c $< -o $@
 
-$(BUILD)/bitmap.o: sdk/bitmap.c sdk/bitmap.h | $(BUILD)
+$(BUILD)/bitmap.o: sdk/bitmap.c sdk/bitmap.h Makefile | $(BUILD)
 	$(CC) $(CFLAGS) -m32 -c $< -o $@
-$(BUILD)/image.app.o: apps/image.c sdk/kgui.h sdk/bitmap.h sdk/widgets.h | $(BUILD)
+$(BUILD)/image.app.o: apps/image.c sdk/kgui.h sdk/bitmap.h sdk/widgets.h Makefile | $(BUILD)
 	$(CC) $(CFLAGS) -m32 -c $< -o $@
 $(BUILD)/image.elf: $(BUILD)/picker.o $(BUILD)/workspace-policy.o $(BUILD)/workspace-services.o $(BUILD)/io.sdk.o $(BUILD)/libc.sdk.o $(BUILD)/image.app.o $(BUILD)/bitmap.o $(BUILD)/widgets.o $(BUILD)/widgets-draw.o $(BUILD)/sdk.o $(BUILD)/crt.o $(K32)/sdk/app.ld
 	ld -m elf_i386 --gc-sections -T $(K32)/sdk/app.ld $(filter %.o,$^) -o $@
@@ -222,7 +222,7 @@ all: $(BUILD)/SAMPLE.BMP
 $(BUILD)/SAMPLE.BMP: sample-bmp.py | $(BUILD)
 	python3 sample-bmp.py $@
 
-$(BUILD)/bitmap-test.app.o: apps/bitmap-test.c sdk/protocol.h | $(BUILD)
+$(BUILD)/bitmap-test.app.o: apps/bitmap-test.c sdk/protocol.h Makefile | $(BUILD)
 	$(CC) $(CFLAGS) -m32 -c $< -o $@
 $(BUILD)/bitmap-test.elf: $(BUILD)/bitmap-test.app.o $(BUILD)/crt.o $(K32)/sdk/app.ld
 	ld -m elf_i386 --gc-sections -T $(K32)/sdk/app.ld $(filter %.o,$^) -o $@
@@ -242,7 +242,7 @@ UI_HEADERS = $(addprefix $(BUILD)/ui-,$(addsuffix .h,desktop gallery editor file
 $(UI_HEADERS) &: ui-build.py ui/strings.tsv desktop.c shell-ui.c gallery.c apps/editor.c apps/files.c apps/files-manager.c apps/settings.c apps/image.c apps/calculator.c apps/clock.c apps/calendar.c apps/words.c sdk/ime.c sdk/picker.c sdk/recovery.c sdk/widgets-draw.c sdk/menu-draw.c sdk/menu.h sdk/stopwatch.h | $(BUILD)
 	python3 ui-build.py $(BUILD)
 $(BUILD)/desktop.o $(BUILD)/editor.app.o $(BUILD)/files.app.o $(BUILD)/image.app.o $(BUILD)/calculator.app.o $(BUILD)/clock.app.o $(BUILD)/words.app.o $(BUILD)/picker.o $(BUILD)/recovery.o $(BUILD)/widgets-draw.o: $(UI_HEADERS)
-$(BUILD)/i18n.o: sdk/i18n.c sdk/i18n.h | $(BUILD)
+$(BUILD)/i18n.o: sdk/i18n.c sdk/i18n.h Makefile | $(BUILD)
 	$(CC) $(CFLAGS) -m32 -c $< -o $@
 $(BUILD)/desktop.elf $(BUILD)/editor.elf $(BUILD)/files.elf $(BUILD)/image.elf $(BUILD)/calculator.elf $(BUILD)/clock.elf: $(BUILD)/i18n.o
 $(BUILD)/test-image-ui: $(UI_HEADERS)
@@ -250,7 +250,7 @@ $(BUILD)/test-image-ui: $(UI_HEADERS)
 $(BUILD)/video-policy.o: ../kvideo/video.c ../kvideo/video.h | $(BUILD)
 	$(CC) $(NATIVE) -c $< -o $@
 
-$(BUILD)/terminal-video.o: terminal-video.c terminal-video.h | $(BUILD)
+$(BUILD)/terminal-video.o: terminal-video.c terminal-video.h Makefile | $(BUILD)
 	$(CC) $(CFLAGS) -m32 -c $< -o $@
 
 $(BUILD)/test-terminal-video: test-terminal-video.c terminal-video.c terminal-video.h ../kvideo/video.c ../k386/text.c | $(BUILD)
@@ -263,14 +263,14 @@ test-terminal-video-run: $(BUILD)/test-terminal-video $(BUILD)/test-video-read
 	$(BUILD)/test-video-read
 .PHONY: test-terminal-video-run
 
-$(BUILD)/io.sdk.o: $(K32)/sdk/io.c $(K32)/sdk/io.h $(K32)/io.h | $(BUILD)
+$(BUILD)/io.sdk.o: $(K32)/sdk/io.c $(K32)/sdk/io.h $(K32)/io.h Makefile | $(BUILD)
 	$(CC) $(CFLAGS) -m32 -c $< -o $@
-$(BUILD)/libc.sdk.o: $(K32)/sdk/libc.c $(K32)/sdk/libc.h | $(BUILD)
+$(BUILD)/libc.sdk.o: $(K32)/sdk/libc.c $(K32)/sdk/libc.h Makefile | $(BUILD)
 	$(CC) $(CFLAGS) -m32 -c $< -o $@
 
-$(BUILD)/ime-user.o: sdk/ime-user.c sdk/ime-user.h sdk/ime.h | $(BUILD)
+$(BUILD)/ime-user.o: sdk/ime-user.c sdk/ime-user.h sdk/ime.h Makefile | $(BUILD)
 	$(CC) $(CFLAGS) -m32 -c $< -o $@
-$(BUILD)/ime-store.o: sdk/ime-store.c sdk/ime-store.h sdk/ime-user.h $(K32)/sdk/io.h | $(BUILD)
+$(BUILD)/ime-store.o: sdk/ime-store.c sdk/ime-store.h sdk/ime-user.h $(K32)/sdk/io.h Makefile | $(BUILD)
 	$(CC) $(CFLAGS) -m32 -c $< -o $@
 $(BUILD)/words.elf: $(BUILD)/words.app.o $(BUILD)/ime.o $(BUILD)/ime-user.o $(BUILD)/ime-store.o $(BUILD)/io.sdk.o $(BUILD)/libc.sdk.o $(BUILD)/widgets.o $(BUILD)/widgets-draw.o $(BUILD)/sdk.o $(BUILD)/crt.o $(BUILD)/i18n.o $(K32)/sdk/app.ld
 	ld -m elf_i386 --gc-sections -T $(K32)/sdk/app.ld $(filter %.o,$^) -o $@
@@ -279,9 +279,9 @@ $(BUILD)/KGWORDS.EXE: $(BUILD)/words.elf $(K32)/package.py
 all: $(BUILD)/KGWORDS.EXE
 
 # Shared touch/keyboard menu remains inside each CPL3 client.
-$(BUILD)/menu.o: sdk/menu.c sdk/menu.h sdk/protocol.h ../desktop-style.h | $(BUILD)
+$(BUILD)/menu.o: sdk/menu.c sdk/menu.h sdk/protocol.h ../desktop-style.h Makefile | $(BUILD)
 	$(CC) $(CFLAGS) -m32 -c $< -o $@
-$(BUILD)/menu-draw.o: sdk/menu-draw.c sdk/menu.h ../desktop-style.h $(UI_HEADERS) | $(BUILD)
+$(BUILD)/menu-draw.o: sdk/menu-draw.c sdk/menu.h ../desktop-style.h $(UI_HEADERS) Makefile | $(BUILD)
 	$(CC) $(CFLAGS) -m32 -c $< -o $@
 $(BUILD)/calculator.elf $(BUILD)/clock.elf $(BUILD)/files.elf $(BUILD)/editor.elf $(BUILD)/image.elf $(BUILD)/words.elf: $(BUILD)/menu.o $(BUILD)/menu-draw.o $(BUILD)/widgets.o $(BUILD)/widgets-draw.o
 $(BUILD)/test-menu: test-menu.c sdk/menu.c sdk/menu.h sdk/protocol.h sdk/stopwatch.h ../desktop-style.h | $(BUILD)
@@ -300,9 +300,9 @@ $(BUILD)/KGCAL.EXE: $(BUILD)/calendar.elf $(K32)/package.py
 all: $(BUILD)/KGCAL.EXE
 
 $(BUILD)/files-manager.app.o $(BUILD)/settings.app.o: $(UI_HEADERS) $(K32)/io.h
-$(BUILD)/fs.sdk.o: $(K32)/sdk/fs.c $(K32)/sdk/fs.h $(K32)/io.h | $(BUILD)
+$(BUILD)/fs.sdk.o: $(K32)/sdk/fs.c $(K32)/sdk/fs.h $(K32)/io.h Makefile | $(BUILD)
 	$(CC) $(CFLAGS) -m32 -c $< -o $@
-$(BUILD)/boot-settings.o: $(K32)/boot-settings.c $(K32)/boot-settings.h | $(BUILD)
+$(BUILD)/boot-settings.o: $(K32)/boot-settings.c $(K32)/boot-settings.h Makefile | $(BUILD)
 	$(CC) $(CFLAGS) -m32 -c $< -o $@
 $(BUILD)/settings.elf: $(BUILD)/settings.app.o $(BUILD)/boot-settings.o $(BUILD)/fs.sdk.o $(BUILD)/io.sdk.o $(BUILD)/libc.sdk.o $(BUILD)/sdk.o $(BUILD)/i18n.o $(BUILD)/menu.o $(BUILD)/menu-draw.o $(BUILD)/widgets.o $(BUILD)/widgets-draw.o $(BUILD)/crt.o $(K32)/sdk/app.ld
 	ld -m elf_i386 --gc-sections -T $(K32)/sdk/app.ld $(filter %.o,$^) -o $@
@@ -317,19 +317,19 @@ settings-test: $(BUILD)/test-settings
 	$(BUILD)/test-settings
 .PHONY: settings-test
 
-$(BUILD)/preferences.o: sdk/preferences.c sdk/preferences.h | $(BUILD)
+$(BUILD)/preferences.o: sdk/preferences.c sdk/preferences.h Makefile | $(BUILD)
 	$(CC) $(CFLAGS) -m32 -c $< -o $@
 $(BUILD)/desktop.elf: $(BUILD)/io.sdk.o $(BUILD)/preferences.o
 $(BUILD)/editor.elf $(BUILD)/settings.elf $(BUILD)/words.elf: $(BUILD)/preferences.o
 $(BUILD)/editor.elf $(BUILD)/image.elf: $(BUILD)/fs.sdk.o
 
-$(BUILD)/layout.o: layout.c layout.h | $(BUILD)
+$(BUILD)/layout.o: layout.c layout.h Makefile | $(BUILD)
 	$(CC) $(CFLAGS) -m32 -c $< -o $@
 $(BUILD)/desktop.elf: $(BUILD)/layout.o
 
 $(addprefix $(BUILD)/,driver.o clients.o client-policy.o sessions.o loader.broker.o elf.broker.o services.broker.o services-dos.broker.o hardware.o memory.o cirrus.o dos.o core.o client.o verified-disk.o image-clipboard.native.o proof.o document.o surface.native.o video-policy.o): Makefile
 
-$(BUILD)/window-ui.o: sdk/window-ui.c sdk/window-ui.h | $(BUILD)
+$(BUILD)/window-ui.o: sdk/window-ui.c sdk/window-ui.h Makefile | $(BUILD)
 	$(CC) $(CFLAGS) -m32 -c $< -o $@
 $(BUILD)/editor.elf $(BUILD)/image.elf: $(BUILD)/window-ui.o
 

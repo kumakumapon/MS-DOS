@@ -2,6 +2,55 @@
 #include "text.h"
 static unsigned limit(unsigned top,unsigned total,unsigned rows){unsigned max=total>rows?total-rows:0;return top>max?max:top;}
 int kw_inside(KwRect r,int x,int y){return x>=r.x&&y>=r.y&&x-r.x<r.w&&y-r.y<r.h;}
+/* Reusable for a row, column or nested grid. Share the rounding remainder
+ * between cells so both edges line up after an odd-pixel resize. */
+KwRect kw_cell(KwRect r,unsigned cols,unsigned rows,unsigned index){
+ if(!cols||!rows||index/cols>=rows||r.w<0||r.h<0||
+    cols>(unsigned)(r.w+4)/5||rows>(unsigned)(r.h+4)/5)return (KwRect){0};
+ unsigned x=index%cols,y=index/cols,w=r.w+4,h=r.h+4;
+ unsigned left=x*w/cols,top=y*h/rows;
+ return (KwRect){r.x+(int)left,r.y+(int)top,(x+1)*w/cols-left-4,(y+1)*h/rows-top-4};
+}
+static int index_of(const KwPanel *p,unsigned id){
+ for(unsigned i=0;i<p->count;i++)if(p->items[i].id==id)return (int)i;
+ return -1;
+}
+int kw_add(KwPanel *p,KwRect r,unsigned id,const char *label,unsigned role,int disabled){
+ if(!id||id>0x7fffffffu||p->count>=KW_PANEL_LIMIT||index_of(p,id)>=0||
+    r.x<0||r.y<0||r.w<12||r.h<(label?18:1))return p->error=-22;
+ p->items[p->count++]=(KwItem){r,label,id,role,!!disabled,!label};
+ return 0;
+}
+static int advance(KwPanel *p,int from,int reverse){
+ for(unsigned step=0;step<p->count;step++){
+  if(reverse)from=from<=0?(int)p->count-1:from-1;
+  else from=from+1==(int)p->count?0:from+1;
+  if(!p->items[from].disabled){p->focus=p->items[from].id;return KW_MOVED;}
+ }
+ p->focus=0;return 0;
+}
+void kw_resolve(KwPanel *p){
+ int i=index_of(p,p->focus);
+ if(p->focus&&(i<0||p->items[i].disabled))advance(p,i,0);
+}
+/* Return a control ID, KW_MOVED for navigation, or zero for app input.
+ * The compositor supplies mouse IDs. A stale or disabled target is inert. */
+int kw_panel_event(KwPanel *p,const KgEvent *e){
+ int mouse=e->type==KG_MOUSE&&(e->key&1);
+ if(p->error||(!mouse&&e->type!=KG_KEY))return 0;
+ if(mouse&&!e->control){
+  for(unsigned j=0;j<p->count;j++){
+   KwItem *item=&p->items[j];
+   if(item->field&&!item->disabled&&kw_inside(item->bounds,e->x,e->y)){p->focus=item->id;break;}
+  }
+  return 0;
+ }
+ int i=index_of(p,mouse?e->control:p->focus);
+ if(!mouse&&e->key==9)return advance(p,i,e->control&KG_MOD_SHIFT);
+ if(i<0||p->items[i].disabled||p->items[i].field)return 0;
+ if(mouse)p->focus=e->control;
+ return mouse||e->key==13||e->key==' '?(int)p->focus:0;
+}
 int kw_focus(KwFocus *f,const KgEvent *e){if(e->type!=KG_KEY||e->key!=9||!f->count)return 0;f->current=(f->current+((e->control&KG_MOD_SHIFT)?f->count-1:1))%f->count;return 1;}
 int kw_insert(KwInput *v,const char *s,unsigned n){
  if(v->length>=KW_INPUT_BYTES||n>KW_INPUT_BYTES-1-v->length||!kt_valid(s,n,0))return 0;
