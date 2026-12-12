@@ -4,6 +4,7 @@
 #include <string.h>
 #include <stdlib.h>
 #include "sdk/ime.h"
+#include "sdk/ime-field.h"
 #include "sdk/editor.h"
 #include "sdk/widgets.h"
 #include "sdk/text.h"
@@ -18,6 +19,19 @@ int main(int argc,char **argv){
  assert(argc==2);FILE *f=fopen(argv[1],"rb");assert(f);unsigned n=fread(bytes,1,sizeof bytes,f);assert(feof(f));assert(!fclose(f));
  assert(!ki_dictionary(&dict,bytes,n));assert(dict.entries>=1024&&dict.entries<=4096);
  KiIme v=fresh(KI_ROMAJI);
+ {
+ KwInput field={0};KgEvent key={.type=KG_KEY};
+ for(const char *s="gazou";*s;s++){key.key=*s;assert(kw_ime_key(&field,&v,&key,&dict,0,4)==1);}
+ key.key=' ';assert(kw_ime_key(&field,&v,&key,&dict,0,4)==1&&v.selecting);
+ key.key='1';assert(kw_ime_key(&field,&v,&key,&dict,0,4)==1&&!v.selected);
+ key.key=13;assert(kw_ime_key(&field,&v,&key,&dict,0,4)==2&&!ki_active(&v)&&!strcmp(field.text,"画像"));
+ memset(field.text,'x',62);field.text[62]=0;field.length=field.cursor=62;
+ KwInput before=field;type(&v,"gazou");assert(ki_convert(&v,&dict)>0);
+ assert(kw_ime_key(&field,&v,&key,&dict,0,4)==1&&!memcmp(&before,&field,sizeof field));
+ assert(v.selecting&&!strcmp(ki_result(&v),"画像")&&v.note);
+ field=(KwInput){0};assert(kw_ime_commit(&field,&v)==2&&!strcmp(field.text,"画像"));
+ }
+ v=fresh(KI_ROMAJI);
  type(&v,"gazou");assert(ki_convert(&v,&dict)>0&&!strcmp(ki_result(&v),"画像"));
  ki_clear(&v);type(&v,"fukkyuu");assert(ki_convert(&v,&dict)>0&&!strcmp(ki_result(&v),"復旧"));ki_clear(&v);
  type(&v,"nihongo");expect(&v,"にほんご");assert(ki_convert(&v,&dict)>0);assert(!strcmp(ki_result(&v),"日本語"));

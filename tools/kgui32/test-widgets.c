@@ -35,8 +35,56 @@ static void panel_test(void){
  for(unsigned i=1;i<=KW_PANEL_LIMIT;i++)assert(!kw_add(&p,a,i,"Key",0,0));
  assert(kw_add(&p,a,99,"Overflow",0,0)<0&&p.count==KW_PANEL_LIMIT);
 }
+static int compare(const void *ctx,unsigned a,unsigned b,unsigned col){
+ const int *scores=ctx;assert(col==1);
+ return scores[a]-scores[b];
+}
+static void advanced_controls(void){
+ KwPanel p={.focus=1};
+ KwRect r={8,8,300,32};
+ assert(!kw_choice(&p,kw_cell(r,4,1,0),1,"Edit",KW_TAB,1,0));
+ assert(!kw_choice(&p,kw_cell(r,4,1,1),2,"Other",KW_TAB,0,1));
+ assert(!kw_choice(&p,kw_cell(r,4,1,2),3,"Table",KW_TAB,0,0));
+ assert(!kw_choice(&p,kw_cell(r,4,1,3),4,"Show",KW_CHECKBOX,0,0));
+ KgEvent e={.type=KG_KEY,.key=259};
+ assert(kw_panel_event(&p,&e)==3&&p.focus==3);
+ assert(kw_panel_event(&p,&e)==KW_MOVED&&p.focus==3);
+ e.key=258;assert(kw_panel_event(&p,&e)==1);
+ e=(KgEvent){.type=KG_MOUSE,.control=2,.key=1};assert(!kw_panel_event(&p,&e)&&p.focus==1);
+ e.control=4;assert(kw_panel_event(&p,&e)==4);
+ e=(KgEvent){.type=KG_KEY,.key=' '};assert(kw_panel_event(&p,&e)==4);
+ KwSlider slider={.last=3};
+ assert(!kw_add(&p,(KwRect){10,48,112,32},5,0,0,0));
+ e=(KgEvent){.type=KG_MOUSE,.key=1,.x=49,.y=62};
+ assert(kw_slider_event(&slider,&p,5,&e)&&p.focus==5&&slider.value==1&&slider.dragging);
+ e.type=KG_POINTER;e.x=900;assert(kw_slider_event(&slider,&p,5,&e)&&slider.value==3);
+ e.x=-10;assert(kw_slider_event(&slider,&p,5,&e)&&!slider.value);
+ e.key=0;assert(!kw_slider_event(&slider,&p,5,&e)&&!slider.dragging);
+ e=(KgEvent){.type=KG_KEY,.key=261};
+ assert(kw_slider_event(&slider,&p,5,&e)&&slider.value==3);
+ e.key=258;assert(kw_slider_event(&slider,&p,5,&e)&&slider.value==2);
+ e.key=260;assert(kw_slider_event(&slider,&p,5,&e)&&!slider.value);
+ e.key=259;assert(kw_slider_event(&slider,&p,5,&e)&&slider.value==1);
+ slider.dragging=1;e=(KgEvent){.type=KG_FOCUS};assert(!kw_slider_event(&slider,&p,5,&e)&&!slider.dragging);
+ slider.dragging=1;e.type=KG_RESIZE;assert(!kw_slider_event(&slider,&p,5,&e)&&!slider.dragging);
+ KwTable table={.list={.count=5,.selected=2}};
+ unsigned order[]={0,1,2,3,4};const int scores[]={4,3,1,3,2};
+ kw_table_layout(&table,(KwRect){4,36,200,48},24);
+ assert(table.list.rows==2&&table.list.top==1);
+ kw_table_sort(&table,order,1,compare,scores);
+ assert(!memcmp(order,(unsigned[]){2,4,1,3,0},sizeof order)&&table.list.selected==0);
+ kw_table_sort(&table,order,1,compare,scores);
+ assert(!memcmp(order,(unsigned[]){0,1,3,4,2},sizeof order)&&table.list.selected==4&&table.list.top==3);
+ kw_table_sort(&table,order,0,compare,scores);
+ assert(table.descending&&table.list.selected==4);
+ kw_table_layout(&table,(KwRect){4,36,200,48},24);
+ e=(KgEvent){.type=KG_MOUSE,.key=1,.x=12,.y=44};
+ assert(!kw_table_event(&table,&e,0)&&table.list.selected==4);
+ assert(kw_table_event(&table,&e,1)&&table.list.selected==3);
+ kw_table_layout(&table,(KwRect){4,36,200,400},16);assert(table.list.rows==9);
+}
 int main(void){
- panel_test();
+ panel_test();advanced_controls();
  KwInput input={0};KgEvent e={.type=KG_KEY,.key='b'};
  assert(kw_input(&input,&e)==2);e.key=260;assert(kw_input(&input,&e)==1);e.key='a';kw_input(&input,&e);
  assert(!strcmp(input.text,"ab")&&input.cursor==1);e.key=264;kw_input(&input,&e);assert(!strcmp(input.text,"a"));

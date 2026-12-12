@@ -21,6 +21,10 @@ int kw_add(KwPanel *p,KwRect r,unsigned id,const char *label,unsigned role,int d
  p->items[p->count++]=(KwItem){r,label,id,role,!!disabled,!label};
  return 0;
 }
+int kw_choice(KwPanel *p,KwRect r,unsigned id,const char *label,unsigned kind,int selected,int disabled){
+ if(!label||(kind!=KW_CHECKBOX&&kind!=KW_TAB)||(kind==KW_CHECKBOX&&r.w<36))return p->error=-22;
+ return kw_add(p,r,id,label,kind+!!selected,disabled);
+}
 static int advance(KwPanel *p,int from,int reverse){
  for(unsigned step=0;step<p->count;step++){
   if(reverse)from=from<=0?(int)p->count-1:from-1;
@@ -48,8 +52,85 @@ int kw_panel_event(KwPanel *p,const KgEvent *e){
  int i=index_of(p,mouse?e->control:p->focus);
  if(!mouse&&e->key==9)return advance(p,i,e->control&KG_MOD_SHIFT);
  if(i<0||p->items[i].disabled||p->items[i].field)return 0;
+ if(!mouse&&(p->items[i].role&~1u)==KW_TAB&&(e->key==258||e->key==259)){
+  int step=e->key==258?-1:1;
+  for(i+=step;i>=0&&(unsigned)i<p->count&&(p->items[i].role&~1u)==KW_TAB;i+=step){
+   if(!p->items[i].disabled)return (int)(p->focus=p->items[i].id);
+  }
+  return KW_MOVED;
+ }
  if(mouse)p->focus=e->control;
  return mouse||e->key==13||e->key==' '?(int)p->focus:0;
+}
+int kw_slider_event(KwSlider *s,KwPanel *p,unsigned id,const KgEvent *e){
+ int i=index_of(p,id);
+ if(i<0||p->error||p->items[i].disabled||!p->items[i].field||!s->last||s->last>65535||
+    e->type==KG_RESIZE||(e->type==KG_FOCUS&&!e->key)){
+  s->dragging=0;return 0;
+ }
+ if(e->type==KG_KEY&&p->focus==id){
+  s->dragging=0;
+  switch(e->key){
+   case 258:if(s->value)s->value--;break;
+   case 259:if(s->value<s->last)s->value++;break;
+   case 260:s->value=0;break;
+   case 261:s->value=s->last;break;
+   default:return 0;
+  }
+  return 1;
+ }
+ if(e->type!=KG_MOUSE&&e->type!=KG_POINTER)return 0;
+ if(!(e->key&1)){s->dragging=0;return 0;}
+ KwRect r=p->items[i].bounds;
+ if(e->type==KG_MOUSE)s->dragging=!e->control&&kw_inside(r,e->x,e->y);
+ if(!s->dragging||r.w<=12)return 0;
+ p->focus=id;
+ int offset=e->x-r.x-6,travel=r.w-12;
+ s->value=offset<=0?0:offset>=travel?s->last:((unsigned)offset*s->last+travel/2)/travel;
+ return 1;
+}
+
+void kw_table_layout(KwTable *t,KwRect r,unsigned line_height){
+ KwList *l=&t->list;
+ l->line_height=line_height?line_height:16;
+ l->rows=r.h>0?(unsigned)r.h/l->line_height:0;
+ /* Two text commands per row leave room for controls in a legacy frame. */
+ if(l->rows>9){l->rows=9;l->line_height=r.h/9;}
+ t->body=(KwRect){r.x,r.y,r.w-24,(int)(l->rows*l->line_height)};
+ kw_reveal(l);
+ t->scroll.r=(KwRect){r.x+r.w-20,r.y,20,(int)(l->rows*l->line_height)};
+ t->scroll.total=l->count;t->scroll.rows=l->rows;t->scroll.top=l->top;
+}
+/* A zero column reapplies the current order after filtering/enumeration. */
+void kw_table_sort(KwTable *t,unsigned *order,unsigned column,KwCompare cmp,const void *ctx){
+ KwList *l=&t->list;
+ if(column){
+  t->descending=t->column==column?!t->descending:0;
+  t->column=column;
+ }
+ if(!t->column||!l->count)return;
+ unsigned selected=order[l->selected<l->count?l->selected:0];
+ for(unsigned i=1;i<l->count;i++){
+  unsigned row=order[i],j=i;
+  while(j){
+   int c=cmp(ctx,order[j-1],row,t->column);
+   if(t->descending?c>=0:c<=0)break;
+   order[j]=order[j-1];j--;
+  }
+  order[j]=row;
+ }
+ for(unsigned i=0;i<l->count;i++)if(order[i]==selected){l->selected=i;break;}
+ t->scroll.dragging=0;kw_reveal(l);
+}
+int kw_table_event(KwTable *t,const KgEvent *e,int focused){
+ KwList *l=&t->list;
+ if(kw_scroll(&t->scroll,e)){
+  l->top=t->scroll.top;
+  if(l->selected<l->top||l->selected>=l->top+l->rows)l->selected=l->top;
+  return 1;
+ }
+ if(!focused||!l->rows)return 0;
+ return kw_list(l,t->body,e);
 }
 int kw_focus(KwFocus *f,const KgEvent *e){if(e->type!=KG_KEY||e->key!=9||!f->count)return 0;f->current=(f->current+((e->control&KG_MOD_SHIFT)?f->count-1:1))%f->count;return 1;}
 int kw_insert(KwInput *v,const char *s,unsigned n){

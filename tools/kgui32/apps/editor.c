@@ -8,6 +8,7 @@
 #include "../sdk/recovery.h"
 #include "../sdk/text.h"
 #include "../sdk/ime.h"
+#include "../sdk/ime-field.h"
 #include "../sdk/ime-store.h"
 #include "ui-editor.h"
 static KeDocument doc;static KpPicker picker;static KrRecovery recovery;
@@ -110,9 +111,12 @@ static unsigned ime_rows(void){
  unsigned n=(height-112)/20;return n>6?6:n?n:1;
 }
 static void ime_commit(void){
- char text[KI_TEXT+1];int bytes=ki_commit_text(&ime,text);if(bytes<=0)return;const char *s=text;unsigned n=(unsigned)bytes;
- if(ime_target){if(!kw_insert(ime_target==1?&find_text:&replace_text,s,n)){ime.note="Field limit: 63 bytes / input kept";return;}}
- else if(ke_replace(&doc,s,n)<0){ime.note="Document limit: 64 KiB / input kept";return;}
+ if(ime_target){
+  if(kw_ime_commit(ime_target==1?&find_text:&replace_text,&ime)==2)drag=mark=0;
+  return;
+ }
+ char text[KI_TEXT+1];int bytes=ki_commit_text(&ime,text);if(bytes<=0)return;
+ if(ke_replace(&doc,text,(unsigned)bytes)<0){ime.note="Document limit: 64 KiB / input kept";return;}
  ki_clear(&ime);drag=mark=0;
 }
 static int ime_event(const KgEvent *e){
@@ -428,20 +432,16 @@ static int draw_content(void){
  unsigned w=kg_width(),h=kg_height();kg_begin();kg_rect(0,0,w,h,0xffffff);
  if(mode==2||mode==4){
   dialog_begin(mode==2?802:812);
-  KwRect row={8,64,w-16,36};
+  KwRect area={8,64,w-16,76};
   if(mode==2){
    kg_label(8,8,"Unsaved text",DESKTOP_COLOR_INK);
    kw_label(8,32,"Save before continuing?",(w-16)/8,DESKTOP_COLOR_INK);
-   kw_add(&dialog,kw_cell(row,2,1,0),803,KU("Save"),KW_PRIMARY,0);
-   kw_add(&dialog,kw_cell(row,2,1,1),801,KU("Discard"),KW_DANGER,0);
   }else{
    kw_label(8,8,"Replace workspace file?",(w-16)/8,DESKTOP_COLOR_INK);
    kg_text(8,32,save_request.name,DESKTOP_COLOR_INK);
-   kw_add(&dialog,row,811,KU("Replace"),KW_DANGER,0);
   }
-  row.y+=40;
-  kw_add(&dialog,row,mode==2?802:812,KU("Cancel"),KW_SECONDARY,0);
-  return dialog_present();
+  int error=kw_confirm(&dialog,area,mode==2?803:811,mode==2?801:0,mode==2?802:812);
+  return error?error:kg_present();
  }
  kw_draw_dialog(w,h,"Editor",message);if(recovery_suggested)kg_button(627,8,4,104,24,"Recovery");return kg_present();
 }

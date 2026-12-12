@@ -50,7 +50,10 @@ int kw_paint(KwPanel *p){
 }
 int kw_draw_button(KwRect r,unsigned id,const char *text,unsigned role,unsigned state){
  if(r.w<12||r.h<18)return -22;
- char label[48];int n=fit_text(label,text,(r.w-4)/8);
+ int option=role>=KW_CHECKBOX&&role<=KW_TAB+1;
+ int inset=option&&role<KW_TAB&&!(state&KW_DISABLED)?20:0;
+ if(r.w<inset+12)return -22;
+ char label[48];int n=fit_text(label,text,(r.w-4-inset)/8);
  /* A focused button still costs one command in a legacy 40-command frame. */
  unsigned fill=state&PANEL_FOCUS?(role==KW_DANGER?DESKTOP_COLOR_FOCUS_DANGER:DESKTOP_COLOR_FOCUS_BUTTON):desktop_button_fill(role,state);
  int error;
@@ -58,12 +61,50 @@ int kw_draw_button(KwRect r,unsigned id,const char *text,unsigned role,unsigned 
   error=kg_rect(r.x,r.y,r.w,r.h,fill);
   if(!error)error=kg_text(r.x+(r.w-(int)kg_text_width(label,n,KG_FONT_ROM))/2,r.y+(r.h-16)/2,label,DESKTOP_COLOR_MUTED);
  }else{
+  if(option)fill=DESKTOP_OPTION_BASE+(role-KW_CHECKBOX)+((state&PANEL_FOCUS)?DESKTOP_OPTION_FOCUS:0);
   error=kg_button_color(id,r.x,r.y,r.w,r.h,label,fill);
  }
  if(!error&&(state&KW_FOCUSED))kw_draw_focus(r);
  return error;
 }
 
+void kw_draw_slider(KwRect r,const KwSlider *s,int focused){
+ if(r.w<=12||r.h<18||!s->last||s->last>65535)return;
+ unsigned v=s->value>s->last?s->last:s->value;
+ int x=r.x+(r.w-12)*v/s->last;
+ kg_rect(r.x+6,r.y+r.h/2-2,r.w-12,4,DESKTOP_COLOR_BORDER);
+ if(x>r.x)kg_rect(r.x+6,r.y+r.h/2-2,x-r.x,4,DESKTOP_COLOR_ACCENT);
+ kg_rect(x,r.y+3,12,r.h-6,focused?DESKTOP_COLOR_FOCUS:DESKTOP_COLOR_INK);
+ kg_rect(x+4,r.y+6,4,r.h-12,DESKTOP_COLOR_ON_ACCENT);
+ if(focused)kg_rect(r.x,r.y+r.h-2,r.w,2,DESKTOP_COLOR_FOCUS);
+}
+void kw_table_header(KwPanel *p,KwRect r,KwTable *t,unsigned first,const char *a,const char *b){
+ for(unsigned i=0;i<2;i++){
+  KwRect cell=kw_cell(r,2,1,i);int active=t->column==i+1;
+  char *s=t->headings[i];
+  unsigned n=fit_text(s,i?b:a,45);
+  if(active){s[n++]=' ';s[n++]=t->descending?'v':'^';s[n]=0;}
+  kw_add(p,cell,first+i,s,active?KW_PRIMARY:KW_SECONDARY,0);
+ }
+}
+void kw_table_selection(const KwTable *t,int focused){
+ const KwList *l=&t->list;
+ if(!l->count||l->selected<l->top||l->selected>=l->top+l->rows)return;
+ int y=t->body.y+(l->selected-l->top)*l->line_height;
+ kg_rect(t->body.x,y,t->body.w,l->line_height,DESKTOP_COLOR_HIGHLIGHT);
+ if(focused)kg_rect(t->body.x,y,3,l->line_height,DESKTOP_COLOR_FOCUS);
+}
+int kw_confirm(KwPanel *p,KwRect area,unsigned accept,unsigned discard,unsigned cancel){
+ kw_reset(p);
+ if(!p->focus)p->focus=cancel;
+ KwRect line=kw_cell(area,1,2,0);
+ if(discard){
+  kw_add(p,kw_cell(line,2,1,0),accept,KU("Save"),KW_PRIMARY,0);
+  kw_add(p,kw_cell(line,2,1,1),discard,KU("Discard"),KW_DANGER,0);
+ }else kw_add(p,line,accept,KU("Replace"),KW_DANGER,0);
+ kw_add(p,kw_cell(area,1,2,1),cancel,KU("Cancel"),KW_SECONDARY,0);
+ return kw_paint(p);
+}
 void kw_draw_input(KwRect r,const KwInput *v,int focus){
  if(r.w<20||r.h<22)return;
  int edge=focus?DESKTOP_FOCUS_WIDTH:1;

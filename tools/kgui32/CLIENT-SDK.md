@@ -98,6 +98,38 @@ The panel is local to the client. Existing frame limits, command formats
 and button hit testing are unchanged. The bundled freestanding i386
 programs use a four-byte stack boundary in every 32-bit compilation unit.
 They link only the matching runtime, without system libraries or SSE.
+Selected clients use link-time optimization to fit on the complete FD.
+Shared objects include machine code for consumers that still use ld.
+
+### D7 controls
+
+- Register a checkbox or a tab with `kw_choice`. Keep the current value
+  in the app model and update it when the panel returns the ID. Place a
+  tab group in consecutive slots. Left and Right activate adjacent enabled
+  tabs. The selected indicator and the keyboard focus mark are distinct.
+- Register a slider as a null-label field and pass events to
+  `kw_slider_event` before processing the panel and canvas. Use a last
+  step in 1..65535. Draw the same bounds with `kw_draw_slider`. A press
+  captures movement up to release, resize or focus loss. Arrow keys move
+  one step and Home/End select the limits. Images maps the four positions
+  to 50%, 100%, 200% and 400% without resampling the saved pixels.
+- For a two-column `KwTable`, fill the row-ID array and set `list.count`.
+  Call `kw_table_layout` on every frame and register `table.body` as a
+  field. `kw_table_header` uses two consecutive button IDs. Pass column
+  1 or 2 to `kw_table_sort` on activation, or 0 to reapply the current
+  order after enumeration. The sort keeps the selected ID. The caller
+  draws the cells over `kw_table_selection` and draws `table.scroll`.
+  `kw_table_event` handles selection and scrolling. Two cells per row
+  and at most nine visible rows keep Save As within the 40-command limit.
+- Pair a `KwInput` with `KiIme` from `sdk/ime-field.h`. Give the active
+  composition priority over the panel. `kw_ime_key` returns 0 for
+  unhandled events, 1 for a consumed key and 2 for a successful edit.
+  Pass the visible candidate count per page for number keys.
+  `kw_ime_commit` inserts a whole Shift-JIS sequence. When it cannot fit
+  in the 63-byte field the text and the pending conversion remain intact.
+- Use a separate `KwPanel` for `kw_confirm`. Reset focus to the Cancel
+  ID each time the dialog opens. Supply a discard ID for Save/Discard/Cancel
+  or zero for Replace/Cancel. Only explicit acceptance may write to disk.
 
 No per-pixel traps are used. Frames are retained by the server and remain
 available during movement, occlusion and minimize. Hidden clients continue
