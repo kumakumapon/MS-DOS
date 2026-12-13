@@ -2,6 +2,7 @@
 #ifndef KGUI_WIDGETS_H
 #define KGUI_WIDGETS_H
 #include "protocol.h"
+#include "i18n.h"
 #include "../../desktop-style.h"
 #define KW_VERSION 2
 #define KW_INPUT_BYTES 64
@@ -20,7 +21,18 @@ static inline void kw_reset(KwPanel *p){p->count=0;p->error=0;}
 KwRect kw_cell(KwRect,unsigned columns,unsigned rows,unsigned index);
 /* Choice controls keep the application value outside the view. A tab group
  * is a contiguous run of tabs in a panel. */
-enum { KW_CHECKBOX=16, KW_TAB=18 };
+enum { KW_CHECKBOX=16, KW_TAB=18, KW_RADIO=24, KW_SWITCH=26 };
+/* ID zero is a grid. One column stacks rows, one row arranges siblings.
+ * Each grid owns a four-pixel gap. Nodes and labels belong to the caller. */
+typedef struct KwNode {
+ unsigned id;
+ unsigned char role,disabled;
+ const char *label;
+ const struct KwNode *children;
+ unsigned char columns,count,padding;
+} KwNode;
+#define KW_GRID(cols,pad,items) {.children=(items),.columns=(cols),.count=sizeof(items)/sizeof *(items),.padding=(pad)}
+int kw_layout(KwPanel *,KwRect,const KwNode *,const KuPair *,unsigned);
 int kw_choice(KwPanel *,KwRect,unsigned,const char *,unsigned kind,int selected,int disabled);
 int kw_add(KwPanel *,KwRect,unsigned,const char *,unsigned role,int disabled);
 void kw_resolve(KwPanel *);

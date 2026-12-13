@@ -6,11 +6,11 @@ NATIVE := $(CFLAGS) -flto -mregparm=3 -m16 -mpreferred-stack-boundary=2 -mincomi
 # All PM32 units here are freestanding i386, soft-float and linked without
 # system libraries. Keep 4-byte stack alignment throughout each executable.
 # Avoiding 16-byte call padding leaves room on the full FD for the shared UI.
-CFLAGS += -fomit-frame-pointer -mpreferred-stack-boundary=2 -mincoming-stack-boundary=2
+CFLAGS += -fno-inline-functions-called-once -fomit-frame-pointer -mpreferred-stack-boundary=2 -mincoming-stack-boundary=2
 # Keep client code compact enough for the complete FD. The same SDK objects
 # also feed the non-LTO desktop and probes built by the plain ELF linker.
-CLIENT_MODULES = sdk widgets widgets-draw picker i18n ime ime-field ime-user ime-store \
-                menu menu-draw recovery editor-model bitmap preferences boot-settings \
+CLIENT_MODULES = sdk widget-layout widgets widgets-draw picker i18n ime ime-field ime-user ime-store \
+                menu menu-draw menu-popup recovery editor-model bitmap preferences boot-settings \
                 calculator-core client-core workspace-policy workspace-services \
                 io.sdk libc.sdk fs.sdk window-ui
 $(BUILD)/%.app.o $(addprefix $(BUILD)/,$(addsuffix .o,$(CLIENT_MODULES))): private CFLAGS += -flto -ffat-lto-objects
@@ -133,8 +133,8 @@ $(BUILD)/directory-test.elf: $(BUILD)/directory-test.app.o $(BUILD)/crt.o $(K32)
 $(BUILD)/KGDIRBAD.EXE: $(BUILD)/directory-test.elf $(K32)/package.py
 	python3 $(K32)/package.py $< $@ --abi 257 --features 103 --client --compact
 all: $(BUILD)/KGDIRBAD.EXE
-$(BUILD)/test-widgets: test-widgets.c sdk/widgets.c sdk/widgets.h sdk/text.h | $(BUILD)
-	$(CC) -Wall -Wextra -Werror test-widgets.c sdk/widgets.c -o $@
+$(BUILD)/test-widgets: test-widgets.c sdk/layout.c sdk/widgets.c sdk/i18n.c sdk/widgets.h sdk/text.h | $(BUILD)
+	$(CC) -Wall -Wextra -Werror test-widgets.c sdk/layout.c sdk/widgets.c sdk/i18n.c -o $@
 
 $(BUILD)/KGDIRNO.EXE: $(BUILD)/directory-test.elf $(K32)/package.py
 	python3 $(K32)/package.py $< $@ --abi 257 --features 39 --client --compact
@@ -241,8 +241,8 @@ $(BUILD)/KGBITBAD.EXE: $(BUILD)/bitmap-test.elf $(K32)/package.py
 	python3 $(K32)/package.py $< $@ --abi 257 --features 39 --client --compact
 all: $(BUILD)/KGBITBAD.EXE
 
-$(BUILD)/test-image-ui: test-image-ui.c apps/image.c sdk/picker.c sdk/picker.h sdk/widgets.h client-policy.c document.c $(K32)/services.c sdk/widgets.c sdk/widgets-draw.c sdk/menu-draw.c sdk/menu.h sdk/stopwatch.h ../desktop-style.h | $(BUILD)
-	$(CC) -I$(BUILD) -Wall -Wextra -Werror -Wno-pointer-to-int-cast -Wno-int-to-pointer-cast -ffunction-sections -fdata-sections -fsanitize=address,undefined test-image-ui.c sdk/picker.c client-policy.c document.c $(K32)/services.c sdk/widgets.c sdk/widgets-draw.c sdk/menu-draw.c $(wildcard sdk/i18n.c) -Wl,--gc-sections -o $@
+$(BUILD)/test-image-ui: test-image-ui.c apps/image.c sdk/picker.c sdk/picker.h sdk/widgets.h client-policy.c document.c $(K32)/services.c sdk/widgets.c sdk/widgets-draw.c sdk/menu.c sdk/menu-draw.c sdk/menu.h sdk/stopwatch.h ../desktop-style.h | $(BUILD)
+	$(CC) -I$(BUILD) -Wall -Wextra -Werror -Wno-pointer-to-int-cast -Wno-int-to-pointer-cast -ffunction-sections -fdata-sections -fsanitize=address,undefined test-image-ui.c sdk/picker.c client-policy.c document.c $(K32)/services.c sdk/widgets.c sdk/widgets-draw.c sdk/menu.c sdk/menu-draw.c $(wildcard sdk/i18n.c) -Wl,--gc-sections -o $@
 test-image-ui-run: $(BUILD)/test-image-ui
 	$(BUILD)/test-image-ui
 test: test-image-ui-run
@@ -292,6 +292,9 @@ all: $(BUILD)/KGWORDS.EXE
 # Shared touch/keyboard menu remains inside each CPL3 client.
 $(BUILD)/menu.o: sdk/menu.c sdk/menu.h sdk/protocol.h ../desktop-style.h Makefile | $(BUILD)
 	$(CC) $(CFLAGS) -m32 -c $< -o $@
+$(BUILD)/menu-popup.o: sdk/menu-popup.c sdk/menu.h sdk/kgui.h $(UI_HEADERS) Makefile | $(BUILD)
+	$(CC) $(CFLAGS) -m32 -c $< -o $@
+$(BUILD)/editor.elf $(BUILD)/image.elf $(BUILD)/files.elf $(BUILD)/words.elf: $(BUILD)/menu-popup.o
 $(BUILD)/menu-draw.o: sdk/menu-draw.c sdk/menu.h ../desktop-style.h $(UI_HEADERS) Makefile | $(BUILD)
 	$(CC) $(CFLAGS) -m32 -c $< -o $@
 $(BUILD)/calculator.elf $(BUILD)/clock.elf $(BUILD)/files.elf $(BUILD)/editor.elf $(BUILD)/image.elf $(BUILD)/words.elf: $(BUILD)/menu.o $(BUILD)/menu-draw.o $(BUILD)/widgets.o $(BUILD)/widgets-draw.o
@@ -315,7 +318,9 @@ $(BUILD)/fs.sdk.o: $(K32)/sdk/fs.c $(K32)/sdk/fs.h $(K32)/io.h Makefile | $(BUIL
 	$(CC) $(CFLAGS) -m32 -c $< -o $@
 $(BUILD)/boot-settings.o: $(K32)/boot-settings.c $(K32)/boot-settings.h Makefile | $(BUILD)
 	$(CC) $(CFLAGS) -m32 -c $< -o $@
-$(BUILD)/settings.elf: $(BUILD)/settings.app.o $(BUILD)/boot-settings.o $(BUILD)/fs.sdk.o $(BUILD)/io.sdk.o $(BUILD)/libc.sdk.o $(BUILD)/sdk.o $(BUILD)/i18n.o $(BUILD)/menu.o $(BUILD)/menu-draw.o $(BUILD)/widgets.o $(BUILD)/widgets-draw.o $(BUILD)/crt.o $(K32)/sdk/app.ld
+$(BUILD)/widget-layout.o: sdk/layout.c sdk/widgets.h Makefile | $(BUILD)
+	$(CC) $(CFLAGS) -m32 -c $< -o $@
+$(BUILD)/settings.elf: $(BUILD)/widget-layout.o $(BUILD)/settings.app.o $(BUILD)/boot-settings.o $(BUILD)/fs.sdk.o $(BUILD)/io.sdk.o $(BUILD)/libc.sdk.o $(BUILD)/sdk.o $(BUILD)/i18n.o $(BUILD)/menu.o $(BUILD)/menu-draw.o $(BUILD)/widgets.o $(BUILD)/widgets-draw.o $(BUILD)/crt.o $(K32)/sdk/app.ld
 	$(LINK_CLIENT) $(filter %.o,$^) -o $@
 $(BUILD)/KGSET.EXE: $(BUILD)/settings.elf $(K32)/package.py
 	python3 $(K32)/package.py $< $@ --abi 257 --features 295 --client --compact --heap-budget 65536

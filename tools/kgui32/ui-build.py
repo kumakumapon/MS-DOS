@@ -40,13 +40,13 @@ def ui_literals(text, name):
          'kg_button':(5,), 'kw_draw_dialog':(2,3)}
  if name=='desktop':labels['button']=(3,)
  if name=='files-manager':labels['button']=(2,)
- if name=='settings':labels.update(button=(4,),preference_button=(4,))
+ if name=='settings':labels.update(button=(4,),OPTION=(2,),CONTROL=(2,),preferences_layout=(2,))
  if name=='image':labels['image_button']=(5,)
  keys=set()
  for call,args in calls(text,labels):
   for i in labels[call]:
    if i<len(args):keys.update(map(json.loads,re.findall(STRING,args[i])))
- for block in re.findall(r'\bKmItem\s+\w+\[\s*\]\s*=\s*\{(.*?)\};',text,re.S):
+ for block in re.findall(r'\b(?:KmItem|KmSection)\s+\w+\[\s*\]\s*=\s*\{(.*?)\};',text,re.S):
   keys.update(map(json.loads,re.findall(r'\{\s*('+STRING+r')\s*,',block)))
  return keys-{''}
 

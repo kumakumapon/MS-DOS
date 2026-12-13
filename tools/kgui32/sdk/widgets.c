@@ -22,7 +22,7 @@ int kw_add(KwPanel *p,KwRect r,unsigned id,const char *label,unsigned role,int d
  return 0;
 }
 int kw_choice(KwPanel *p,KwRect r,unsigned id,const char *label,unsigned kind,int selected,int disabled){
- if(!label||(kind!=KW_CHECKBOX&&kind!=KW_TAB)||(kind==KW_CHECKBOX&&r.w<36))return p->error=-22;
+ if(!label||(kind!=KW_CHECKBOX&&kind!=KW_TAB&&kind!=KW_RADIO&&kind!=KW_SWITCH)||(kind!=KW_TAB&&r.w<36))return p->error=-22;
  return kw_add(p,r,id,label,kind+!!selected,disabled);
 }
 static int advance(KwPanel *p,int from,int reverse){
@@ -52,9 +52,10 @@ int kw_panel_event(KwPanel *p,const KgEvent *e){
  int i=index_of(p,mouse?e->control:p->focus);
  if(!mouse&&e->key==9)return advance(p,i,e->control&KG_MOD_SHIFT);
  if(i<0||p->items[i].disabled||p->items[i].field)return 0;
- if(!mouse&&(p->items[i].role&~1u)==KW_TAB&&(e->key==258||e->key==259)){
+ unsigned group=p->items[i].role&~1u;
+ if(!mouse&&(group==KW_TAB||group==KW_RADIO)&&(e->key==258||e->key==259)){
   int step=e->key==258?-1:1;
-  for(i+=step;i>=0&&(unsigned)i<p->count&&(p->items[i].role&~1u)==KW_TAB;i+=step){
+  for(i+=step;i>=0&&(unsigned)i<p->count&&(p->items[i].role&~1u)==group;i+=step){
    if(!p->items[i].disabled)return (int)(p->focus=p->items[i].id);
   }
   return KW_MOVED;

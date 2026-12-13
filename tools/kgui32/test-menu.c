@@ -3,7 +3,30 @@
 #include "sdk/stopwatch.h"
 #include "sdk/calendar.h"
 static int send(KmMenu *m,unsigned type,unsigned key,unsigned id){KgEvent e={.type=type,.key=key,.control=id,.seconds=123};return km_event(m,&e,168);}
+static void bar_test(void){
+ KmItem items[12];
+ for(unsigned i=0;i<12;i++)items[i]=(KmItem){"Command",KG_KEY,100+i,0};
+ const KmSection groups[]={{"File",0,4},{"Edit",4,8}};
+ KmMenu m={.items=items,.count=12,.enabled=1,.bar=groups,.disabled=1u<<4,.checked=1u<<5};
+ KgEvent e={.type=KG_CONTEXT};
+ assert(km_bar_event(&m,&e,168)==1&&m.open&&!m.section);
+ e=(KgEvent){.type=KG_MOUSE,.key=1,.control=KM_SECTION+2};
+ assert(km_bar_event(&m,&e,168)==1&&m.section==2);
+ KmMenu view=km_page(&m);
+ assert(view.items==items+4&&view.count==8&&view.offset==4&&view.checked==2&&view.disabled==1);
+ e.control=KM_ITEM;assert(km_bar_event(&m,&e,168)==1&&m.open);
+ e.control=KM_ITEM+4;assert(km_bar_event(&m,&e,168)==1&&m.open);
+ e.control=KM_ITEM+6;assert(km_bar_event(&m,&e,168)==1&&m.open);
+ e.control=KM_ITEM+5;assert(km_bar_event(&m,&e,168)==2&&!m.open&&e.key==105);
+ e=(KgEvent){.type=KG_KEY,.key=280};
+ assert(km_bar_event(&m,&e,168)==1&&!m.section&&m.open);
+ e.key=258;assert(km_bar_event(&m,&e,168)==1&&m.section==2);
+ e.key=9;assert(km_bar_event(&m,&e,168)==1&&m.selected==1);
+ e.key=259;assert(km_bar_event(&m,&e,168)==1&&!m.section&&!m.selected);
+ e.key=27;assert(km_bar_event(&m,&e,168)==1&&!m.open);
+}
 int main(void){
+ bar_test();
  KmItem items[KM_MAX];for(unsigned i=0;i<KM_MAX;i++)items[i]=(KmItem){"Command",KG_KEY,100+i,2};
  KmMenu m={.items=items,.count=KM_MAX,.enabled=1};
  assert(send(&m,KG_KEY,KG_MENU_KEY,0)==1&&m.open&&m.rows==2&&!m.keyboard);

@@ -19,7 +19,10 @@ int km_event(KmMenu *m,KgEvent *e,unsigned height){
  unsigned page=m->selected/m->rows,first=page*m->rows,chosen=KM_MAX;
  if(id==KM_PREV){m->selected=page?first-m->rows:0;return 1;}
  if(id==KM_NEXT){if(first+m->rows<m->count)m->selected=first+m->rows;return 1;}
- if(id>=KM_ITEM&&id<KM_ITEM+m->count&&id-KM_ITEM>=first&&id-KM_ITEM<first+m->rows)chosen=id-KM_ITEM;
+ if(id>=KM_ITEM+m->offset&&id<KM_ITEM+m->offset+m->count){
+  unsigned index=id-KM_ITEM-m->offset;
+  if(index>=first&&index<first+m->rows)chosen=index;
+ }
  if(e->type==KG_KEY){
   unsigned k=e->key;
   if(k==13||k==9||k==256||k==257||k==262||k==263)m->keyboard=1;
@@ -38,4 +41,31 @@ int km_event(KmMenu *m,KgEvent *e,unsigned height){
   *e=(KgEvent){.type=i->type,.key=i->key,.control=i->control,.x=-1,.y=-1,.seconds=seconds};m->open=0;return 2;
  }
  return 1;
+}
+/* Keep application command IDs stable across tabs and pages. */
+KmMenu km_page(const KmMenu *m){
+ KmMenu page=*m;
+ if(m->section){
+  const KmSection *s=m->bar+m->section-1;
+  page.offset=s->first;page.count=s->count;
+  page.items+=s->first;
+  page.disabled>>=s->first;page.checked>>=s->first;
+ }
+ return page;
+}
+int km_bar_event(KmMenu *m,KgEvent *e,unsigned height){
+ if(!m->open||e->type==KG_CONTEXT)m->section=0;
+ if(m->open&&m->enabled){
+  unsigned tab=3;
+  if(e->type==KG_MOUSE&&(e->key&1))tab=e->control-KM_SECTION;
+  if(e->type==KG_KEY&&(e->key==258||e->key==259))
+   tab=(m->section+(e->key==258?2:1))%3;
+  if(tab<3){
+   m->section=tab;m->selected=0;m->keyboard=e->type==KG_KEY;return 1;
+  }
+ }
+ KmMenu page=km_page(m);
+ int result=km_event(&page,e,height);
+ m->open=page.open;m->selected=page.selected;m->keyboard=page.keyboard;
+ return result;
 }

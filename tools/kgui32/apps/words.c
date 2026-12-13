@@ -209,6 +209,8 @@ static void handle_input(const KgEvent *e){
 int main(void){
  controls.focus=READING;
  kg_menu(app_menu,sizeof app_menu/sizeof *app_menu);
+ static const KmSection groups[]={{"Edit",0,4},{"Recovery",4,3}};
+ kg_menu_bar(groups);
  kg_menu_labels(ku_labels,sizeof ku_labels/sizeof *ku_labels);
  if(kg_open("User dictionary",480,264)<0)return 1;
  if(kg_subscribe(KG_INPUT_TAB|KG_INPUT_KEYS|KG_INPUT_CLOSE|KG_INPUT_MODIFIERS))return 2;

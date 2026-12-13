@@ -1,6 +1,28 @@
 #include <assert.h>
 #include <string.h>
 #include "sdk/widgets.h"
+unsigned ku_language;
+static void layout_test(void){
+ KwPanel p={.focus=1};
+ KwNode row[]={{.id=1,.role=KW_RADIO+1,.label="A"},{.id=2,.role=KW_RADIO,.label="B",.disabled=1},{.id=3,.role=KW_RADIO,.label="C"}};
+ KwNode stack[]={KW_GRID(3,0,row),{.id=4,.role=KW_SWITCH,.label="Switch"}};
+ KwNode root=KW_GRID(1,4,stack);
+ KuPair labels[]={{"Switch","Translated"}};
+ KwRect r={0,0,328,100};
+ ku_language=1;
+ assert(!kw_layout(&p,r,&root,labels,1)&&p.count==4);
+ assert(p.items[0].bounds.x==4&&p.items[3].bounds.w==320&&p.items[3].bounds.y==52);
+ assert(!strcmp(p.items[3].label,"Translated"));
+ KgEvent key={.type=KG_KEY,.key=259};
+ assert(kw_panel_event(&p,&key)==3&&p.focus==3);
+ key.key=258;assert(kw_panel_event(&p,&key)==1);
+ key.key=9;assert(kw_panel_event(&p,&key)==KW_MOVED&&p.focus==3);
+ ku_language=0;
+ assert(!kw_layout(&p,r,&root,labels,1)&&p.focus==3&&!strcmp(p.items[3].label,"Switch"));
+ assert(kw_layout(&p,(KwRect){0,0,48,80},&root,labels,1)<0&&!kw_panel_event(&p,&key));
+ root.children=&root;root.count=1;
+ assert(kw_layout(&p,r,&root,labels,1)<0);
+}
 static void panel_test(void){
  KwRect grid={8,12,329,75};
  KwRect a=kw_cell(grid,3,2,0),b=kw_cell(grid,3,2,1),c=kw_cell(grid,3,2,5);
@@ -84,7 +106,7 @@ static void advanced_controls(void){
  kw_table_layout(&table,(KwRect){4,36,200,400},16);assert(table.list.rows==9);
 }
 int main(void){
- panel_test();advanced_controls();
+ layout_test();panel_test();advanced_controls();
  KwInput input={0};KgEvent e={.type=KG_KEY,.key='b'};
  assert(kw_input(&input,&e)==2);e.key=260;assert(kw_input(&input,&e)==1);e.key='a';kw_input(&input,&e);
  assert(!strcmp(input.text,"ab")&&input.cursor==1);e.key=264;kw_input(&input,&e);assert(!strcmp(input.text,"a"));

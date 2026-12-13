@@ -174,6 +174,8 @@ static int draw(void){
 int main(int argc,char **argv){
  controls.focus=FILTER;
  kg_menu(app_menu,sizeof app_menu/sizeof *app_menu);
+ static const KmSection groups[]={{"File",0,4},{"Tools",4,4}};
+ kg_menu_bar(groups);
  kg_menu_labels(ku_labels,sizeof ku_labels/sizeof *ku_labels);
  int fault=argc>1&&k32_len(argv[1])==5&&contains(argv[1],"fault");
  holding=argc>1&&k32_len(argv[1])==4&&contains(argv[1],"hold");
