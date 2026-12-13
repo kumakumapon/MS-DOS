@@ -127,6 +127,11 @@ int main(void){
    m.disabled=state?0xffffff:0;
    for(unsigned selected=0;selected<KM_MAX;selected++){m.selected=selected;km_draw(&m);assert(frame.count<=KG_COMMANDS);assert(!kg_validate(&frame,canvas_w,canvas_h));}
   }
+  const KmSection groups[]={{"File",0,4},{"Edit",4,9}};
+  m.bar=groups;m.section=2;m.large=large_fonts=1;m.selected=0;
+  KmMenu view=km_page(&m);km_layout(&view,canvas_h);
+  kg_begin();km_draw_bar(&view);assert(!kg_validate(&frame,canvas_w,canvas_h));
+  large_fonts=0;
   m.enabled=0;km_draw(&m);assert(!kg_validate(&frame,canvas_w,canvas_h));
  }
  return 0;

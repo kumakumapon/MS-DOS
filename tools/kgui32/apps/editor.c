@@ -533,6 +533,8 @@ static int picker_event(const KgEvent *event,int *dirty){
 }
 int main(int argc,char **argv){
  kg_menu(app_menu,sizeof app_menu/sizeof *app_menu);
+ static const KmSection groups[]={{"File",0,4},{"Edit",4,9}};
+ kg_menu_bar(groups);
  kg_menu_labels(ku_labels,sizeof ku_labels/sizeof *ku_labels);
  int memo=argc==2&&k32_len(argv[1])==4&&argv[1][0]=='m'&&argv[1][1]=='e'&&argv[1][2]=='m'&&argv[1][3]=='o';
  editor_name=memo?"Memo":"Editor";

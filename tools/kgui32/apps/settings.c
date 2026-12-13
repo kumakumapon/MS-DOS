@@ -7,7 +7,7 @@
 #include "../../k38632/sdk/libc.h"
 #include "ui-settings.h"
 
-enum {S_XMS=510,S_EMS,S_LESS,S_MORE,S_BUFFERS,S_FD98,S_CONFIG,S_AUTO,S_RELOAD,S_CLOSE,S_OK,S_CANCEL,S_PREFS,S_LANG,S_THEME,S_IME,S_APPLY,S_BACK,S_SIZE,S_OPTIONS,S_WALL,S_KEYS,S_SPEED,S_DATE,S_TIME,S_START,S_OPTIONS_BACK};
+enum {S_XMS=510,S_EMS,S_LESS,S_MORE,S_BUFFERS,S_FD98,S_CONFIG,S_AUTO,S_RELOAD,S_CLOSE,S_OK,S_CANCEL,S_PREFS,S_LANG,S_THEME,S_IME,S_APPLY,S_BACK,S_SIZE,S_OPTIONS,S_WALL,S_KEYS,S_SPEED,S_DATE,S_TIME,S_START,S_OPTIONS_BACK,S_SOLID,S_GRID};
 typedef struct {u32 magic,version,frames,saved,error,xms,ems,files,buffers,fd98,dirty,ready,control;} SettingsStats;
 volatile SettingsStats stats __attribute__((section(".data.gui_stats")))={.magic=0x3253474b,.version=1};
 typedef struct {char data[K32_FS_BOOT_LIMIT];unsigned n,hash;int error;} BootFile;
@@ -80,48 +80,60 @@ static void button(int x,int y,int w,unsigned id,const char *label,unsigned disa
   kw_choice(&controls,r,id,KU(label),KW_CHECKBOX,id==S_XMS?next.xms:id==S_EMS?next.ems:next.fd98,disabled);
  else kw_add(&controls,r,id,KU(label),primary?KW_PRIMARY:KW_SECONDARY,disabled);
 }
-static void preference_button(int x,int y,int w,unsigned id,const char *label,unsigned disabled){
- int compact=kg_height()<216;
- if(compact)y=28+(y-34)/40*34;
- kw_add(&controls,(KwRect){x,y,w,compact?30:36},id,KU(label),id==S_APPLY?KW_PRIMARY:KW_SECONDARY,disabled);
+/* Both pages use five or four rows, with nested grids for related actions. */
+#define CONTROL(code,style,text,off) {.id=(code),.role=(style),.label=(text),.disabled=!!(off)}
+#define OPTION(code,style,text) CONTROL(code,style,text,prefs_error)
+#define APPLY CONTROL(S_APPLY,KW_PRIMARY,"Apply preferences",prefs_error||!preferences_dirty())
+static void preferences_layout(unsigned w,const KwNode *tree,const char *title){
+ int h=kg_height(),top=h<216?26:34;
+ int bottom=h>=216?194:h-4;
+ if(kg_large_text()&&top>=32)kw_readable(8,0,KU(title),w-16,DESKTOP_COLOR_INK);
+ else kg_text(8,4,KU(title),DESKTOP_COLOR_INK);
+ kw_layout(&controls,(KwRect){8,top,w-16,bottom-top},tree,ku_labels,sizeof ku_labels/sizeof *ku_labels);
+ if(h>=216)kw_label(8,198,prefs_error?"Desktop preferences unavailable":status,(w-16)/8,DESKTOP_COLOR_INK);
 }
 static void draw_options(unsigned w){
- int half=(w-24)/2,right=16+half;
- static const char *const wall[]={"Wallpaper: Gradient","Wallpaper: Solid","Wallpaper: Grid"};
  static const char *const speed[]={"Mouse: Normal","Mouse: Slow","Mouse: Fast"};
  static const char *const dates[]={"Date: YYYY-MM-DD","Date: YYYY/MM/DD","Date: DD/MM/YYYY"};
  static const char *const apps[]={"Start: Welcome","Start: Files","Start: Editor","Start: Clock","Start: Calendar","Start: Images"};
- kw_readable(8,0,KU("Desktop and startup"),w-16,0x20344a);
- preference_button(8,34,half,S_WALL,wall[next_prefs.wallpaper],prefs_error);
- preference_button(right,34,half,S_KEYS,next_prefs.keyboard?"Keyboard: US":"Keyboard: JIS",prefs_error);
- preference_button(8,74,half,S_SPEED,speed[next_prefs.mouse],prefs_error);
- preference_button(right,74,half,S_DATE,dates[next_prefs.date],prefs_error);
- preference_button(8,114,half,S_TIME,next_prefs.time?"Time: 12-hour":"Time: 24-hour",prefs_error);
- preference_button(right,114,half,S_START,apps[next_prefs.startup],prefs_error);
- preference_button(8,154,half,S_APPLY,"Apply preferences",prefs_error||!preferences_dirty());
- preference_button(right,154,half,S_OPTIONS_BACK,"Desktop preferences",0);
- if(kg_height()>=214)kw_label(8,198,prefs_error?"Desktop preferences unavailable":status,(w-16)/8,0x20344a);
+ const KwNode wall[]={
+  OPTION(S_WALL,KW_RADIO+(next_prefs.wallpaper==KG_WALL_GRADIENT),"Gradient"),
+  OPTION(S_SOLID,KW_RADIO+(next_prefs.wallpaper==KG_WALL_SOLID),"Solid"),
+  OPTION(S_GRID,KW_RADIO+(next_prefs.wallpaper==KG_WALL_GRID),"Grid")};
+ const KwNode input[]={
+  OPTION(S_KEYS,KW_SWITCH+next_prefs.keyboard,next_prefs.keyboard?"Keyboard: US":"Keyboard: JIS"),
+  OPTION(S_SPEED,KW_SECONDARY,speed[next_prefs.mouse])};
+ const KwNode date[]={
+  OPTION(S_DATE,KW_SECONDARY,dates[next_prefs.date]),
+  OPTION(S_TIME,KW_SWITCH+next_prefs.time,next_prefs.time?"Time: 12-hour":"Time: 24-hour")};
+ const KwNode actions[]={APPLY,CONTROL(S_OPTIONS_BACK,KW_SECONDARY,"Desktop preferences",0)};
+ const KwNode rows[]={KW_GRID(3,0,wall),KW_GRID(2,0,input),KW_GRID(2,0,date),
+  OPTION(S_START,KW_SECONDARY,apps[next_prefs.startup]),KW_GRID(2,0,actions)};
+ const KwNode root=KW_GRID(1,0,rows);
+ preferences_layout(w,&root,"Wallpaper and startup");
 }
 static void draw_preferences(unsigned w){
- kw_readable(8,kg_large_text()?0:8,KU("Desktop preferences"),w-16,0x20344a);
- int half=(w-24)/2,right=16+half;
- preference_button(8,34,half,S_LANG,next_prefs.language?"Language: Japanese":"Language: English",prefs_error);
- preference_button(right,34,half,S_THEME,next_prefs.theme==KG_THEME_DARK?"Display: Dark":next_prefs.theme?"Display: High contrast":"Display: Classic",prefs_error);
- preference_button(8,74,half,S_SIZE,next_prefs.large?"Text: Large":"Text: Standard",prefs_error);
- preference_button(right,74,half,S_IME,next_prefs.ime==KI_ROMAJI?"Input: Romaji":next_prefs.ime==KI_KANA?"Input: JIS kana":"Input: IME off",prefs_error);
- preference_button(8,114,half,S_APPLY,"Apply preferences",prefs_error||!preferences_dirty());
- preference_button(right,114,half,S_BACK,"Boot settings",0);
- preference_button(8,154,w-16,S_OPTIONS,"Desktop and startup",0);
- if(kg_height()>=214)kw_label(8,198,prefs_error?"Desktop preferences unavailable":status,(w-16)/8,0x20344a);
+ const KwNode display[]={
+  OPTION(S_LANG,KW_SWITCH+next_prefs.language,next_prefs.language?"Language: Japanese":"Language: English"),
+  OPTION(S_THEME,KW_SECONDARY,next_prefs.theme==KG_THEME_DARK?"Display: Dark":next_prefs.theme?"Display: High contrast":"Display: Classic")};
+ const KwNode input[]={
+  OPTION(S_SIZE,KW_SWITCH+next_prefs.large,next_prefs.large?"Text: Large":"Text: Standard"),
+  OPTION(S_IME,KW_SECONDARY,next_prefs.ime==KI_ROMAJI?"Input: Romaji":next_prefs.ime==KI_KANA?"Input: JIS kana":"Input: IME off")};
+ const KwNode actions[]={APPLY,CONTROL(S_BACK,KW_SECONDARY,"Boot settings",0)};
+ const KwNode rows[]={KW_GRID(2,0,display),KW_GRID(2,0,input),KW_GRID(2,0,actions),
+  CONTROL(S_OPTIONS,KW_SECONDARY,"Desktop and startup",0)};
+ const KwNode root=KW_GRID(1,0,rows);
+ preferences_layout(w,&root,"Desktop preferences");
 }
 static void preference_command(unsigned cmd){
  if(cmd==S_LANG&&!prefs_error)next_prefs.language^=1;
  if(cmd==S_THEME&&!prefs_error)next_prefs.theme=(next_prefs.theme+1)%3;
  if(cmd==S_SIZE&&!prefs_error)next_prefs.large^=1;
  if(cmd==S_IME&&!prefs_error)next_prefs.ime=(next_prefs.ime+1)%3;
- if(cmd==S_OPTIONS){page=2;controls.focus=S_WALL;return;}
+ if(cmd==S_OPTIONS){page=2;controls.focus=next_prefs.wallpaper==KG_WALL_GRID?S_GRID:next_prefs.wallpaper?S_SOLID:S_WALL;return;}
  if(cmd==S_OPTIONS_BACK){page=1;controls.focus=S_OPTIONS;return;}
- if(cmd==S_WALL&&!prefs_error)next_prefs.wallpaper=(next_prefs.wallpaper+1)%KG_WALL_COUNT;
+ if((cmd==S_WALL||cmd==S_SOLID||cmd==S_GRID)&&!prefs_error)
+  next_prefs.wallpaper=cmd==S_WALL?KG_WALL_GRADIENT:cmd==S_SOLID?KG_WALL_SOLID:KG_WALL_GRID;
  if(cmd==S_KEYS&&!prefs_error)next_prefs.keyboard^=1;
  if(cmd==S_SPEED&&!prefs_error)next_prefs.mouse=(next_prefs.mouse+1)%3;
  if(cmd==S_DATE&&!prefs_error)next_prefs.date=(next_prefs.date+1)%3;

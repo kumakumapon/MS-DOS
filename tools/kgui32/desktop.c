@@ -1072,8 +1072,9 @@ static void render_draw(unsigned id,Rect area,const KgRequest *r,const KgDraw *d
   }
   if(d->op==KG_BUTTON){
    Rect r={xx,yy,d->w,d->h};
-   if((d->color&~7u)==DESKTOP_OPTION_BASE){
-    int tab=d->color&DESKTOP_OPTION_TAB,selected=d->color&DESKTOP_OPTION_ON;
+   if((d->color&~15u)==DESKTOP_OPTION_BASE){
+    unsigned kind=d->color&(DESKTOP_OPTION_RADIO|DESKTOP_OPTION_TAB);
+    int tab=kind==DESKTOP_OPTION_TAB,selected=d->color&DESKTOP_OPTION_ON;
     int focused=d->color&DESKTOP_OPTION_FOCUS,solid=focused||(tab&&selected);
     u32 fg=solid?color(7):ink(),bg=focused?accent():solid?
      (preferences.theme==KG_THEME_CONTRAST?color(0):tone(KG_TEAL)):paper();
@@ -1082,6 +1083,17 @@ static void render_draw(unsigned id,Rect area,const KgRequest *r,const KgDraw *d
     KgDraw label=*d;
     if(tab){
      if(selected)box(xx+6,yy+r.h-4,r.w-12,2,fg);
+    }else if(kind==DESKTOP_OPTION_SWITCH){
+     int y=yy+(r.h-12)/2;
+     box(xx+7,y,20,12,fg);box(xx+8,y+1,18,10,bg);
+     box(xx+(selected?17:9),y+2,8,8,fg);
+     xx+=24;label.w-=24;
+    }else if(kind==DESKTOP_OPTION_RADIO){
+     int y=yy+(r.h-12)/2;
+     box(xx+10,y,8,12,fg);box(xx+8,y+2,12,8,fg);
+     box(xx+10,y+2,8,8,bg);
+     if(selected)box(xx+12,y+4,4,4,fg);
+     xx+=20;label.w-=20;
     }else{
      int y=yy+(r.h-12)/2;
      box(xx+8,y,12,12,fg);box(xx+10,y+2,8,8,bg);

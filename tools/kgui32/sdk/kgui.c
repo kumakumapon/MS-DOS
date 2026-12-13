@@ -4,7 +4,20 @@
 #include "menu.h"
 #include "../../desktop-style.h"
 static KmMenu menu;static unsigned input_flags;
-void kg_menu(const KmItem *items,unsigned count){menu=(KmMenu){.items=items,.count=count<=KM_MAX?count:0,.enabled=1};}
+static KmHandler handler;
+void kg_menu(const KmItem *items,unsigned count){
+ handler=0;
+ menu=(KmMenu){.items=items,.count=count<=KM_MAX?count:0,.enabled=1};
+}
+void kg_menu_install(const KmSection *sections,KmHandler fn){
+ if(!sections)return;
+ for(unsigned i=0;i<2;i++){
+  if(!sections[i].title||!sections[i].count||sections[i].first>=menu.count||
+     sections[i].count>menu.count-sections[i].first)return;
+ }
+ handler=fn;
+ menu.bar=sections;
+}
 void kg_menu_enable(unsigned enabled){menu.enabled=enabled;}
 void kg_menu_state(unsigned enabled,unsigned checked){menu.disabled=~enabled;menu.checked=checked;}
 void kg_menu_labels(const KuPair *labels,unsigned count){menu.labels=labels;menu.label_count=count;}
@@ -101,8 +114,7 @@ int kg_line(int x,int y,int x2,int y2,u32 c){return primitive(KG_LINE,x,y,x2,y2,
 int kg_outline(int x,int y,int w,int h,u32 c){return primitive(KG_OUTLINE,x,y,w,h,c);}
 int kg_clip(int x,int y,int w,int h){return primitive(KG_CLIP,x,y,w,h,0);}
 int kg_clip_reset(void){return primitive(KG_CLIP_RESET,0,0,0,0,0);}
-int kg_present(void){
- if(menu.open&&(!draw_v2||!draw_window))km_draw(&menu);
+int kg_submit_frame(void){
  if(!draw_v2)return call(KG_FRAME);
  if(frame_error)return frame_error;
  int e=v2_request(KG_DRAW_START,draw_window,frame_bytes,0,0);
@@ -116,14 +128,29 @@ int kg_present(void){
  }
  return v2_request(KG_DRAW_COMMIT,draw_window,0,0,0);
 }
+int kg_present(void){
+ if(menu.open&&(!draw_v2||!draw_window)){
+  if(handler){
+   int result=handler(&menu,0,0);
+   if(result!=-116)return result;
+   menu.open=0;kg_subscribe(input_flags);language_dirty=1;
+   return -22;
+  }
+  km_layout(&menu,height);
+  km_draw(&menu);
+ }
+ return kg_submit_frame();
+}
 int kg_poll(KgEvent *e){int n=call(KG_POLL);if(n>=0){
  *e=request.event;event_window=n&&window_events?request.count:0;width=request.width;height=request.height;
  unsigned language=!!(e->control&KG_LANGUAGE_JA),large=!!(e->control&KG_LARGE_TEXT);e->control&=~(KG_LANGUAGE_JA|KG_LARGE_TEXT);
  if(large!=large_text){large_text=menu.large=large;language_dirty=1;}
- if(menu.open)km_layout(&menu,height);
+
  if(language!=ku_language){ku_language=language;language_dirty=1;}
  if(!n&&language_dirty){language_dirty=0;*e=(KgEvent){.type=KG_RESIZE,.width=width,.height=height,.seconds=e->seconds};return 1;}
- if(n&&!event_window){unsigned was=menu.open;int handled=km_event(&menu,e,height);
+ if(n&&(handler||!event_window)){
+  unsigned was=menu.open;
+  int handled=handler?handler(&menu,e,&event_window):km_event(&menu,e,height);
   if(was!=menu.open)kg_subscribe(input_flags);
   if(was&&!menu.open&&!handled)language_dirty=1;
   if(handled==1)*e=(KgEvent){.type=KG_RESIZE,.width=width,.height=height,.seconds=e->seconds};

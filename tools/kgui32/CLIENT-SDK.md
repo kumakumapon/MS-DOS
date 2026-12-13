@@ -103,10 +103,38 @@ Shared objects include machine code for consumers that still use ld.
 
 ### D7 controls
 
-- Register a checkbox or a tab with `kw_choice`. Keep the current value
+Use `kw_layout(panel, bounds, &root, ku_labels, label_count)` to rebuild a
+panel from a tree of `KwNode` values. A grid with one column stacks children.
+Use one column per child for a horizontal row. Other column counts create
+multiple rows. Padding is inside each grid and adjacent cells have a four-pixel
+gap. The panel retains the resulting bounds, translated labels and focus ID
+until the next rebuild. Keep label strings alive through `kw_paint`.
+
+```c
+const KwNode modes[] = {
+ {.id=10, .label="Solid", .role=KW_RADIO+(mode==0)},
+ {.id=11, .label="Grid", .role=KW_RADIO+(mode==1)}
+};
+const KwNode rows[] = {
+ KW_GRID(2,0,modes),
+ {.id=12, .label="Paint", .role=KW_SWITCH+!!paint}
+};
+const KwNode root = KW_GRID(1,4,rows);
+if (kw_layout(&panel, bounds, &root, ku_labels, sizeof ku_labels / sizeof *ku_labels))
+ return -22;
+return kw_paint(&panel);
+```
+
+The SDK accepts up to six levels of grids and 24 controls. A bad layout
+blocks input until rebuilt. Depth-first order defines Tab traversal. Use
+English keys from `ui/strings.tsv`. Rebuild on resize, including language
+and size changes. The compositor fits the largest available font and uses
+the desktop theme. See the two Settings pages for a complete client.
+
+- Register a checkbox, switch, radio button or tab with `kw_choice`. Keep the current value
   in the app model and update it when the panel returns the ID. Place a
-  tab group in consecutive slots. Left and Right activate adjacent enabled
-  tabs. The selected indicator and the keyboard focus mark are distinct.
+  tab or radio group in consecutive slots. Left and Right activate adjacent
+  enabled choices of the same kind. Update the group's model on each ID. The selected indicator and the keyboard focus mark are distinct.
 - Register a slider as a null-label field and pass events to
   `kw_slider_event` before processing the panel and canvas. Use a last
   step in 1..65535. Draw the same bounds with `kw_draw_slider`. A press
@@ -279,6 +307,15 @@ consumes the newline. A glyph wider than the available width occupies one line.
 500 ms and five guest pixels produce a double click. Right click and the
 webnp2 canvas's stationary long press open an app menu. Menu and F1 also
 open it. Holding and then moving still starts a drag.
+
+For grouped menus call `kg_menu_bar(groups)` after `kg_menu`. Supply two
+persistent `KmSection` records with a title, zero-based first command and
+count. Link `menu-popup.o` and keep the same array of application commands.
+The All tab spans the original list. Tap a group or use Left/Right to
+narrow it. Page navigation, enabled and checked bits refer to the same
+commands. A context gesture requests a D1 popup near the pointer. Outside
+taps dismiss it. The SDK falls back to an in-window sheet when the host
+cannot allocate a popup. Title-bar taps and F1 always use the sheet.
 
 `kg_document_window(path,volume,bitmap)` opens a validated TXT or BMP in
 its own Editor or Images process. Each document has independent undo, save

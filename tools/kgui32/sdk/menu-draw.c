@@ -3,9 +3,17 @@
 #include "widgets.h"
 #include "text.h"
 #include "ui-menu.h"
+void km_draw_bar(const KmMenu *m){
+ km_draw(m);
+ if(!m->enabled)return;
+ for(unsigned i=0;i<3;i++){
+  const char *label=i?ku_lookup(m->labels,m->label_count,m->bar[i-1].title):KU("All");
+  kw_draw_button(kw_cell((KwRect){8,2,kg_width()-100,32},3,1,i),KM_SECTION+i,label,KW_TAB+(m->section==i),0);
+ }
+}
 void km_draw(const KmMenu *m){
  unsigned w=kg_width(),h=kg_height();kg_begin();kg_rect(0,0,w,h,DESKTOP_COLOR_SURFACE);
- kw_readable(8,4,KU(m->enabled?"App menu":"Finish current dialog"),w-106,DESKTOP_COLOR_INK);
+ if(!m->bar||!m->enabled)kw_readable(8,4,KU(m->enabled?"App menu":"Finish current dialog"),w-106,DESKTOP_COLOR_INK);
  kg_button(KM_BACK,w-88,2,80,32,"Back");
  if(!m->enabled)return;
  unsigned first=m->selected/m->rows*m->rows,height=m->large?KM_LARGE_ROW_HEIGHT:KM_ROW_HEIGHT;
@@ -25,7 +33,7 @@ void km_draw(const KmMenu *m){
   label[offset+n]=0;
   unsigned state=m->disabled&(1u<<i)?KW_DISABLED:0;
   if(m->keyboard&&i==m->selected)state|=KW_FOCUSED;
-  kw_draw_button((KwRect){8,(int)y,(int)w-16,height-DESKTOP_SPACE_SMALL},KM_ITEM+i,label,
+  kw_draw_button((KwRect){8,(int)y,(int)w-16,height-DESKTOP_SPACE_SMALL},KM_ITEM+m->offset+i,label,
    i==m->selected?KW_PRIMARY:KW_SECONDARY,state);
  }
  if(first)kg_button(KM_PREV,8,h-36,88,32,"Previous");

@@ -50,8 +50,9 @@ int kw_paint(KwPanel *p){
 }
 int kw_draw_button(KwRect r,unsigned id,const char *text,unsigned role,unsigned state){
  if(r.w<12||r.h<18)return -22;
- int option=role>=KW_CHECKBOX&&role<=KW_TAB+1;
- int inset=option&&role<KW_TAB&&!(state&KW_DISABLED)?20:0;
+ unsigned kind=role&~1u;
+ int option=kind==KW_CHECKBOX||kind==KW_TAB||kind==KW_SWITCH||kind==KW_RADIO;
+ int inset=option&&kind!=KW_TAB&&!(state&KW_DISABLED)?(kind==KW_SWITCH?24:20):0;
  if(r.w<inset+12)return -22;
  char label[48];int n=fit_text(label,text,(r.w-4-inset)/8);
  /* A focused button still costs one command in a legacy 40-command frame. */
