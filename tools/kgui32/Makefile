@@ -7,14 +7,14 @@ NATIVE := $(CFLAGS) -flto -mregparm=3 -m16 -mpreferred-stack-boundary=2 -mincomi
 # system libraries. Keep 4-byte stack alignment throughout each executable.
 # Avoiding 16-byte call padding leaves room on the full FD for the shared UI.
 CFLAGS += -fno-inline-functions-called-once -fomit-frame-pointer -mpreferred-stack-boundary=2 -mincoming-stack-boundary=2
-# Keep client code compact enough for the complete FD. The same SDK objects
-# also feed the non-LTO desktop and probes built by the plain ELF linker.
-CLIENT_MODULES = sdk widget-layout widgets widgets-draw picker i18n ime ime-field ime-user ime-store \
+# Keep client code compact enough for the complete FD. The desktop uses LTO too.
+# Fat objects still support probes built by the plain ELF linker.
+CLIENT_MODULES = desktop draw-v2 shell-ui terminal-video scene gallery sdk widget-layout widgets widgets-draw picker i18n ime ime-field ime-user ime-store \
                 menu menu-draw menu-popup recovery editor-model bitmap preferences boot-settings \
                 calculator-core client-core workspace-policy workspace-services \
                 io.sdk libc.sdk fs.sdk window-ui
 $(BUILD)/%.app.o $(addprefix $(BUILD)/,$(addsuffix .o,$(CLIENT_MODULES))): private CFLAGS += -flto -ffat-lto-objects
-LINK_CLIENT = $(CC) -m32 -march=i386 -Oz -flto -nostdlib -no-pie -Wl,--build-id=none,--gc-sections,-T,$(K32)/sdk/app.ld
+LINK_CLIENT = $(CC) -flto-partition=one -m32 -march=i386 -Oz -flto -nostdlib -no-pie -Wl,--build-id=none,--gc-sections,-T,$(K32)/sdk/app.ld
 all: $(BUILD)/KGUILDR.EXE $(BUILD)/KGUI32.EXE
 all: $(BUILD)/KGPROOF.COM
 $(BUILD):
@@ -53,7 +53,7 @@ $(BUILD)/driver.elf: $(BUILD)/image-clipboard.native.o $(BUILD)/video-policy.o $
 	$(CC) $(NATIVE) -nostdlib -no-pie -Wl,--build-id=none,--gc-sections,-T,driver.ld,-Map,$(BUILD)/driver.map $(filter %.o,$^) -o $@
 $(BUILD)/KGUILDR.EXE: $(BUILD)/driver.elf ../mz/build.py
 	python3 ../mz/build.py --desktop-app 'KGUI32 native loader' $< $@
-$(BUILD)/desktop.o: desktop.c gui.h chrome.h desktop-palette.h ../desktop-style.h Makefile | $(BUILD)
+$(BUILD)/desktop.o: desktop.c $(wildcard desktop/*.inc) desktop/policy.h gui.h chrome.h desktop-palette.h ../desktop-style.h Makefile | $(BUILD)
 	$(CC) $(CFLAGS) -fstack-usage -m32 -I$(K32)/sdk -c $< -o $@
 $(BUILD)/gallery.o: gallery.c gallery.h ../desktop-style.h $(BUILD)/ui-gallery.h Makefile | $(BUILD)
 	$(CC) $(CFLAGS) -m32 -c $< -o $@
@@ -66,7 +66,7 @@ $(BUILD)/shell-ui.o: shell-ui.c shell-ui.h scene.h Makefile | $(BUILD)
 $(BUILD)/draw-v2.o: draw-v2.c draw-v2.h Makefile | $(BUILD)
 	$(CC) $(CFLAGS) -m32 -c $< -o $@
 $(BUILD)/desktop.elf: $(BUILD)/draw-v2.o $(BUILD)/shell-ui.o $(BUILD)/terminal-video.o $(BUILD)/desktop.o $(BUILD)/scene.o $(BUILD)/gallery.o $(BUILD)/surface.app.o $(BUILD)/crt.o $(K32)/sdk/app.ld
-	ld -m elf_i386 --gc-sections -T $(K32)/sdk/app.ld $(filter %.o,$^) -o $@
+	$(LINK_CLIENT) -fstack-usage $(filter %.o,$^) -o $@
 $(BUILD)/KGUI32.EXE: $(BUILD)/desktop.elf $(K32)/package.py Makefile
 	python3 $(K32)/package.py $< $@ --abi 257 --features 23 --gui --compact --heap-budget 2097152
 $(BUILD)/proof.o: proof.c ../k38632/host.h ../window/k386_client.h | $(BUILD)
@@ -77,7 +77,7 @@ $(BUILD)/proof.elf: $(BUILD)/proof.o $(BUILD)/proof-start.o $(BUILD)/hardware.o 
 	$(CC) $(NATIVE) -nostdlib -no-pie -Wl,--build-id=none,--gc-sections,-T,../filer/com.ld $(filter %.o,$^) -o $@
 $(BUILD)/KGPROOF.COM: $(BUILD)/proof.elf
 	objcopy -O binary $< $@
-$(BUILD)/test-scene: test-scene.c scene.c shell-ui.c layout.c scene.h gui.h gallery.h ../desktop-style.h | $(BUILD)
+$(BUILD)/test-scene: test-scene.c scene.c shell-ui.c layout.c desktop/policy.h scene.h gui.h gallery.h ../desktop-style.h | $(BUILD)
 	$(CC) -Wall -Wextra -Werror test-scene.c scene.c shell-ui.c layout.c -o $@
 $(BUILD)/test-sessions: test-sessions.c sessions.c document.c document.h $(K32)/services.c $(K32)/services.h gui.h | $(BUILD)
 	$(CC) -Wall -Wextra -Werror test-sessions.c sessions.c document.c $(K32)/services.c ../kvideo/video.c -o $@
@@ -241,8 +241,8 @@ $(BUILD)/KGBITBAD.EXE: $(BUILD)/bitmap-test.elf $(K32)/package.py
 	python3 $(K32)/package.py $< $@ --abi 257 --features 39 --client --compact
 all: $(BUILD)/KGBITBAD.EXE
 
-$(BUILD)/test-image-ui: test-image-ui.c apps/image.c sdk/picker.c sdk/picker.h sdk/widgets.h client-policy.c document.c $(K32)/services.c sdk/widgets.c sdk/widgets-draw.c sdk/menu.c sdk/menu-draw.c sdk/menu.h sdk/stopwatch.h ../desktop-style.h | $(BUILD)
-	$(CC) -I$(BUILD) -Wall -Wextra -Werror -Wno-pointer-to-int-cast -Wno-int-to-pointer-cast -ffunction-sections -fdata-sections -fsanitize=address,undefined test-image-ui.c sdk/picker.c client-policy.c document.c $(K32)/services.c sdk/widgets.c sdk/widgets-draw.c sdk/menu.c sdk/menu-draw.c $(wildcard sdk/i18n.c) -Wl,--gc-sections -o $@
+$(BUILD)/test-image-ui: test-image-ui.c sdk/layout.c apps/image.c sdk/picker.c sdk/picker.h sdk/widgets.h client-policy.c document.c $(K32)/services.c sdk/widgets.c sdk/widgets-draw.c sdk/menu.c sdk/menu-draw.c sdk/menu.h sdk/stopwatch.h ../desktop-style.h | $(BUILD)
+	$(CC) -I$(BUILD) -Wall -Wextra -Werror -Wno-pointer-to-int-cast -Wno-int-to-pointer-cast -ffunction-sections -fdata-sections -fsanitize=address,undefined test-image-ui.c sdk/layout.c sdk/picker.c client-policy.c document.c $(K32)/services.c sdk/widgets.c sdk/widgets-draw.c sdk/menu.c sdk/menu-draw.c $(wildcard sdk/i18n.c) -Wl,--gc-sections -o $@
 test-image-ui-run: $(BUILD)/test-image-ui
 	$(BUILD)/test-image-ui
 test: test-image-ui-run
@@ -250,7 +250,7 @@ test: test-image-ui-run
 
 # Additive switchable UI; private tables include only labels used by a module.
 UI_HEADERS = $(addprefix $(BUILD)/ui-,$(addsuffix .h,desktop gallery editor files files-manager settings image calculator clock calendar picker recovery widgets words menu))
-$(UI_HEADERS) &: ui-build.py ui/strings.tsv desktop.c shell-ui.c gallery.c apps/editor.c apps/files.c apps/files-manager.c apps/settings.c apps/image.c apps/calculator.c apps/clock.c apps/calendar.c apps/words.c sdk/ime.c sdk/ime-field.c sdk/picker.c sdk/recovery.c sdk/widgets-draw.c sdk/menu-draw.c sdk/menu.h sdk/stopwatch.h | $(BUILD)
+$(UI_HEADERS) &: ui-build.py ui/strings.tsv desktop.c $(wildcard desktop/*.inc) desktop/policy.h shell-ui.c gallery.c apps/editor.c apps/files.c apps/files-manager.c apps/settings.c apps/image.c apps/calculator.c apps/clock.c apps/calendar.c apps/words.c sdk/ime.c sdk/ime-field.c sdk/picker.c sdk/recovery.c sdk/widgets-draw.c sdk/menu-draw.c sdk/menu.h sdk/stopwatch.h | $(BUILD)
 	python3 ui-build.py $(BUILD)
 $(BUILD)/desktop.o $(BUILD)/editor.app.o $(BUILD)/files.app.o $(BUILD)/image.app.o $(BUILD)/calculator.app.o $(BUILD)/clock.app.o $(BUILD)/words.app.o $(BUILD)/picker.o $(BUILD)/recovery.o $(BUILD)/widgets-draw.o: $(UI_HEADERS)
 $(BUILD)/i18n.o: sdk/i18n.c sdk/i18n.h Makefile | $(BUILD)
@@ -318,6 +318,7 @@ $(BUILD)/fs.sdk.o: $(K32)/sdk/fs.c $(K32)/sdk/fs.h $(K32)/io.h Makefile | $(BUIL
 	$(CC) $(CFLAGS) -m32 -c $< -o $@
 $(BUILD)/boot-settings.o: $(K32)/boot-settings.c $(K32)/boot-settings.h Makefile | $(BUILD)
 	$(CC) $(CFLAGS) -m32 -c $< -o $@
+$(BUILD)/calculator.elf $(BUILD)/clock.elf $(BUILD)/calendar.elf $(BUILD)/files.elf $(BUILD)/editor.elf $(BUILD)/image.elf $(BUILD)/words.elf: $(BUILD)/widget-layout.o
 $(BUILD)/widget-layout.o: sdk/layout.c sdk/widgets.h Makefile | $(BUILD)
 	$(CC) $(CFLAGS) -m32 -c $< -o $@
 $(BUILD)/settings.elf: $(BUILD)/widget-layout.o $(BUILD)/settings.app.o $(BUILD)/boot-settings.o $(BUILD)/fs.sdk.o $(BUILD)/io.sdk.o $(BUILD)/libc.sdk.o $(BUILD)/sdk.o $(BUILD)/i18n.o $(BUILD)/menu.o $(BUILD)/menu-draw.o $(BUILD)/widgets.o $(BUILD)/widgets-draw.o $(BUILD)/crt.o $(K32)/sdk/app.ld

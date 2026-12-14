@@ -449,13 +449,15 @@ static int draw_document(void){
  unsigned w=kg_width(),h=kg_height();kg_begin();kg_rect(0,0,w,h,0xffffff);
  const char *labels[]={"New","Open","Save","Save As","Tools"};
  kw_reset(&toolbar);
- for(unsigned i=0;i<5;i++){
-  KwRect r=kw_cell((KwRect){8,2,w-16,36},5,1,i);
-  /* Leave eight bytes for the Japanese Save As label at minimum width. */
-  if(i==3)r.w+=8;
-  if(i==4){r.x+=8;r.w-=8;}
-  kw_add(&toolbar,r,601+i,KU(labels[i]),i==2?KW_PRIMARY:KW_SECONDARY,0);
- }
+ KwNode buttons[5];
+ for(unsigned i=0;i<5;i++)buttons[i]=(KwNode)KW_ACTION(601+i,labels[i],i==2?KW_PRIMARY:KW_SECONDARY,0);
+ const KwNode actions=KW_GRID(5,0,buttons);
+ KwRect row={8,2,w-16,36};
+ if(KW_STRIP(&toolbar,row,&actions))return -22;
+ /* Reserve eight bytes for Japanese Save As at minimum width. */
+ toolbar.items[3].bounds.w+=8;
+ toolbar.items[4].bounds.x+=8;
+ toolbar.items[4].bounds.w-=8;
  int error=kw_paint(&toolbar);if(error)return error;
  KeVersion *v=ke_view(&doc);unsigned a=v->anchor<v->cursor?v->anchor:v->cursor,b=v->anchor>v->cursor?v->anchor:v->cursor;
  selection_rects(a,b);

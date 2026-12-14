@@ -26,12 +26,18 @@ enum { KW_CHECKBOX=16, KW_TAB=18, KW_RADIO=24, KW_SWITCH=26 };
  * Each grid owns a four-pixel gap. Nodes and labels belong to the caller. */
 typedef struct KwNode {
  unsigned id;
- unsigned char role,disabled;
- const char *label;
- const struct KwNode *children;
- unsigned char columns,count,padding;
+ union {
+  struct { unsigned char role,disabled; const char *label; };
+  struct { unsigned char columns,count,padding; const struct KwNode *children; };
+ };
 } KwNode;
 #define KW_GRID(cols,pad,items) {.children=(items),.columns=(cols),.count=sizeof(items)/sizeof *(items),.padding=(pad)}
+/* Compose independent regions into one tab order. */
+int kw_append(KwPanel *,KwRect,const KwNode *,const KuPair *,unsigned);
+int kw_strip(KwPanel *,KwRect,const KwNode *,const KuPair *,unsigned);
+#define KW_STRIP(panel,rect,node) kw_strip(panel,rect,node,ku_labels,sizeof ku_labels/sizeof *ku_labels)
+#define KW_APPEND(panel,rect,node) kw_append(panel,rect,node,ku_labels,sizeof ku_labels/sizeof *ku_labels)
+#define KW_ACTION(key,text,style,off) {.id=(key),.label=(text),.role=(style),.disabled=!!(off)}
 int kw_layout(KwPanel *,KwRect,const KwNode *,const KuPair *,unsigned);
 int kw_choice(KwPanel *,KwRect,unsigned,const char *,unsigned kind,int selected,int disabled);
 int kw_add(KwPanel *,KwRect,unsigned,const char *,unsigned role,int disabled);

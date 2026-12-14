@@ -1,0 +1,186 @@
+static void draw_shell(void){
+ if(!scene.shell_page)return;
+ Rect r=shell_panel();if(!in_clip(r))return;
+ keycap(r,panel(),ink());
+ box(r.x,r.y,r.w,26,accent());
+ Rect close=shell_close();
+ chrome_icon(close.x+10,close.y+5,KG_ICON_CLOSE,16,color(7));
+ const char *title=scene.shell_page==SHELL_KUMA?"Kuma":scene.shell_page==SHELL_SEARCH?"Find apps":scene.shell_page==SHELL_SWITCH?"Switch windows":scene.shell_page==SHELL_RECENT?"Recent items":scene.shell_page==SHELL_REBOOT?"Restart computer":"About KGUI32";
+ ui_label(r.x+8,r.y+5,title,color(7));
+ if(scene.shell_page==SHELL_ABOUT){
+  ui_label(20,76,"KGUI32 32-bit protected desktop",ink());
+  ui_label(20,102,info.bpp==2?"Cirrus 800x600 RGB565":"PEGC 640x400 indexed",ink());
+  ui_label(20,130,"Alt+arrows: place window",ink());
+  ui_label(20,154,"Alt+F4: close / Esc: back",ink());return;
+ }
+ unsigned count=shell_count(&scene);
+ if(scene.shell_page==SHELL_KUMA){button(16,62,92,"Recent");button(112,62,120,"Restart");}
+ if(scene.shell_page==SHELL_SEARCH){
+  keycap((Rect){16,62,204,28},paper(),hairline());
+  unsigned start=scene.shell_length>23?scene.shell_length-23:0;
+  text(22,68,scene.shell_query+start,ink());
+  box(22+8*(scene.shell_length-start),67,2,18,ink());
+  if(!count)ui_label(20,103,"No matching apps",ink());
+ }else if(scene.shell_page==SHELL_SWITCH)ui_label(20,66,"Alt+Tab / Enter",ink());
+ else if(scene.shell_page==SHELL_RECENT)ui_label(20,count?66:102,count?"Del: forget selected":"Nothing opened yet",ink());
+ else if(scene.shell_page==SHELL_REBOOT)ui_label(20,66,"Review unsaved changes first",ink());
+ if(count>SHELL_ROWS)button(224,62,88,"Next page");
+ for(unsigned i=0;i<SHELL_ROWS&&i+scene.shell_top<count;i++){
+  unsigned at=i+scene.shell_top;Rect row=shell_row(i);
+  int item=shell_item(&scene,at);
+  const char *label=shell_label(&scene,at);
+  if(scene.shell_page==SHELL_SWITCH){
+   label=item==0?"Welcome":item==1?"System":scene.graphical[item-2]?clients[item-2].title:views[item-2].program;
+   if(!*label)label="DOS Shell";
+  }else if(scene.shell_page==SHELL_SEARCH||(scene.shell_page==SHELL_RECENT&&shell_document(&scene,item))){
+   button(246,row.y+2,64,shell_pinned(&scene,item)?"Unpin":"Pin");row.w=222;
+  }
+  if(scene.shell_page==SHELL_RECENT){button(174,row.y+2,64,"Forget");row.w=150;}
+  label=KU(label);
+  int selected=at==scene.shell_selected;
+  keycap(row,selected?accent():paper(),selected?accent():hairline());
+  int app=scene.shell_page==SHELL_SEARCH&&!preferences.large;
+  if(app)app_icon(row.x+6,row.y+4,item,KG_ICON_WINDOW);
+  int left=app?36:10;
+  char clipped[48];unsigned n=kt_prefix(label,k32_len(label),(row.w-left-4)/(preferences.large?16:8));
+  for(unsigned j=0;j<n;j++)clipped[j]=label[j];
+  clipped[n]=0;
+  u32 fg=selected?color(7):ink();
+  if(preferences.large)text_double(row.x+left,row.y,clipped,fg);
+  else text(row.x+left,row.y+8,clipped,fg);
+ }
+}
+static void draw_desktop_status(void){
+ unsigned hour=desktop_status.minutes/60%24,min=desktop_status.minutes%60;
+ char clock[]={"00:00"};
+ char suffix[2]={0};
+ if(preferences.time){suffix[0]=hour>=12?'P':'A';hour=hour%12;if(!hour)hour=12;}
+ two_digits(clock,hour);two_digits(clock+3,min);
+ char slots[]="00/00";
+ two_digits(slots,desktop_slots);two_digits(slots+3,scene.slots);
+ if(scene.slots<10){slots[3]=slots[4];slots[4]=0;}
+ text(96,0,clock,color(7));text(136,0,suffix,color(7));
+ char ime[5]="IME-";
+ if((desktop_ime&3)==KG_IME_ROMAJI){ime[0]='R';ime[1]='O';ime[2]='M';}
+ if((desktop_ime&3)==KG_IME_KANA){ime[0]='J';ime[1]='I';ime[2]='S';}
+ if(desktop_ime==KG_IME_OFF){ime[0]='O';ime[1]='F';ime[2]='F';}
+ if(desktop_ime&KG_IME_COMPOSING)ime[3]='*';
+ else if(desktop_ime&KG_IME_CANDIDATES)ime[3]='+';
+ text(148,0,ime,color(9));text(185,0,slots+(desktop_slots<10),color(7));
+ unsigned date=desktop_status.date,year=date>>16,month=date>>8&255,day=date&255;
+ char label[16]="----/--/--";
+ if(date){
+  if(preferences.date==2){
+   two_digits(label,day);label[2]='/';two_digits(label+3,month);label[5]='/';
+   two_digits(label+6,year/100);two_digits(label+8,year);
+  }else{
+   two_digits(label,year/100);two_digits(label+2,year);
+   label[4]=label[7]=preferences.date?'/':'-';two_digits(label+5,month);two_digits(label+8,day);
+  }
+ }
+ text(96,16,label,color(7));
+ if(desktop_status.free_kib!=~0u){
+  two_digits(label,desktop_status.free_kib/1024);label[2]='M';label[3]=0;
+  text(184,16,desktop_status.free_kib<10240?label+1:label,color(9));
+ }else text(184,16,"--",color(9));
+ text(216,16,"Vol",color(9));
+ if(desktop_status.volume==100)text(244,16,"100%",color(7));
+ else if(desktop_status.volume!=~0u){
+  two_digits(label,desktop_status.volume);label[2]='%';label[3]=0;
+  text(244,16,desktop_status.volume<10?label+1:label,color(7));
+ }else text(244,16,"--",color(7));
+ for(unsigned i=0;i<2;i++){
+  int x=228+i*26,fill=drive_lamps&(1u<<i)?tone(KG_GOLD):tone(KG_STEEL);
+  box(x+1,12,4,6,fill);box(x,13,6,4,fill);
+  text(x+7,0,i?"HD":"FD",color(i==layout_available?7:9));
+ }
+}
+static void update_status(const GuiEvent *event){
+ unsigned slots=0;
+ for(int i=0;i<scene.slots;i++)slots+=views[i].owned&&views[i].state>0&&views[i].state<4;
+ unsigned ime=scene.active>=2&&clients[scene.active-2].token?(unsigned)clients[scene.active-2].event.x:0;
+ if(slots!=desktop_slots||ime!=desktop_ime){desktop_slots=slots;desktop_ime=ime;scene_damage(&scene,status_rect);}
+ if(event->type!=GUI_TIMER)return;
+ int counters=k32_call(GUI_DISK_ACTIVITY,0,0);
+ if(counters>=0){
+  unsigned lights=drive_lamps;
+  for(unsigned i=0;i<2;i++){
+   unsigned count=(unsigned)counters>>(16*i)&0x7fff;
+   if(count!=drive_counts[i]){drive_counts[i]=count;drive_last[i]=event->ticks;lights|=1u<<i;}
+   else if(((event->ticks-drive_last[i])&0xffffff)>=153600)lights&=~(1u<<i);
+  }
+  if(lights!=drive_lamps){drive_lamps=lights;scene_damage(&scene,(Rect){224,0,52,18});}
+ }
+ if(((event->ticks-desktop_clock_poll)&0xffffff)<307200)return;
+ desktop_clock_poll=event->ticks;
+ GuiStatus next;
+ if(!k32_call(GUI_STATUS,(u32)&next,sizeof next)&&
+    (next.minutes!=desktop_status.minutes||next.date!=desktop_status.date||
+     next.free_kib!=desktop_status.free_kib||next.volume!=desktop_status.volume)){
+  desktop_status=next;scene_damage(&scene,status_rect);
+ }
+}
+static void bar_button(int x,int width,const char *label,int icon,int selected,int bottom){
+ int y=bottom?(int)info.height-32:0;
+ Rect r={x,y+3,width,26};
+ if(!in_clip(r))return;
+ unsigned hc=preferences.theme==KG_THEME_CONTRAST;
+ u32 fill=hc?color(selected?7:0):tone(selected?KG_BLUE:KG_STEEL);
+ u32 fg=hc&&selected?color(0):color(7);
+ if(hc)keycap(r,fill,color(7));else pad(r,fill);
+ if(icon>=0){chrome_icon(x+9,y+8,icon,16,hc?fg:tone(icon==KG_ICON_BEAR?KG_GOLD:KG_CYAN));x+=22;width-=22;}
+ label=KU(label);
+ Rect saved=clip;clip=intersect(clip,(Rect){x,y,width,32});
+ text(x+(width-(int)k32_len(label)*8)/2,y+8,label,fg);clip=saved;
+}
+
+static void draw_top_bar(void){
+  box(0,0,info.width,32,preferences.theme==KG_THEME_CONTRAST?color(0):tone(KG_NIGHT));
+  Rect kuma=shell_button();bar_button(kuma.x,kuma.w,"Kuma",KG_ICON_BEAR,1,0);draw_desktop_status();
+  int dos=scene.dynamic?2:scene.slots;
+  for(int i=0;i<dos;i++){
+   char label[]="DOS 1";label[4]+=i;
+   if(dos==2)bar_button(info.width-312+i*92,84,i?"New DOS 2":"New DOS 1",-1,0,0);
+   else bar_button(info.width-360+i*56,52,label,-1,0,0);
+  }
+  bar_button(info.width-128,120,"Exit to DOS",-1,0,0);
+}
+static void draw_taskbar(void){
+ if(clip.y+clip.h>(int)info.height-32){
+ box(0,info.height-32,info.width,32,preferences.theme==KG_THEME_CONTRAST?color(0):tone(KG_NIGHT));
+ for(int i=0;i<2;i++){
+  int active=scene.active==i&&scene.window[i].open&&!scene.window[i].hidden;
+  bar_button(6+i*146,136,i?"System":"Welcome",i?KG_ICON_TILE:KG_ICON_BEAR,active,1);
+  if(active)box(10+146*i,info.height-4,128,DESKTOP_ACTIVE_MARKER_HEIGHT,color(6));
+ }
+ int step=scene_task_step(&scene);
+ for(int i=0;i<scene.slots;i++)if(scene.window[i+2].open){
+  unsigned group=scene.task_group[i];
+  if(group&&!(group&(1u<<i)))continue;
+  char label[40]="DOS 1";label[4]+=i;
+  const char *name=scene.graphical[i]?clients[i].title:label;
+  int active=task_active(scene.active,i,group);
+  char grouped[40],short_name[]="00";
+  if(scene.dynamic){two_digits(short_name,i+1);
+   name=short_name[0]=='0'?short_name+1:short_name;
+  }else if(group&(group-1)){
+   unsigned count=0;for(int j=0;j<scene.slots;j++)count+=!!(group&(1u<<j));
+   const ShellApp *app=0;
+   for(int act=ACT_CALCULATOR;act<=ACT_MEMO;act++){
+    const ShellApp *candidate=shell_app(act);
+    if(!candidate)continue;
+    unsigned n=0;while(views[i].program[n]&&views[i].program[n]==candidate->command[n])n++;
+    if(!views[i].program[n]&&(!candidate->command[n]||candidate->command[n]==' ')){app=candidate;break;}
+   }
+   if(app)name=KU(app->name);
+   unsigned cols=(step-18)/8,n=kt_prefix(name,k32_len(name),cols>4?cols-4:0);
+   for(unsigned j=0;j<n;j++)grouped[j]=name[j];
+   grouped[n++]=' ';grouped[n++]='x';grouped[n++]='0'+count;grouped[n]=0;
+   name=grouped;
+  }
+  bar_button(300+i*step,step-10,name,-1,active,1);
+  if(active)
+   box(304+i*step,info.height-5,step-18,DESKTOP_ACTIVE_MARKER_HEIGHT,color(6));
+ }
+ }
+}

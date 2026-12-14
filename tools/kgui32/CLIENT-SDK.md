@@ -320,3 +320,19 @@ cannot allocate a popup. Title-bar taps and F1 always use the sheet.
 `kg_document_window(path,volume,bitmap)` opens a validated TXT or BMP in
 its own Editor or Images process. Each document has independent undo, save
 state and a task window. A failed launch preserves the current document.
+
+### Multiple regions in a retained panel
+
+Reset once per layout. Append each independent region in keyboard order with
+`KW_APPEND(&panel, bounds, &tree)`. For one unpadded grid containing only
+leaves, use `KW_STRIP(&panel, bounds, &grid)` to omit the recursive walker
+from small executables. Both use the application's generated label table.
+`KW_ACTION(id, text, role, disabled)` declares a leaf. The ID distinguishes
+leaves from grids, which share node storage. A failed append rolls back the
+new region and leaves the panel in error until reset. Call `kw_paint` after
+adding custom fields and regions to resolve focus and draw once.
+
+Calculator, Clock, Calendar, Files, Editor and Images use single grids for
+their principal actions. Dictionary uses stacked grids of unequal lengths.
+Settings uses nested grids for preferences. Custom document, bitmap, table
+and time displays retain their application-specific drawing.

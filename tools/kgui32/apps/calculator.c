@@ -27,10 +27,13 @@ static int draw(void){
  if(calc.memory)kg_text(w-24,13,"M",DESKTOP_COLOR_ACCENT);
  static const char *labels[]={"7","8","9","/","4","5","6","*","1","2","3","-","0",".","=","+","C","CE","+/-","%"};
  KwRect grid={8,top,w-16,h-top-4};kw_reset(&pad);
+ KwNode buttons[sizeof keys/sizeof *keys];
  for(unsigned i=0;i<sizeof keys/sizeof *keys;i++){
   unsigned role=keys[i]=='c'?KW_DANGER:keys[i]=='='||i%4==3?KW_PRIMARY:KW_SECONDARY;
-  kw_add(&pad,kw_cell(grid,4,5,i),keys[i],KU(labels[i]),role,0);
+  buttons[i]=(KwNode)KW_ACTION(keys[i],labels[i],role,0);
  }
+ const KwNode keypad_grid=KW_GRID(4,0,buttons);
+ KW_STRIP(&pad,grid,&keypad_grid);
  if(kw_paint(&pad))return -22;
  int e=kg_present();calc_stats.error=e<0?-e:0;if(!e)calc_stats.frames++;
  calc_stats.width=w;calc_stats.height=h;calc_stats.mode=calc.error;

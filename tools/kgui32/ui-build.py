@@ -36,7 +36,7 @@ def button_bounds(text,rows,cell_units=False):
    if key in rows:assert len(rows[key].encode('shift_jis'))<=limit,(key,args[width],rows[key])
 
 def ui_literals(text, name):
- labels={'KU':(0,), 'ui_label':(2,), 'kg_label':(2,), 'kw_label':(2,),
+ labels={'KW_ACTION':(1,), 'KU':(0,), 'ui_label':(2,), 'kg_label':(2,), 'kw_label':(2,),
          'kg_button':(5,), 'kw_draw_dialog':(2,3)}
  if name=='desktop':labels['button']=(3,)
  if name=='files-manager':labels['button']=(2,)
@@ -61,7 +61,9 @@ def build(dest,window=False):
  modules={}
  for name,path in sources.items():
   text=path.read_text()
-  if name=='desktop':text+='\n'+(ROOT/'shell-ui.c').read_text()
+  if name=='desktop':
+   for part in [ROOT/'shell-ui.c',*sorted((ROOT/'desktop').glob('*.inc'))]:
+    text+='\n'+part.read_text()
   if name in ('editor','words'):
    for part in ('ime.c','ime-field.c'):text+='\n'+(ROOT/'sdk'/part).read_text()
   if not window:missing.extend(f'{path.relative_to(ROOT)}: {key}' for key in sorted(ui_literals(text,name)-rows.keys()))

@@ -61,10 +61,13 @@ static void draw_calendar(unsigned year,unsigned month,unsigned today){
  int bh=height>=188?36:28;
  KwRect row={8,(int)height-bh-4,width-16,bh};
  kw_reset(&controls);
+ KwNode buttons[4];
  for(unsigned i=0;i<4;i++){
   int disabled=(i==0&&year==1980&&month==1)||(i==2&&year==2099&&month==12);
-  kw_add(&controls,kw_cell(row,4,1,i),keys[i],KU(labels[i]),i==1?KW_PRIMARY:KW_SECONDARY,disabled);
+  buttons[i]=(KwNode)KW_ACTION(keys[i],labels[i],i==1?KW_PRIMARY:KW_SECONDARY,disabled);
  }
+ const KwNode actions=KW_GRID(4,0,buttons);
+ KW_STRIP(&controls,row,&actions);
  if(week_rows<6)kw_add(&controls,(KwRect){(int)width-136,2,128,28},keys[4],KU("More weeks"),KW_SECONDARY,0);
  int error=kw_paint(&controls);
  kg_menu_state(0x3fu

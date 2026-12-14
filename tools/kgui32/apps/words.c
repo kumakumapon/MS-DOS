@@ -135,11 +135,16 @@ static int draw(void){
   int bh=compact?28:34;
   KwRect row={8,h-24-2*bh,w-16,bh};
   const char *labels[]={"Add","Delete","Save","Reload","Inspect TMP","Inspect BAK","Restore"};
-  for(unsigned i=0;i<7;i++){
-   if(i==4)row.y+=bh+4;
-   KwRect cell=kw_cell(row,i<4?4:3,1,i<4?i:i-4);
-   kw_add(&controls,cell,101+i,KU(labels[i]),i==1?KW_DANGER:i==2?KW_PRIMARY:KW_SECONDARY,i==6&&!inspected);
-  }
+  KwNode buttons[7];
+  for(unsigned i=0;i<7;i++)
+   buttons[i]=(KwNode)KW_ACTION(101+i,labels[i],i==1?KW_DANGER:i==2?KW_PRIMARY:KW_SECONDARY,i==6&&!inspected);
+  const KwNode rows[]={
+   {.children=buttons,.columns=4,.count=4},
+   {.children=buttons+4,.columns=3,.count=3}
+  };
+  const KwNode actions=KW_GRID(1,0,rows);
+  row.h=2*bh+4;
+  KW_APPEND(&controls,row,&actions);
  }
  int error=kw_paint(&controls);if(error)return error;
  char status[48];

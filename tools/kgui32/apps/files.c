@@ -139,7 +139,10 @@ static int draw(void){
  kw_add(&controls,body,LIST,0,0,0);
  const char *labels[]={mode?"Back":"Open",mode?"List":"Refresh","About","Close"};
  KwRect row={8,(int)h-50,w-16,32};
- for(unsigned i=0;i<4;i++)kw_add(&controls,kw_cell(row,4,1,i),100+i,KU(labels[i]),i?KW_SECONDARY:KW_PRIMARY,0);
+ KwNode buttons[4];
+ for(unsigned i=0;i<4;i++)buttons[i]=(KwNode)KW_ACTION(100+i,labels[i],i?KW_SECONDARY:KW_PRIMARY,0);
+ const KwNode actions=KW_GRID(4,0,buttons);
+ KW_STRIP(&controls,row,&actions);
  kw_add(&controls,(KwRect){(int)w-168,1,76,22},104,KU(work?"Root":"Work"),KW_SECONDARY,0);
  kw_add(&controls,(KwRect){(int)w-88,1,80,22},105,KU("Open app"),KW_SECONDARY,0);
  if(!mode)kw_add(&controls,(KwRect){(int)w-266,1,92,22},106,KU(work?"Manage":"Drives"),KW_SECONDARY,0);

@@ -1,0 +1,170 @@
+static void launch_app(int act,const char *document){
+ /* An app can finish between GUI timer events. Decide from the monitor's
+  * current state rather than rejecting an available slot from the cache. */
+ refresh();
+ unsigned id=0;
+ while(id<(unsigned)scene.slots&&(views[id].state==1||views[id].state==2||views[id].state==3||(views[id].state==4&&!views[id].owned)))id++;
+ if(id==(unsigned)scene.slots){
+  int grown=scene.dynamic&&id<K386_SLOT_LIMIT?reserve_windows(id+1):-16;
+  if(!grown)grown=k32_call(GUI_CAPACITY,1,0);
+  if(grown<0){
+   scene.action_result=grown;scene_damage(&scene,scene.window[0].r);
+   scene_notice_set(&scene,grown==-8?GN_NO_MEMORY:GN_SLOTS_FULL);return;
+  }
+  sync_windows();
+  if(id>=(unsigned)scene.slots)return;
+ }
+ const ShellApp *app=shell_app(act);if(!app)return;
+ const char *path=document?document:app->command;
+ for(unsigned i=0;i<128;i++){paths[id][i]=path[i];if(!path[i])break;}
+ errors[id]=session_command(id,GS_CREATE,0);scene.action_result=errors[id];
+ if(!errors[id]){shell_record_launch(&scene,act);scene_focus(&scene,id+2);}
+ else {
+  scene_damage(&scene,scene.window[0].r);
+  scene_notice_set(&scene,errors[id]==-2?GN_APP_MISSING:errors[id]==-8?GN_NO_MEMORY:GN_START_FAILED);
+ }
+ refresh();
+}
+static int launch_document(const ShellDocument *d){
+ char command[64];const char *program=d->bitmap?"KGIMAGE.EXE":"KGEDIT.EXE";unsigned n=0;
+ while(*program)command[n++]=*program++;
+ command[n++]=' ';command[n++]='@';command[n++]=d->volume?'A'+d->volume-1:'-';command[n++]=' ';
+ for(unsigned i=0;i<KG_RECENT_PATH;i++){
+  char ch=d->path[i];command[n++]=ch;
+  if(!ch){scene.action_result=-16;launch_app(d->bitmap?ACT_IMAGE:ACT_EDITOR,command);return scene.action_result;}
+ }
+ return -22;
+}
+static void launch_recent(void){
+ const ShellDocument *d=shell_document(&scene,scene.document_index);
+ if(d&&shell_valid_document(d))launch_document(d);
+}
+enum { PINS_MAGIC=0x3150474b };
+static void load_pins(void){
+ u32 data[2]={0};
+ pins_available=layout_available&&!kg_state_read(KG_PINS_FILE,data,sizeof data,&pins_revision);
+ if(pins_available&&data[0]==PINS_MAGIC)scene.app_pins=data[1]&0xfff;
+}
+static void save_pins(void){
+ if(!pins_available)return;
+ u32 data[]={PINS_MAGIC,scene.app_pins},hash=2166136261u;
+ int e=k32_io_save(KG_PINS_FILE,data,sizeof data,&pins_revision);
+ if(e>=0){
+  for(unsigned i=0;i<sizeof data;i++)hash=(hash^((const u8 *)data)[i])*16777619u;
+  pins_revision=(K32Revision){1,sizeof data,hash};
+ }else scene_notice_set(&scene,GN_LAYOUT_SAVE_FAILED);
+}
+static void load_history(void){
+ ShellHistory saved={0};
+ history_available=!kg_state_read(KG_HISTORY_FILE,&saved,sizeof saved,&history_revision);
+ if(!history_available||!history_revision.exists)return;
+ if(shell_history_valid(&saved))scene.history=saved;
+ else history_available=0;
+}
+static void save_history(void){
+ if(!scene.history_dirty||!history_available)return;
+ ShellHistory saved={.version=1,.recent_apps=scene.history.recent_apps};
+ for(unsigned i=0;i<saved.recent_apps;i++)saved.app_recent[i]=scene.history.app_recent[i];
+ for(unsigned i=0;i<scene.history.document_count;i++){
+  ShellDocument *doc=&scene.history.documents[i];
+  if(!doc->volume)saved.documents[saved.document_count++]=*doc;
+ }
+ int e=k32_io_save(KG_HISTORY_FILE,&saved,sizeof saved,&history_revision);
+ if(e>=0){
+  u32 hash=2166136261u;const u8 *p=(const u8 *)&saved;
+  for(unsigned i=0;i<sizeof saved;i++)hash=(hash^p[i])*16777619u;
+  history_revision=(K32Revision){1,sizeof saved,hash};
+  scene.history_dirty=0;
+ }else scene_notice_set(&scene,GN_HISTORY_SAVE_FAILED);
+}
+static void collect_history(void){
+ const volatile KgRecentDocument *docs=shared.legacy.documents;
+ for(;;){
+  unsigned serial=~0u,index=KG_RECENT_COUNT;
+  for(unsigned i=0;i<KG_RECENT_COUNT;i++)if(docs[i].serial>history_serial&&docs[i].serial<serial){
+   serial=docs[i].serial;index=i;
+  }
+  if(index==KG_RECENT_COUNT)return;
+  ShellDocument doc={.volume=docs[index].volume,.bitmap=docs[index].bitmap};
+  char destination[KG_RECENT_PATH];
+  for(unsigned i=0;i<KG_RECENT_PATH;i++){doc.path[i]=docs[index].path[i];destination[i]=docs[index].destination[i];}
+  if(docs[index].serial!=serial)return;
+  history_serial=serial;
+  if(destination[0]){if(shell_follow_move(&scene,doc.path,destination))save_history();}
+  else shell_accept_document(&scene,&doc);
+ }
+}
+static void follow_cursor(unsigned id){
+ int cell=preferences.large?16:8;
+ GuiWindow *w=&scene.window[id+2];int cols=(w->r.w-16)/cell,rows=(w->r.h-104)/(cell*2);
+ int x=scene.scroll_x[id],y=scene.scroll_y[id];
+ if((int)views[id].column<x)x=views[id].column;
+ if((int)views[id].column>=x+cols)x=(int)views[id].column-cols+1;
+ if((int)views[id].row<y)y=views[id].row;
+ if((int)views[id].row>=y+rows)y=(int)views[id].row-rows+1;
+ if(x!=scene.scroll_x[id]||y!=scene.scroll_y[id]){scene.scroll_x[id]=x;scene.scroll_y[id]=y;scene_damage(&scene,w->r);}
+}
+static void begin_run(unsigned id){
+ editing[id]=1;lengths[id]=0;paths[id][0]=0;
+ GuiWindow *w=&scene.window[id+2];scene_damage(&scene,(Rect){w->r.x+8,w->r.y+70,w->r.w-16,72});
+}
+static unsigned key_modifiers;
+static void action(int act){
+ unsigned id=scene.slot;
+ if(act==ACT_NOTICE_INPUT)return;
+ if(act==ACT_PIN_CHANGED){save_pins();return;}
+ if(act==ACT_HISTORY_CHANGED){save_history();return;}
+ if(act==ACT_OPEN_RECENT){launch_recent();return;}
+ if(act>=ACT_CALCULATOR){launch_app(act,0);return;}
+ if(act==ACT_START||act==ACT_STOP){
+  scene.action_result=k32_call(GUI_PROOF,act==ACT_START?1:2,0);scene_damage(&scene,scene.window[1].r);
+  scene_notice_set(&scene,scene.action_result<0?GN_WORKER_FAILED:act==ACT_START?GN_WORKERS_STARTED:GN_WORKERS_STOPPED);
+  refresh();return;
+ }
+ if(act<ACT_NEW)return;
+ if(act==ACT_SCROLL){following[id]=0;return;}
+ if(act==ACT_RUN){begin_run(id);return;}
+ int was_editing=editing[id],old_error=errors[id];
+ if(act==ACT_KEY&&editing[id]){
+  unsigned k=scene.key;int n=lengths[id];
+  if(k==27)editing[id]=0;
+  else if(k==8&&n)paths[id][--n]=0;
+  else if(k>=32&&k<=126&&n<127){paths[id][n++]=k;paths[id][n]=0;}
+  else if(k==13&&n){
+   errors[id]=session_command(id,GS_CREATE,0);
+   if(!errors[id])editing[id]=0;
+   else scene_notice_set(&scene,errors[id]==-2?GN_APP_MISSING:GN_SESSION_FAILED);
+  }
+  lengths[id]=n;
+  scene_damage(&scene,scene.window[id+2].r);
+ }else if(act==ACT_NEW){
+  if(!views[id].owned&&!views[id].state){
+   const char *p="KSH.EXE";for(int i=0;i<8;i++)paths[id][i]=p[i];
+   errors[id]=session_command(id,GS_CREATE,0);
+   if(errors[id])scene_notice_set(&scene,errors[id]==-2?GN_APP_MISSING:GN_SESSION_FAILED);
+  }
+ }else {
+  unsigned op=act==ACT_KEY?GS_KEY:act==ACT_END?GS_END:act==ACT_PAUSE?GS_PAUSE:act==ACT_RESUME?GS_RESUME:GS_RESTART;
+  if(act==ACT_KEY&&scene.graphical[id]){
+   if(clients[id].token){KgEvent event={.type=KG_KEY,.key=scene.key,.control=scene.key==KG_MENU_KEY?0:key_modifiers};errors[id]=client_event(id,&event);}
+  }else errors[id]=session_command(id,op,scene.key);
+  if(act==ACT_KEY&&!scene.graphical[id])following[id]=3;
+  if(act==ACT_RESTART&&!errors[id])scene.scroll_x[id]=scene.scroll_y[id]=0;
+ }
+ /* Enter in the desktop Run field is not a keystroke to the child. If a fast
+  * child already printed, following its cursor here would scroll the newly
+  * opened terminal away from its initial viewport. */
+ refresh();if(act==ACT_KEY&&!was_editing&&!editing[id]&&!scene.graphical[id])follow_cursor(id);
+ GuiWindow *w=&scene.window[id+2];
+ if(act==ACT_KEY&&!was_editing&&!editing[id]){
+  if(old_error!=errors[id])scene_damage(&scene,(Rect){w->r.x,w->r.y+w->r.h-32,w->r.w,32});
+ }else if(act==ACT_KEY&&editing[id])scene_damage(&scene,(Rect){w->r.x+8,w->r.y+70,w->r.w-16,72});
+ else scene_damage(&scene,w->r);
+}
+static void input_focus(void){
+ unsigned id=scene.active>=2?(unsigned)scene.active-2:0;
+ unsigned on=0;
+ if(scene.shell_page||(!scene.active&&(scene.help||scene.launcher_focus)))on=2;
+ else if(scene.active>=2&&scene.window[scene.active].open&&!scene.window[scene.active].hidden)on=editing[id]?2:views[id].owned?1:0;
+ session_command(id,GS_FOCUS,on);
+}
