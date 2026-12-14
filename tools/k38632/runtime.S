@@ -869,8 +869,8 @@ loader_trap:
     jbe gui_service
 gui_old_service:
 .endif
-    .ifdef HOST
-    cmp eax,18
+    .ifdef GUI_HOST
+    cmp eax,19                 /* Read-only APPS catalog on a verified HDD. */
     .else
     cmp eax,18
     .endif

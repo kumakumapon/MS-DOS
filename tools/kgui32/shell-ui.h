@@ -2,11 +2,10 @@
 #define KGUI32_SHELL_UI_H
 #include "scene.h"
 
-enum { SHELL_CLOSED, SHELL_KUMA, SHELL_SEARCH, SHELL_SWITCH, SHELL_ABOUT, SHELL_RECENT, SHELL_REBOOT };
-enum { SHELL_ROWS=6 };
-typedef struct { int action; const char *name, *command; } ShellApp;
-
-const ShellApp *shell_app(int action);
+enum { SHELL_CLOSED, SHELL_KUMA, SHELL_SEARCH, SHELL_SWITCH, SHELL_ABOUT, SHELL_RECENT, SHELL_REBOOT, SHELL_OPEN };
+enum { SHELL_ROWS=6, DOCUMENT_ITEM=100 };
+#include "registry.h"
+void shell_choose(Scene *,const ShellDocument *);
 Rect shell_button(void);
 Rect shell_panel(void);
 Rect shell_row(unsigned row);
@@ -20,6 +19,7 @@ int shell_pinned(const Scene *,int);
 const ShellDocument *shell_document(const Scene *,int);
 int shell_accept_document(Scene *,const ShellDocument *);
 int shell_follow_move(Scene *,const char *,const char *);
+int shell_restore_history(Scene *,const ShellHistory *);
 int shell_history_valid(const ShellHistory *);
 void shell_timer(Scene *,unsigned modifiers);
 int shell_key(Scene *s, const GuiEvent *e);

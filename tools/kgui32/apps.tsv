@@ -1,0 +1,12 @@
+# English name	Japanese name	Icon	Command	Document types
+Calculator	電卓	0	KGCALC.EXE	-
+Clock	時計	1	KGCLOCK.EXE	-
+DOS Shell	DOS端末	2	KSH.EXE	-
+Files	ファイル	3	KGFILES.EXE	-
+Editor	エディター	4	KGEDIT.EXE	TXT
+Images	画像	5	KGIMAGE.EXE	BMP
+User dictionary	ユーザー辞書	6	KGWORDS.EXE	-
+32-bit shell	32ビットシェル	7	KSH32.EXE	-
+Calendar	カレンダー	8	KGCAL.EXE	-
+Settings	設定	9	KGSET.EXE	-
+Memo	メモ	10	KGEDIT.EXE memo	-

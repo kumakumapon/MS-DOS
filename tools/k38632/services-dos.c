@@ -450,6 +450,20 @@ int services_dispatch(void){
  case 8:
   if(!b||(b&~3u)||c>30000)return -22;
   wait_start=ticks();wait_mask=b;wait_ticks=c*3072/10;inc(808);put(12,7);return 0;
+ #ifdef K32_GUI
+ /* Only the desktop can request this fixed, read-only HDD file. */
+ case 19:{
+  char path[]="A:\\APPS\\KGAPPS.DAT";
+  for(unsigned drive=0;drive<26;drive++)if(work_hdd(drive)){
+   path[0]='A'+drive;
+   u32 old=critical(1,0);
+   int h=open_path(path);
+   critical(0,old);
+   return h;
+  }
+  return -2;
+ }
+ #endif
  case 9:return open_file(b,c);
  case 10:return read_file(b,c,d);
  case 11:return seek_file(b,c);

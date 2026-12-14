@@ -17,7 +17,7 @@ static void child_window(ChildWindow *w){
  client_canvas(w->owner,child_content(w),&w->frame,w->id,&canvas_cache[K386_SLOT_LIMIT+(w-children)]);
  if(w->kind==KG_WINDOW_NORMAL||w->kind==KG_WINDOW_DIALOG)text(r.x+r.w-11,r.y+r.h-14,"/",color(10));
 }
-enum { PAINT_LAYERS=K386_SLOT_LIMIT+2+CHILD_LIMIT, VISIBLE_PARTS=16 };
+enum { PAINT_LAYERS=K386_SLOT_LIMIT+2+CHILD_LIMIT };
 typedef struct {Rect opaque;int root;ChildWindow *child;} PaintLayer;
 static PaintLayer paint_layers[PAINT_LAYERS];
 static unsigned paint_layer_count;

@@ -130,7 +130,7 @@ static unsigned exit_pending,closing_slot;
 static KgDesktopSharedV2 shared;
 _Static_assert((unsigned)KG_V2_SLOTS==(unsigned)K386_SLOT_LIMIT,"mailboxes cover every owned process");
 
-enum { CHILD_LIMIT=12, CHILD_PER_OWNER=4, CHILD_BORDER=4, CHILD_TITLE=30 };
+enum { CHILD_LIMIT=12, CHILD_PER_OWNER=4 };
 typedef struct {
  u32 id,owner,generation,token,kind,z;
  Rect relative,bounds;
@@ -934,7 +934,7 @@ int main(int argc,char **argv){
  k32_call(GUI_STATUS,(u32)&desktop_status,sizeof desktop_status);
  layout_available=!kg_state_read(KG_LAYOUT_FILE,&layout,sizeof layout,&layout_revision);
  if(!layout_validate(&layout)&&layout_revision.exists)layout_available=0;
- load_pins();load_history();
+ registry_load();load_pins();load_history();
  for(int id=0;id<2;id++)layout_restore(&layout,&scene,id,0);
  gui_state.x0=scene.window[0].r.x;gui_state.y0=scene.window[0].r.y;
  gui_state.x1=scene.window[1].r.x;gui_state.y1=scene.window[1].r.y;

@@ -10,12 +10,7 @@ static ChildWindow *find_child(unsigned id,unsigned owner){
  return 0;
 }
 static Rect locate_child(const ChildWindow *w){
- const GuiWindow *root=&scene.window[w->owner+2];
- if(!root->open||root->hidden)return (Rect){0};
- int width=w->relative.w+2*CHILD_BORDER,height=w->relative.h+CHILD_TITLE+CHILD_BORDER;
- int x=limit(root->r.x+w->relative.x,8,(int)info.width-width-8);
- int y=limit(root->r.y+w->relative.y,40,(int)info.height-height-40);
- return (Rect){x,y,width,height};
+ return child_bounds(&scene.window[w->owner+2],w->relative,info.width,info.height);
 }
 static void sync_children(void){
  for(unsigned i=0;i<CHILD_LIMIT;i++)if(children[i].id){

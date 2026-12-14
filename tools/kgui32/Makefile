@@ -1,7 +1,7 @@
 CC ?= gcc
 BUILD ?= build
 K32 = ../k38632
-CFLAGS = -I$(BUILD) -march=i386 -Oz -ffreestanding -fno-pie -fno-pic -fno-stack-protector -fno-asynchronous-unwind-tables -fno-builtin -msoft-float -mno-sse -mno-mmx -ffunction-sections -fdata-sections -Wall -Wextra -Werror -MMD -MP
+CFLAGS = -I$(BUILD) -march=i386 -malign-data=abi -Oz -ffreestanding -fno-pie -fno-pic -fno-stack-protector -fno-asynchronous-unwind-tables -fno-builtin -msoft-float -mno-sse -mno-mmx -ffunction-sections -fdata-sections -Wall -Wextra -Werror -MMD -MP
 NATIVE := $(CFLAGS) -flto -mregparm=3 -m16 -mpreferred-stack-boundary=2 -mincoming-stack-boundary=2 -DDOS -DPC98 -DK32_HOST -DK32_GUI
 # All PM32 units here are freestanding i386, soft-float and linked without
 # system libraries. Keep 4-byte stack alignment throughout each executable.
@@ -9,12 +9,12 @@ NATIVE := $(CFLAGS) -flto -mregparm=3 -m16 -mpreferred-stack-boundary=2 -mincomi
 CFLAGS += -fno-inline-functions-called-once -fomit-frame-pointer -mpreferred-stack-boundary=2 -mincoming-stack-boundary=2
 # Keep client code compact enough for the complete FD. The desktop uses LTO too.
 # Fat objects still support probes built by the plain ELF linker.
-CLIENT_MODULES = desktop draw-v2 shell-ui terminal-video scene gallery sdk widget-layout widgets widgets-draw picker i18n ime ime-field ime-user ime-store \
+CLIENT_MODULES = desktop registry history launcher geometry draw-v2 shell-ui terminal-video scene gallery sdk widget-layout widgets widgets-draw picker i18n ime ime-field ime-user ime-store \
                 menu menu-draw menu-popup recovery editor-model bitmap preferences boot-settings \
                 calculator-core client-core workspace-policy workspace-services \
                 io.sdk libc.sdk fs.sdk window-ui
 $(BUILD)/%.app.o $(addprefix $(BUILD)/,$(addsuffix .o,$(CLIENT_MODULES))): private CFLAGS += -flto -ffat-lto-objects
-LINK_CLIENT = $(CC) -flto-partition=one -m32 -march=i386 -Oz -flto -nostdlib -no-pie -Wl,--build-id=none,--gc-sections,-T,$(K32)/sdk/app.ld
+LINK_CLIENT = $(CC) -flto-partition=one -m32 -march=i386 -malign-data=abi -Oz -flto -nostdlib -no-pie -Wl,--build-id=none,--gc-sections,-T,$(K32)/sdk/app.ld
 all: $(BUILD)/KGUILDR.EXE $(BUILD)/KGUI32.EXE
 all: $(BUILD)/KGPROOF.COM
 $(BUILD):
@@ -61,11 +61,20 @@ $(BUILD)/scene.o: scene.c scene.h gui.h gallery.h ../desktop-style.h Makefile | 
 	$(CC) $(CFLAGS) -m32 -c $< -o $@
 $(BUILD)/crt.o: $(K32)/sdk/crt1.S | $(BUILD)
 	as --32 $< -o $@
+$(BUILD)/registry-data.h $(BUILD)/KGAPPS.DAT &: apps.tsv registry-build.py | $(BUILD)
+	python3 registry-build.py apps.tsv $(BUILD)
+all: $(BUILD)/KGAPPS.DAT
+$(BUILD)/registry.o: registry.c registry.h $(BUILD)/registry-data.h Makefile
+	$(CC) $(CFLAGS) -DKG_DESKTOP -m32 -c $< -o $@
+$(BUILD)/launcher.o $(BUILD)/geometry.o: $(BUILD)/%.o: desktop/%.c desktop/policy.h scene.h registry.h Makefile | $(BUILD)
+	$(CC) $(CFLAGS) -m32 -c $< -o $@
+$(BUILD)/history.o: history.c shell-ui.h scene.h registry.h Makefile | $(BUILD)
+	$(CC) $(CFLAGS) -m32 -c $< -o $@
 $(BUILD)/shell-ui.o: shell-ui.c shell-ui.h scene.h Makefile | $(BUILD)
 	$(CC) $(CFLAGS) -m32 -c $< -o $@
 $(BUILD)/draw-v2.o: draw-v2.c draw-v2.h Makefile | $(BUILD)
 	$(CC) $(CFLAGS) -m32 -c $< -o $@
-$(BUILD)/desktop.elf: $(BUILD)/draw-v2.o $(BUILD)/shell-ui.o $(BUILD)/terminal-video.o $(BUILD)/desktop.o $(BUILD)/scene.o $(BUILD)/gallery.o $(BUILD)/surface.app.o $(BUILD)/crt.o $(K32)/sdk/app.ld
+$(BUILD)/desktop.elf: $(BUILD)/registry.o $(BUILD)/history.o $(BUILD)/launcher.o $(BUILD)/geometry.o $(BUILD)/draw-v2.o $(BUILD)/shell-ui.o $(BUILD)/terminal-video.o $(BUILD)/desktop.o $(BUILD)/scene.o $(BUILD)/gallery.o $(BUILD)/surface.app.o $(BUILD)/crt.o $(K32)/sdk/app.ld
 	$(LINK_CLIENT) -fstack-usage $(filter %.o,$^) -o $@
 $(BUILD)/KGUI32.EXE: $(BUILD)/desktop.elf $(K32)/package.py Makefile
 	python3 $(K32)/package.py $< $@ --abi 257 --features 23 --gui --compact --heap-budget 2097152
@@ -77,8 +86,8 @@ $(BUILD)/proof.elf: $(BUILD)/proof.o $(BUILD)/proof-start.o $(BUILD)/hardware.o 
 	$(CC) $(NATIVE) -nostdlib -no-pie -Wl,--build-id=none,--gc-sections,-T,../filer/com.ld $(filter %.o,$^) -o $@
 $(BUILD)/KGPROOF.COM: $(BUILD)/proof.elf
 	objcopy -O binary $< $@
-$(BUILD)/test-scene: test-scene.c scene.c shell-ui.c layout.c desktop/policy.h scene.h gui.h gallery.h ../desktop-style.h | $(BUILD)
-	$(CC) -Wall -Wextra -Werror test-scene.c scene.c shell-ui.c layout.c -o $@
+$(BUILD)/test-scene: test-scene.c scene.c shell-ui.c history.c registry.c desktop/geometry.c desktop/launcher.c layout.c $(BUILD)/registry-data.h registry.h desktop/policy.h scene.h gui.h gallery.h ../desktop-style.h | $(BUILD)
+	$(CC) -I$(BUILD) -Wall -Wextra -Werror test-scene.c scene.c shell-ui.c history.c registry.c desktop/geometry.c desktop/launcher.c layout.c -o $@
 $(BUILD)/test-sessions: test-sessions.c sessions.c document.c document.h $(K32)/services.c $(K32)/services.h gui.h | $(BUILD)
 	$(CC) -Wall -Wextra -Werror test-sessions.c sessions.c document.c $(K32)/services.c ../kvideo/video.c -o $@
 $(BUILD)/test-client-policy: test-client-policy.c client-policy.c surface.c document.c document.h $(K32)/services.c $(K32)/services.h client-policy.h sdk/protocol.h sdk/text.h | $(BUILD)

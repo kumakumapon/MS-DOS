@@ -1,4 +1,4 @@
-/* Independent root/Work browser with a deferred, owned Editor launch. */
+/* Independent root/Work browser using desktop document associations. */
 #include "../sdk/kgui.h"
 #include "../sdk/widgets.h"
 #include "../sdk/text.h"
@@ -24,7 +24,7 @@ volatile FilesStats files_stats __attribute__((section(".data.gui_stats")))={.ma
 static K32DirEntry entries[ENTRIES],entry;
 static unsigned matches[ENTRIES],count,cursor,loading,holding,mode,bytes,line_count,offsets[LINES],preview_top;
 static unsigned char *contents;
-static unsigned work,work_stage,edit_pending,managing;static K32WorkInfo destination;
+static unsigned work,work_stage,managing;static K32WorkInfo destination;
 static KwInput filter;
 enum {FILTER=98,LIST=99};
 static KwPanel controls;
@@ -107,17 +107,18 @@ static void switch_root(void){
  refresh();
 }
 static void edit_selected(void){
- if(edit_pending){message="Editor request pending";return;}
  if(loading||!list.count){message="Select a TXT or BMP file";return;}
  K32DirEntry *d=&entries[matches[list.selected]];unsigned n=k32_len(d->name);
  int bitmap=n>=5&&d->name[n-4]=='.'&&upper(d->name[n-3])=='B'&&upper(d->name[n-2])=='M'&&upper(d->name[n-1])=='P';
  if((d->attributes&16)||n<5||d->name[n-4]!='.'||(!bitmap&&(upper(d->name[n-3])!='T'||upper(d->name[n-2])!='X'||upper(d->name[n-1])!='T'))){message="Select a TXT or BMP file";return;}
  if(!bitmap&&d->bytes>65536){message="Editor limit: 64 KiB";return;}
- int e=kg_edit_document(d->name,work);if(e<0){files_stats.error=-e;message="Editor request rejected";}else{edit_pending=1;files_stats.error=0;}
+ int e=kg_document_window(d->name,work?0:1,bitmap);
+ files_stats.error=e<0?-e:0;
+ message=e<0?(e==-16?"Both slots in use: close a task":"Editor request rejected"):0;
 }
 static void diagnostics(void){
  files_stats.focus=controls.focus-FILTER;files_stats.selected=list.selected;files_stats.entries=count;files_stats.matches=list.count;
- files_stats.top=mode?preview_top:list.top;files_stats.mode=(work?32u:0u)|(edit_pending?64u:0u)|mode|(loading?2u:0u)|(message?4u:0u)|(scroll.dragging?8u:0u)|(holding?16u:0u);
+ files_stats.top=mode?preview_top:list.top;files_stats.mode=(work?32u:0u)|mode|(loading?2u:0u)|(message?4u:0u)|(scroll.dragging?8u:0u)|(holding?16u:0u);
  files_stats.name_hash=mode?hash(filename,k32_len(filename)):list.count?hash(entries[matches[list.selected]].name,k32_len(entries[matches[list.selected]].name)):0;
  unsigned metadata=2166136261u;
  for(unsigned i=0;i<count;i++){K32DirEntry *d=&entries[i];metadata=(metadata^hash(d->name,k32_len(d->name)))*16777619;metadata=(metadata^d->bytes)*16777619;metadata=(metadata^d->attributes)*16777619;metadata=(metadata^d->date)*16777619;metadata=(metadata^d->time)*16777619;}
@@ -202,7 +203,6 @@ int main(int argc,char **argv){
    got=0;
   }
   if(enumerate())dirty=1;
-  if(edit_pending){int result=kg_edit_status();if(result!=-11){edit_pending=0;dirty=1;files_stats.error=result<0?-result:0;if(result<0)message=result==-16?"Both slots in use: close a task":"Cannot start Editor";}}
   if(fault&&!loading&&!mode){
    for(unsigned i=0;i<list.count;i++)if(k32_len(entries[matches[i]].name)==10&&contains(entries[matches[i]].name,"BROWSE.TXT")){list.selected=i;open_preview();break;}
    if(mode)*(volatile unsigned *)0x10000=1;

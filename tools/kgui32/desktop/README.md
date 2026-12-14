@@ -3,7 +3,8 @@
 The PM32 desktop owns the session, drawing and event state in `desktop.c`.
 Private implementation files are included in one translation unit so the
 freestanding desktop keeps its static state private. There is no new guest
-ABI. The application registry is still in `shell-ui.c`.
+ABI. The registry, history, launcher geometry and compositor geometry compile as
+separate objects. The drawing adapters still share one translation unit.
 
 | Source | Responsibility |
 | --- | --- |
@@ -13,7 +14,11 @@ ABI. The application registry is still in `shell-ui.c`.
 | shell.inc, notices.inc | Bars, status, shell pages and notifications |
 | commands.inc | Launch, recent items, pins, session actions and focus |
 | builtins.inc | Welcome, launcher, shortcuts and System monitor |
-| policy.h | Pure geometry, selection and formatting helpers used in host tests |
+| geometry.c, policy.h | Child placement, visible fragments, selection and formatting |
+| launcher.c | Welcome layout and keyboard action slots |
+| ../registry.c | Catalog validation and application and document lookup |
+| ../history.c | Recent items, pins, validation and restoration |
+| ../shell-ui.c | Page navigation, search and handler selection |
 
 Run `make -C tools/kgui32 all test` from the repository root. The translation
 generator scans the private includes, and the stack budget check reads the

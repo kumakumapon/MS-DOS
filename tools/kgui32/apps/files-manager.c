@@ -31,7 +31,7 @@ static struct {
  char relative[FILE_LIMIT][K32_FS_PATH];
  unsigned char folders[FILE_LIMIT];
 } tree;
-static unsigned reader,remaining,copy_bytes,opening;
+static unsigned reader,remaining,copy_bytes;
 static K32Io writer;
 static unsigned char block[4096];
 static char preview_name[13];
@@ -324,10 +324,6 @@ static int folder_step(void){
 }
 int files_manager_step(void){
  if(preview_fd)return load_preview();
- if(opening){
-  int e=kg_edit_status();
-  if(e!=-11){opening=0;status=e<0?(e==-16?"Both slots in use: close a task":"Cannot start Editor"):"Opened";return 1;}
- }
  if(reader)return copy_step();
  if(tree.phase)return folder_step();
  if(!loading)return 0;
@@ -433,11 +429,11 @@ static void command(unsigned cmd){
  if(trash){if(cmd==FM_DELETE)action=FM_TRASH;return;}
  if(cmd==FM_OPEN){
   if(volume){status="Drive view is read only";return;}
-  if(!folder[0]){
-   if(opening)return;
-   int e=kg_edit_document(d->name,1);
-   opening=e>=0;status=e<0?"Open app requires Work TXT or BMP":"Opening app";
-  }else status="Open app is available at Work root";
+  const char *ext=find_char(d->name,'.');
+  unsigned bitmap=ext&&!k32_strcmp(ext,".BMP");
+  if(!bitmap&&(!ext||k32_strcmp(ext,".TXT"))){status="Select a TXT or BMP file";return;}
+  int e=kg_document_window(selected,0,bitmap);
+  status=e<0?(e==-16?"Both slots in use: close a task":"Cannot open this file"):0;
   return;
  }
  if(cmd==FM_COPY||cmd==FM_MOVE||cmd==FM_RENAME||cmd==FM_DELETE){
