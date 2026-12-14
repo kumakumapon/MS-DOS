@@ -38,7 +38,9 @@ class Image(unittest.TestCase):
         b=bytearray(data);struct.pack_into('<I',b,92,32)
         self.assertNotEqual(parser(True)(b)[0],0)
     def test_desktop_stack_headroom(self):
-        rows=(ROOT/'build/desktop.su').read_text().splitlines()
+        reports=list((ROOT/'build').glob('desktop.elf.ltrans*.su'))
+        self.assertTrue(reports)
+        rows=[line for path in reports for line in path.read_text().splitlines()]
         self.assertTrue(rows)
         for row in rows:
             function,size,kind=row.split('\t')

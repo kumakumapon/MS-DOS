@@ -302,5 +302,17 @@ static void occlusion(void){
   assert(hits==!(x>=5&&x<8&&y>=5&&y<9));
  }
 }
+#include "desktop/policy.h"
+static void desktop_parts(void){
+ Rect r=intersect((Rect){1,2,10,20},(Rect){5,5,20,4});
+ assert(r.x==5&&r.y==5&&r.w==6&&r.h==4);
+ assert(!intersect(r,(Rect){11,5,3,3}).w);
+ assert(point_in(r,5,5)&&!point_in(r,11,5)&&!point_in(r,9,9));
+ assert(limit(1,8,50)==8&&limit(72,8,50)==50);
+ assert(task_active(2,0,0)&&task_active(4,0,5)&&!task_active(1,0,5)&&!task_active(3,0,5));
+ assert(monitor_row(12,2,0)==158&&monitor_row(12,2,1)==102);
+ char digits[2];two_digits(digits,7);assert(digits[0]=='0'&&digits[1]=='7');
+}
 int main(void){
+ desktop_parts();
  occlusion();document_history();shell_and_layout();four(640,400);four(800,600);launcher(640,400);launcher(800,600);notices();check(640,400);check(800,600);sessions(640,400);sessions(800,600);clients(640,400);clients(800,600);return 0;}

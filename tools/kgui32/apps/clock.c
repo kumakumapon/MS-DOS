@@ -29,9 +29,14 @@ static int draw(unsigned seconds){
  kw_reset(&controls);
  kw_add(&controls,(KwRect){(int)w-124,68,112,36},'w',KU(watch?"Clock":"Watch"),KW_SECONDARY,0);
  KwRect row={12,112,w-24,36};
- kw_add(&controls,kw_cell(row,watch?3:2,1,0),watch?'s':'t',KU(watch?(stopwatch.running?"Stop":"Start"):clock_stats.mode?"24-hour":"12-hour"),KW_PRIMARY,0);
- if(watch)kw_add(&controls,kw_cell(row,3,1,1),'r',KU("Reset"),KW_SECONDARY,0);
- kw_add(&controls,kw_cell(row,watch?3:2,1,watch?2:1),'q',KU("Close"),KW_SECONDARY,0);
+ const KwNode buttons[]={
+  KW_ACTION(watch?'s':'t',watch?(stopwatch.running?"Stop":"Start"):clock_stats.mode?"24-hour":"12-hour",KW_PRIMARY,0),
+  KW_ACTION(watch?'r':'q',watch?"Reset":"Close",KW_SECONDARY,0),
+  KW_ACTION('q',"Close",KW_SECONDARY,0)
+ };
+ unsigned count=watch?3:2;
+ const KwNode actions={.children=buttons,.columns=count,.count=count};
+ KW_STRIP(&controls,row,&actions);
  if(kw_paint(&controls))return -22;
  kg_menu_state(watch?31:19,(watch?2u:0u)|(stopwatch.running?4u:0u));
  int e=kg_present();clock_stats.error=e<0?-e:0;if(!e)clock_stats.frames++;

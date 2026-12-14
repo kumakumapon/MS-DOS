@@ -20,6 +20,13 @@ static void layout_test(void){
  ku_language=0;
  assert(!kw_layout(&p,r,&root,labels,1)&&p.focus==3&&!strcmp(p.items[3].label,"Switch"));
  assert(kw_layout(&p,(KwRect){0,0,48,80},&root,labels,1)<0&&!kw_panel_event(&p,&key));
+ kw_reset(&p);
+ assert(!kw_add(&p,r,9,"Header",KW_PRIMARY,0));
+ assert(!kw_strip(&p,r,stack,labels,1)&&p.count==4&&p.items[1].id==1);
+ assert(kw_strip(&p,r,stack,labels,1)<0&&p.count==4);
+ kw_reset(&p);
+ assert(!kw_add(&p,r,4,"Existing",KW_PRIMARY,0));
+ assert(kw_append(&p,r,&root,labels,1)<0&&p.count==1&&p.items[0].id==4);
  root.children=&root;root.count=1;
  assert(kw_layout(&p,r,&root,labels,1)<0);
 }

@@ -281,10 +281,14 @@ static int draw_image(void){
  kw_add(&controls,name,IMAGE_NAME,0,0,0);
  kw_add(&controls,(KwRect){w-168,2,60,36},'o',KU("Load"),KW_PRIMARY,0);
  kw_add(&controls,(KwRect){w-72,2,64,36},'q',KU("Close"),KW_SECONDARY,0);
- kw_add(&controls,kw_cell(row,4,1,0),'i',KU("Invert"),KW_SECONDARY,!image.width);
- kw_add(&controls,kw_cell(row,4,1,1),'h',KU("Flip H"),KW_SECONDARY,!image.width);
- kw_add(&controls,kw_cell(row,4,1,2),'u',KU("Undo"),KW_SECONDARY,!undo_valid);
- kw_choice(&controls,kw_cell(row,4,1,3),'p',KU("Paint"),KW_CHECKBOX,paintmode,!image.width);
+ const KwNode buttons[]={
+  KW_ACTION('i',"Invert",KW_SECONDARY,!image.width),
+  KW_ACTION('h',"Flip H",KW_SECONDARY,!image.width),
+  KW_ACTION('u',"Undo",KW_SECONDARY,!undo_valid),
+  KW_ACTION('p',"Paint",KW_CHECKBOX+!!paintmode,!image.width)
+ };
+ const KwNode actions=KW_GRID(4,0,buttons);
+ KW_STRIP(&controls,row,&actions);
  int extra=w>400?48:0;
  KwRect track={w-166-extra,h-34,58+extra,32};
  kw_add(&controls,(KwRect){track.x-32,h-34,28,32},'-',"-",KW_SECONDARY,zoom==3);
