@@ -15,14 +15,7 @@ static void compose_windows(void){
   if(!area.w||!area.h)continue;
   unsigned count=1;parts[0]=area;
   for(unsigned j=i+1;j<paint_layer_count&&count;j++){
-   unsigned used=0;
-   for(unsigned k=0;k<count;k++){
-    Rect fragments[4];
-    unsigned n=scene_subtract(parts[k],paint_layers[j].opaque,fragments);
-    if(n>VISIBLE_PARTS-used){used=VISIBLE_PARTS+1;break;}
-    for(unsigned f=0;f<n;f++)next[used++]=fragments[f];
-   }
-   /* Overdraw is safe if the bounded clipping list fills up. */
+   unsigned used=visible_fragments(parts,count,paint_layers[j].opaque,next);
    if(used>VISIBLE_PARTS)break;
    for(unsigned k=0;k<used;k++)parts[k]=next[k];
    count=used;

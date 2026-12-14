@@ -60,18 +60,8 @@ static void visible_damage(Scene *s,Rect r,int level){
 void scene_window_damage(Scene *s,int id,Rect r){
  for(int n=0;n<s->slots+2;n++)if(s->order[n]==id){visible_damage(s,r,n+1);return;}
 }
-Rect scene_launcher_button(unsigned index){
- if(index==LAUNCHER_SEARCH)return (Rect){10,37,192,34};
- if(index==LAUNCHER_MEMO)return (Rect){208,37,114,34};
- return (Rect){10+(int)(index%2)*158,77+(int)(index/2)*36,154,34};
-}
 Rect scene_title_control(Rect r,int close){
  return (Rect){r.x+r.w-(close?26:51),r.y+2,24,26};
-}
-int scene_launcher_action(unsigned index){
- static const unsigned char actions[LAUNCHER_BUTTONS]={ACT_NONE,ACT_WORDS,ACT_CALCULATOR,ACT_CLOCK,
-  ACT_SHELL,ACT_FILES,ACT_EDITOR,ACT_IMAGE,ACT_SHELL32,ACT_CALENDAR,ACT_NONE,ACT_MEMO};
- return actions[index];
 }
 Rect scene_notice_rect(const Scene *s){
  return (Rect){(s->width-NOTICE_WIDTH)/2,s->height-32-DESKTOP_SPACE_MEDIUM-DESKTOP_CONTROL_HEIGHT,
@@ -211,7 +201,10 @@ int scene_event(Scene *s,const GuiEvent *e){
    if(e->key==27){launcher_page(s,LAUNCHER_APPS);return ACT_NONE;}
    if(e->key>=256&&e->key<=259){
     /* Search and Memo follow Calendar in the table, wrapping to the top. */
-    if(e->key>=258)i^=1;
+    if(i>=LAUNCHER_SEARCH&&launcher_count()>LAUNCHER_BUTTONS&&e->key>=258)
+     i=LAUNCHER_SEARCH+(i-LAUNCHER_SEARCH+(e->key==258?2:1))%3;
+    else if(i==LAUNCHER_BUTTONS)i=e->key==256?9:1;
+    else if(e->key>=258)i^=1;
     else i=(i+LAUNCHER_BUTTONS+(e->key==256?-2:2))%LAUNCHER_BUTTONS;
     s->launcher_focus=i+1;scene_damage(s,s->window[0].r);return ACT_NONE;
    }
@@ -367,7 +360,7 @@ int scene_event(Scene *s,const GuiEvent *e){
     if(inside(scene_launcher_button(1),x,y))launcher_page(s,LAUNCHER_GALLERY);
     return ACT_NONE;
    }
-   for(unsigned i=0;i<LAUNCHER_BUTTONS;i++){
+   for(unsigned i=0;i<launcher_count();i++){
     if(inside(scene_launcher_button(i),x,y))return launch(s,i);
    }
   }

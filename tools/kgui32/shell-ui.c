@@ -1,29 +1,10 @@
 #include "shell-ui.h"
 #include "sdk/protocol.h"
 
-static const ShellApp apps[] = {
- {ACT_CALCULATOR,"Calculator","KGCALC.EXE"},
- {ACT_CLOCK,"Clock","KGCLOCK.EXE"},
- {ACT_SHELL,"DOS Shell","KSH.EXE"},
- {ACT_FILES,"Files","KGFILES.EXE"},
- {ACT_EDITOR,"Editor","KGEDIT.EXE"},
- {ACT_IMAGE,"Images","KGIMAGE.EXE"},
- {ACT_WORDS,"User dictionary","KGWORDS.EXE"},
- {ACT_SHELL32,"32-bit shell","KSH32.EXE"},
- {ACT_CALENDAR,"Calendar","KGCAL.EXE"},
- {ACT_SETTINGS,"Settings","KGSET.EXE"},
- {ACT_MEMO,"Memo","KGEDIT.EXE memo"},
-};
-enum {APP_COUNT=sizeof apps/sizeof *apps, DOCUMENT_ITEM=100};
-_Static_assert(APP_COUNT<=(unsigned)SHELL_APP_LIMIT,"launcher recent capacity");
 static const char *const menu_items[] = {
  "About KGUI32", "Settings", "New DOS", "Find apps", "Switch windows", "Exit to DOS",
 };
 
-const ShellApp *shell_app(int action){
- for(unsigned i=0;i<sizeof apps/sizeof *apps;i++)if(apps[i].action==action)return &apps[i];
- return 0;
-}
 Rect shell_button(void){return (Rect){8,3,80,26};}
 Rect shell_panel(void){return (Rect){8,34,312,284};}
 Rect shell_close(void){return (Rect){284,34,36,26};}
@@ -38,120 +19,17 @@ static int contains(const char *text,const char *query){
  }
  return 0;
 }
-const ShellDocument *shell_document(const Scene *s,int item){
- unsigned id=item-DOCUMENT_ITEM;
- return id<s->history.document_count?&s->history.documents[id]:0;
-}
-int shell_pinned(const Scene *s,int action){
- const ShellDocument *doc=shell_document(s,action);
- if(doc)return doc->pinned;
- for(unsigned i=0;i<APP_COUNT;i++)if(apps[i].action==action)return !!(s->app_pins&(1u<<i));
- return 0;
-}
-void shell_record_launch(Scene *s,int action){
- ShellHistory *history=&s->history;
- for(unsigned i=0;i<APP_COUNT;i++)if(apps[i].action==action){
-  unsigned at=0;
-  while(at<history->recent_apps&&history->app_recent[at]!=i)at++;
-  if(!at&&history->recent_apps)return;
-  if(at==history->recent_apps)history->recent_apps++;
-  for(;at;at--)history->app_recent[at]=history->app_recent[at-1];
-  history->app_recent[0]=i;s->history_dirty=1;
-  return;
- }
-}
-static int same_document(const ShellDocument *a,const ShellDocument *b){
- if(a->bitmap!=b->bitmap||a->volume!=b->volume)return 0;
- for(unsigned i=0;i<KG_RECENT_PATH;i++){
-  if(upper(a->path[i])!=upper(b->path[i]))return 0;
-  if(!a->path[i])return 1;
- }
- return 0;
-}
-int shell_valid_document(const ShellDocument *d){
- if(d->bitmap>1||d->volume>26||d->pinned>1)return 0;
- unsigned stem=0,ext=0,depth=1,dot=0;
- for(unsigned i=0;i<KG_RECENT_PATH;i++){
-  unsigned ch=d->path[i];
-  if(!ch)return stem&&ext==3&&
-    upper(d->path[i-3])==(d->bitmap?'B':'T')&&upper(d->path[i-2])==(d->bitmap?'M':'X')&&
-    upper(d->path[i-1])==(d->bitmap?'P':'T');
-  if(ch=='\\'){
-   if(!stem||(dot&&!ext)||++depth>3)return 0;
-   stem=ext=dot=0;continue;
-  }
-  if(ch=='.'){if(!stem||dot)return 0;dot=1;continue;}
-  ch=upper(ch);
-  if(!(ch>='A'&&ch<='Z')&&!(ch>='0'&&ch<='9')&&ch!='_'&&ch!='-'&&ch!='$')return 0;
-  if(dot?++ext>3:++stem>8)return 0;
- }
- return 0;
-}
-int shell_history_valid(const ShellHistory *h){
- if(h->version!=1||h->recent_apps>APP_COUNT||h->document_count>SHELL_DOC_LIMIT)return 0;
- unsigned seen=0,pins=0;
- for(unsigned i=0;i<h->recent_apps;i++){
-  unsigned app=h->app_recent[i];if(app>=APP_COUNT||(seen&(1u<<app)))return 0;seen|=1u<<app;
- }
- for(unsigned i=0;i<h->document_count;i++){
-  const ShellDocument *doc=&h->documents[i];
-  if(doc->volume||!shell_valid_document(doc))return 0;
-  pins+=doc->pinned;
-  for(unsigned j=0;j<i;j++)if(same_document(&h->documents[j],doc))return 0;
- }
- return pins<=SHELL_PIN_LIMIT;
-}
-int shell_accept_document(Scene *s,const ShellDocument *doc){
- if(!shell_valid_document(doc))return 0;
- ShellHistory *h=&s->history;
- ShellDocument next=*doc;
- unsigned at=0;while(at<h->document_count&&!same_document(&h->documents[at],doc))at++;
- if(at<h->document_count){if(!at)return 0;next.pinned=h->documents[at].pinned;}
- else if(at<SHELL_DOC_LIMIT)h->document_count++;
- else {do{at--;}while(h->documents[at].pinned);}
- for(;at;at--)h->documents[at]=h->documents[at-1];
- h->documents[0]=next;
- if(!doc->volume)s->history_dirty=1;
- if(s->shell_page==SHELL_RECENT)scene_damage(s,shell_panel());
- return 1;
-}
-int shell_follow_move(Scene *s,const char *source,const char *target){
- ShellHistory *h=&s->history;
- unsigned prefix=0,destination=0,changed=0;
- while(prefix<KG_RECENT_PATH&&source[prefix])prefix++;
- while(destination<KG_RECENT_PATH&&target[destination])destination++;
- if(!prefix||!destination||prefix==KG_RECENT_PATH||destination==KG_RECENT_PATH)return 0;
- for(unsigned i=0;i<h->document_count;i++){
-  ShellDocument *doc=&h->documents[i],moved=*doc;
-  if(doc->volume)continue;
-  unsigned n=0;
-  while(n<prefix&&upper(doc->path[n])==upper(source[n]))n++;
-  if(n!=prefix||(doc->path[n]&&doc->path[n]!='\\'))continue;
-  unsigned at=0;
-  for(;at<destination;at++)moved.path[at]=target[at];
-  while(at<KG_RECENT_PATH-1&&doc->path[n])moved.path[at++]=doc->path[n++];
-  moved.path[at]=0;changed=1;
-  if(doc->path[n]||!shell_valid_document(&moved)){doc->path[0]=0;continue;}
-  for(unsigned j=0;j<h->document_count;j++)if(j!=i&&same_document(&moved,&h->documents[j])){
-   moved.pinned|=h->documents[j].pinned;h->documents[j].path[0]=0;
-  }
-  *doc=moved;
- }
- if(changed){
-  unsigned count=0;
-  for(unsigned i=0;i<h->document_count;i++)if(h->documents[i].path[0])h->documents[count++]=h->documents[i];
-  h->document_count=count;s->history_dirty=1;
-  if(s->shell_page==SHELL_RECENT){s->shell_selected=s->shell_top=0;scene_damage(s,shell_panel());}
- }
- return changed;
-}
 int shell_item(const Scene *s,unsigned index){
+ if(s->shell_page==SHELL_OPEN){
+  const ShellApp *app=registry_handler(s->pending_document.bitmap,index);
+  return app?app->action:-1;
+ }
  if(s->shell_page==SHELL_KUMA)return index<SHELL_ROWS?(int)index:-1;
  if(s->shell_page==SHELL_SEARCH){
-  for(int pinned=1;pinned>=0;pinned--)for(unsigned i=0;i<APP_COUNT;i++){
+  for(int pinned=1;pinned>=0;pinned--)for(unsigned i=0;i<registry_count();i++){
    if(pinned!=(int)!!(s->app_pins&(1u<<i)))continue;
-   if(!contains(apps[i].name,s->shell_query)&&!contains(apps[i].command,s->shell_query))continue;
-   if(!index)return apps[i].action;
+   if(!contains(registry_at(i)->name,s->shell_query)&&!contains(registry_at(i)->command,s->shell_query))continue;
+   if(!index)return registry_at(i)->action;
    index--;
   }
  }else if(s->shell_page==SHELL_SWITCH){
@@ -162,7 +40,7 @@ int shell_item(const Scene *s,unsigned index){
     if(!index)return DOCUMENT_ITEM+i;
     index--;
    }
-  if(index<s->history.recent_apps)return apps[s->history.app_recent[index]].action;
+  if(index<s->history.recent_apps)return registry_at(s->history.app_recent[index])->action;
  }else if(s->shell_page==SHELL_REBOOT)return index<2?(int)index:-1;
  return -1;
 }
@@ -183,6 +61,9 @@ static void open_page(Scene *s,unsigned page){
  if(page==SHELL_REBOOT)s->shell_selected=1;
  scene_damage(s,shell_panel());
 }
+void shell_choose(Scene *s,const ShellDocument *doc){
+ s->pending_document=*doc;open_page(s,SHELL_OPEN);
+}
 void shell_search(Scene *s){open_page(s,SHELL_SEARCH);}
 static void select_row(Scene *s,int step){
  unsigned n=shell_count(s);if(!n)return;
@@ -195,6 +76,7 @@ static int activate(Scene *s){
  int item=shell_item(s,s->shell_selected),page=s->shell_page;
  if(item<0)return ACT_NOTICE_INPUT;
  open_page(s,SHELL_CLOSED);
+ if(page==SHELL_OPEN){s->pending_action=item;return ACT_OPEN_WITH;}
  if(page==SHELL_SWITCH){scene_focus(s,item);return ACT_NOTICE_INPUT;}
  if(page==SHELL_REBOOT)return item?ACT_NOTICE_INPUT:ACT_REBOOT;
  if(page==SHELL_RECENT&&item>=DOCUMENT_ITEM){s->document_index=item;return ACT_OPEN_RECENT;}
@@ -221,7 +103,7 @@ static int toggle_pin(Scene *s){
   s->shell_selected=s->shell_top=0;scene_damage(s,shell_panel());
   return ACT_HISTORY_CHANGED;
  }
- for(unsigned i=0;i<APP_COUNT;i++)if(apps[i].action==action){
+ for(unsigned i=0;i<registry_count();i++)if(registry_at(i)->action==action){
   s->app_pins^=1u<<i;s->shell_selected=s->shell_top=0;scene_damage(s,shell_panel());return ACT_PIN_CHANGED;
  }
  return ACT_NOTICE_INPUT;
@@ -235,7 +117,7 @@ static int forget_recent(Scene *s){
   for(unsigned i=action-DOCUMENT_ITEM;i+1<h->document_count;i++)h->documents[i]=h->documents[i+1];
   h->document_count--;
  }else{
-  unsigned i=0;while(i<h->recent_apps&&apps[h->app_recent[i]].action!=action)i++;
+  unsigned i=0;while(i<h->recent_apps&&registry_at(h->app_recent[i])->action!=action)i++;
   if(i==h->recent_apps)return ACT_NOTICE_INPUT;
   for(;i+1<h->recent_apps;i++)h->app_recent[i]=h->app_recent[i+1];
   h->recent_apps--;
@@ -292,7 +174,7 @@ int shell_mouse(Scene *s,const GuiEvent *e,int down){
   if((s->shell_page==SHELL_SEARCH||(s->shell_page==SHELL_RECENT&&shell_document(s,shell_item(s,s->shell_selected))))&&e->x>=244)return toggle_pin(s);
   return activate(s);
  }
- if((s->shell_page==SHELL_SEARCH||s->shell_page==SHELL_RECENT||s->shell_page==SHELL_SWITCH)&&inside((Rect){224,61,88,28},e->x,e->y)){
+ if((s->shell_page==SHELL_SEARCH||s->shell_page==SHELL_RECENT||s->shell_page==SHELL_SWITCH||s->shell_page==SHELL_OPEN)&&inside((Rect){224,61,88,28},e->x,e->y)){
   unsigned count=shell_count(s);
   if(count>SHELL_ROWS){
    s->shell_top+=SHELL_ROWS;

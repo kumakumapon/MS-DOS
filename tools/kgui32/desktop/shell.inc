@@ -5,7 +5,7 @@ static void draw_shell(void){
  box(r.x,r.y,r.w,26,accent());
  Rect close=shell_close();
  chrome_icon(close.x+10,close.y+5,KG_ICON_CLOSE,16,color(7));
- const char *title=scene.shell_page==SHELL_KUMA?"Kuma":scene.shell_page==SHELL_SEARCH?"Find apps":scene.shell_page==SHELL_SWITCH?"Switch windows":scene.shell_page==SHELL_RECENT?"Recent items":scene.shell_page==SHELL_REBOOT?"Restart computer":"About KGUI32";
+ const char *title=scene.shell_page==SHELL_OPEN?"Open with":scene.shell_page==SHELL_KUMA?"Kuma":scene.shell_page==SHELL_SEARCH?"Find apps":scene.shell_page==SHELL_SWITCH?"Switch windows":scene.shell_page==SHELL_RECENT?"Recent items":scene.shell_page==SHELL_REBOOT?"Restart computer":"About KGUI32";
  ui_label(r.x+8,r.y+5,title,color(7));
  if(scene.shell_page==SHELL_ABOUT){
   ui_label(20,76,"KGUI32 32-bit protected desktop",ink());
@@ -36,7 +36,8 @@ static void draw_shell(void){
    button(246,row.y+2,64,shell_pinned(&scene,item)?"Unpin":"Pin");row.w=222;
   }
   if(scene.shell_page==SHELL_RECENT){button(174,row.y+2,64,"Forget");row.w=150;}
-  label=KU(label);
+  const ShellApp *entry=scene.shell_page==SHELL_SEARCH||scene.shell_page==SHELL_RECENT||scene.shell_page==SHELL_OPEN?shell_app(item):0;
+  label=entry?(ku_language?entry->japanese:entry->name):KU(label);
   int selected=at==scene.shell_selected;
   keycap(row,selected?accent():paper(),selected?accent():hairline());
   int app=scene.shell_page==SHELL_SEARCH&&!preferences.large;
@@ -166,13 +167,13 @@ static void draw_taskbar(void){
   }else if(group&(group-1)){
    unsigned count=0;for(int j=0;j<scene.slots;j++)count+=!!(group&(1u<<j));
    const ShellApp *app=0;
-   for(int act=ACT_CALCULATOR;act<=ACT_MEMO;act++){
+   for(int act=ACT_CALCULATOR;act<=ACT_EXTRA;act++){
     const ShellApp *candidate=shell_app(act);
     if(!candidate)continue;
     unsigned n=0;while(views[i].program[n]&&views[i].program[n]==candidate->command[n])n++;
     if(!views[i].program[n]&&(!candidate->command[n]||candidate->command[n]==' ')){app=candidate;break;}
    }
-   if(app)name=KU(app->name);
+   if(app)name=ku_language?app->japanese:app->name;
    unsigned cols=(step-18)/8,n=kt_prefix(name,k32_len(name),cols>4?cols-4:0);
    for(unsigned j=0;j<n;j++)grouped[j]=name[j];
    grouped[n++]=' ';grouped[n++]='x';grouped[n++]='0'+count;grouped[n]=0;

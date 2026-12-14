@@ -25,15 +25,20 @@ static void launch_app(int act,const char *document){
  }
  refresh();
 }
-static int launch_document(const ShellDocument *d){
- char command[64];const char *program=d->bitmap?"KGIMAGE.EXE":"KGEDIT.EXE";unsigned n=0;
+static int open_using(const ShellDocument *d,const ShellApp *app){
+ if(!app||!(app->types&(d->bitmap?2:1))||!shell_valid_document(d))return -22;
+ char command[64];const char *program=app->command;unsigned n=0;
  while(*program)command[n++]=*program++;
  command[n++]=' ';command[n++]='@';command[n++]=d->volume?'A'+d->volume-1:'-';command[n++]=' ';
  for(unsigned i=0;i<KG_RECENT_PATH;i++){
   char ch=d->path[i];command[n++]=ch;
-  if(!ch){scene.action_result=-16;launch_app(d->bitmap?ACT_IMAGE:ACT_EDITOR,command);return scene.action_result;}
+  if(!ch){scene.action_result=-16;launch_app(app->action,command);return scene.action_result;}
  }
  return -22;
+}
+static int launch_document(const ShellDocument *d){
+ if(registry_handler(d->bitmap,1)){shell_choose(&scene,d);return 0;}
+ return open_using(d,registry_handler(d->bitmap,0));
 }
 static void launch_recent(void){
  const ShellDocument *d=shell_document(&scene,scene.document_index);
@@ -58,8 +63,7 @@ static void load_history(void){
  ShellHistory saved={0};
  history_available=!kg_state_read(KG_HISTORY_FILE,&saved,sizeof saved,&history_revision);
  if(!history_available||!history_revision.exists)return;
- if(shell_history_valid(&saved))scene.history=saved;
- else history_available=0;
+ history_available=shell_restore_history(&scene,&saved);
 }
 static void save_history(void){
  if(!scene.history_dirty||!history_available)return;
@@ -114,6 +118,9 @@ static void action(int act){
  if(act==ACT_NOTICE_INPUT)return;
  if(act==ACT_PIN_CHANGED){save_pins();return;}
  if(act==ACT_HISTORY_CHANGED){save_history();return;}
+ if(act==ACT_OPEN_WITH){
+  open_using(&scene.pending_document,shell_app(scene.pending_action));return;
+ }
  if(act==ACT_OPEN_RECENT){launch_recent();return;}
  if(act>=ACT_CALCULATOR){launch_app(act,0);return;}
  if(act==ACT_START||act==ACT_STOP){
