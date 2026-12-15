@@ -24,7 +24,7 @@ volatile FilesStats files_stats __attribute__((section(".data.gui_stats")))={.ma
 static K32DirEntry entries[ENTRIES],entry;
 static unsigned matches[ENTRIES],count,cursor,loading,holding,mode,bytes,line_count,offsets[LINES],preview_top;
 static unsigned char *contents;
-static unsigned work,work_stage,managing;static K32WorkInfo destination;
+static unsigned work,work_stage,managing,details;static K32WorkInfo destination;
 static KwInput filter;
 enum {FILTER=98,LIST=99};
 static KwPanel controls;
@@ -130,6 +130,13 @@ static int manage_work(unsigned show_drive){
  back();close_cursor();files_manager_open(destination.root,show_drive);
  managing=1;files_stats.mode=160;return 1;
 }
+static KmMenu *row_menu(const KgEvent *e){
+ if(managing)return files_manager_context(e);
+ if(message||mode||holding||details||loading||!list.count)return 0;
+ if(!kw_context_row(&list,(KwRect){8,list_y(),kg_width()-40,list.rows*list.line_height},e))return 0;
+ controls.focus=LIST;scroll.dragging=0;
+ return files_actions(&entries[matches[list.selected]],work);
+}
 static int draw(void){
  kg_menu_enable(!message&&!holding);layout();unsigned w=kg_width(),h=kg_height();
  kg_begin();kg_rect(0,0,w,h,DESKTOP_COLOR_SURFACE);
@@ -173,13 +180,14 @@ static int draw(void){
  /* A modal uses its own frame, keeping even a maximized canvas inside the
   * 40-command ABI budget rather than silently losing its OK button. */
  if(message){kg_begin();kg_rect(0,0,w,h,0xb4c2d0);kw_draw_dialog(w,h,"Files",message);}
+ if(details)files_properties(&entries[matches[list.selected]]);
  diagnostics();int e=kg_present();if(!e)files_stats.frames++;return e;
 }
 int main(int argc,char **argv){
  controls.focus=FILTER;
  kg_menu(app_menu,sizeof app_menu/sizeof *app_menu);
  static const KmSection groups[]={{"File",0,4},{"Tools",4,4}};
- kg_menu_bar(groups);
+ kg_menu_bar(groups);kg_menu_context(row_menu);
  kg_menu_labels(ku_labels,sizeof ku_labels/sizeof *ku_labels);
  int fault=argc>1&&k32_len(argv[1])==5&&contains(argv[1],"fault");
  holding=argc>1&&k32_len(argv[1])==4&&contains(argv[1],"hold");
@@ -211,7 +219,15 @@ int main(int argc,char **argv){
    if(e.type==KG_KEY&&(e.key==16643||e.key==16644)){controls.focus=LIST;e.key=e.key==16643?262:263;}
    if(e.type==KG_RESIZE){scroll.dragging=0;dirty=1;}
    if(e.type==KG_FOCUS&&!e.key&&scroll.dragging){scroll.dragging=0;dirty=1;}
-   if(holding&&e.type==KG_KEY&&e.key==32){holding=0;dirty=1;}
+   if(details){
+    if(kw_button(FILE_BACK,&e)||(e.type==KG_KEY&&(e.key==27||e.key==13)))details=0;
+    dirty=1;
+   }else if(e.type==KG_KEY&&e.key>=FILE_OPEN&&e.key<=FILE_DELETE&&list.count&&!loading){
+    if(e.key==FILE_OPEN)edit_selected();
+    else if(e.key==FILE_INFO)details=1;
+    else if(work&&manage_work(0)){files_manager_request(e.key,&entries[matches[list.selected]]);dirty=1;continue;}
+    dirty=1;
+   }else if(holding&&e.type==KG_KEY&&e.key==32){holding=0;dirty=1;}
    else if(message){if(kw_dialog(&e)){message=0;dirty=1;}}
    else {
     int action=kw_panel_event(&controls,&e);

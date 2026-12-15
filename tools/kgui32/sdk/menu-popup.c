@@ -3,6 +3,8 @@
 #include "menu.h"
 #include "ui-menu.h"
 static unsigned menu_window;
+static KmMenu *context,*(*resolve_row)(const KgEvent *);
+void kg_menu_context(KmMenu *(*resolve)(const KgEvent *)){resolve_row=resolve;}
 enum {MENU_WIDTH=344,MENU_HEIGHT=248};
 static void close_popup(void){
  if(menu_window)kg_window_destroy(menu_window);
@@ -39,7 +41,7 @@ static void open_popup(const KgEvent *e){
 }
 
 static int dispatch(KmMenu *menu,KgEvent *e,unsigned *window){
- if(!e)return present(menu);
+ if(!e)return present(context?context:menu);
  if(*window){
   if(*window!=menu_window)return 0;
   *window=0;
@@ -48,8 +50,24 @@ static int dispatch(KmMenu *menu,KgEvent *e,unsigned *window){
    *e=(KgEvent){.type=KG_KEY,.key=27,.seconds=e->seconds};
   }
  }
- if(menu->enabled&&!menu->open&&e->type==KG_CONTEXT)open_popup(e);
- int handled=km_bar_event(menu,e,menu_window?MENU_HEIGHT:kg_height());
+ if(!menu->open){
+  context=0;
+  if(resolve_row&&(e->type==KG_CONTEXT||(e->type==KG_KEY&&e->key==25))){
+   context=resolve_row(e);
+   if(context){
+    context->large=menu->large;
+    if(e->type==KG_KEY){e->type=KG_CONTEXT;e->x=e->y=0;}
+   }
+  }
+  if((context||menu->enabled)&&e->type==KG_CONTEXT)open_popup(e);
+ }
+ unsigned height=menu_window?MENU_HEIGHT:kg_height();
+ int handled;
+ if(context){
+  handled=km_event(context,e,height);
+  menu->open=context->open;
+  if(!menu->open)context=0;
+ }else handled=km_bar_event(menu,e,height);
  if(!menu->open)close_popup();
  return handled;
 }

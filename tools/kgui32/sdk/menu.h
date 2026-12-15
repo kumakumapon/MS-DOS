@@ -17,11 +17,14 @@ typedef struct {const char *title;unsigned first,count;} KmSection;
 typedef struct {const KmItem *items;unsigned count,open,enabled,selected,rows;const KuPair *labels;unsigned label_count,disabled,checked,keyboard,large;
  const KmSection *bar;
  unsigned section,offset;
+ const char *caption;
 } KmMenu;
 /* Two additional groups follow the unfiltered All tab. */
 typedef int (*KmHandler)(KmMenu *,KgEvent *,unsigned *);
 void kg_menu_install(const KmSection *,KmHandler);
 int kg_submit_frame(void);
+/* Resolve a row before opening its popup. NULL keeps the app menu. */
+void kg_menu_context(KmMenu *(*resolve)(const KgEvent *));
 void kg_menu_bar(const KmSection groups[2]);
 KmMenu km_page(const KmMenu *);
 int km_bar_event(KmMenu *,KgEvent *,unsigned);

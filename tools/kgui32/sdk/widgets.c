@@ -166,6 +166,15 @@ void kw_reveal(KwList *l){
  if(l->selected>=l->top+l->rows)l->top=l->selected-l->rows+1;
  l->top=limit(l->top,l->count,l->rows);
 }
+/* A context gesture on empty space must never act on a previous selection. */
+int kw_context_row(KwList *list,KwRect area,const KgEvent *e){
+ if(e->type==KG_KEY)return e->key==25&&list->selected<list->count;
+ if(e->type!=KG_CONTEXT||!list->line_height||!kw_inside(area,e->x,e->y))return 0;
+ unsigned row=(e->y-area.y)/list->line_height;
+ if(row>=list->rows||list->top>=list->count||row>=list->count-list->top)return 0;
+ list->selected=list->top+row;
+ return 1;
+}
 int kw_list(KwList *l,KwRect r,const KgEvent *e){
  if(e->type==KG_MOUSE&&(e->key&1)&&kw_inside(r,e->x,e->y)){
   unsigned i=l->top+(e->y-r.y)/(l->line_height?l->line_height:16);if(i>=l->count)return 0;l->selected=i;return 1;

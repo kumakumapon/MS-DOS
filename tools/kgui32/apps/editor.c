@@ -375,6 +375,7 @@ static void tools_event(const KgEvent *e){
  if(id==620||id==621)search_open(id==621);
  if(id==622)recover_open();
  if(id==626)mode=8;
+ if(id==628){open_another=1;perform(3);}
  if(id==623||id==624){
   ke_set_eol(&doc,id==624);mode=0;
   notice=id==624?"CRLF selected / Ctrl Z: undo":"LF selected / Ctrl Z: undo";
@@ -386,9 +387,9 @@ static int tools_draw(void){
  kg_label(8,4,"Editor tools",DESKTOP_COLOR_INK);
  dialog_begin(620);
  KwRect grid={8,26,w-16,h>190?156:h-34};
- const unsigned ids[]={620,621,622,626,623,624,625};
- const char *labels[]={"Find / Ctrl F","Replace / Ctrl H","Recovery","IME / F4","Use LF","Use CRLF","Back"};
- for(unsigned i=0;i<7;i++){
+ const unsigned ids[]={620,621,622,626,623,624,625,628};
+ const char *labels[]={"Find / Ctrl F","Replace / Ctrl H","Recovery","IME / F4","Use LF","Use CRLF","Back","Open in new window"};
+ for(unsigned i=0;i<8;i++){
   int selected=i==4u+ke_view(&doc)->crlf;
   kw_add(&dialog,kw_cell(grid,2,4,i),ids[i],KU(labels[i]),selected?KW_PRIMARY:KW_SECONDARY,0);
  }
@@ -497,8 +498,8 @@ static int draw(void){
   kg_sheet_show(&sheet,EDITOR_CANDIDATE_SHEET,KG_WINDOW_POPUP,KU("IME candidates"),400,240);
  }else if(mode==5){
   kg_sheet_show(&sheet,mode,KG_WINDOW_DIALOG,KU(replacing?"Replace":"Find"),376,208);
- }else if(mode==3){
-  kg_sheet_show(&sheet,mode,KG_WINDOW_DIALOG,KU("Save As"),kg_width()<480?kg_width():480,kg_height()<264?kg_height():264);
+ }else if(mode==3||(mode==1&&open_another)){
+  kg_sheet_show(&sheet,mode,KG_WINDOW_DIALOG,KU(mode==3?"Save As":"Open in new window"),kg_width()<480?kg_width():480,kg_height()<264?kg_height():264);
  }else if(mode==2||mode==4){
   kg_sheet_show(&sheet,mode,KG_WINDOW_DIALOG,KU(mode==2?"Unsaved text":"Replace workspace file?"),344,168);
  }else kg_sheet_close(&sheet);
@@ -580,7 +581,7 @@ int main(int argc,char **argv){
    }
    if(command==KW_MOVED){drag=0;}
    else if(ime_event(&e)){index_lines(1);}
-   else if(e.type==KG_QUIT){if(mode==1||mode==3)kp_close(&picker);if(mode==6)kr_close(&recovery);mode=0;message=0;pending=0;quit=request(1);}
+   else if(e.type==KG_QUIT){open_another=0;if(mode==1||mode==3)kp_close(&picker);if(mode==6)kr_close(&recovery);mode=0;message=0;pending=0;quit=request(1);}
    else if(mode==5)search_event(&e);
    else if(mode==6){unsigned changed=recovery.changed;if(kr_event(&recovery,&e)){mode=0;index_lines(1);}if(recovery.changed!=changed)editor_stats.error=0;}
    else if(mode==7)tools_event(&e);
@@ -606,7 +607,7 @@ int main(int argc,char **argv){
    else if(e.type==KG_KEY&&e.key==20)recover_open();
    else if(e.type==KG_KEY&&e.key==282){if(!find_text.length)search_open(0);else search_next();}
    else if(command==601||(e.type==KG_KEY&&e.key==14))quit=request(2);
-   else if(e.type==KG_KEY&&e.key==16647){open_another=1;perform(3);}
+   else if(e.type==KG_KEY&&(e.key==16647||(e.key==15&&(e.control&KG_MOD_SHIFT)))){drag=mark=0;open_another=1;perform(3);}
    else if(command==602||(e.type==KG_KEY&&e.key==15))quit=request(3);
    else if(command==603||(e.type==KG_KEY&&e.key==19))quit=save(0);
    else if(command==604||(e.type==KG_KEY&&e.key==23))quit=save(1);
