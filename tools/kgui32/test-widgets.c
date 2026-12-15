@@ -119,6 +119,11 @@ int main(void){
  assert(kw_context_row(&rows,area,&press)&&rows.selected==5);
  press.y=130;assert(!kw_context_row(&rows,area,&press)&&rows.selected==5);
  press.y=66;press.x=88;assert(!kw_context_row(&rows,area,&press));
+ press.x=48;assert(kw_list_index(&rows,area,&press,2)==5);
+ press.x=47;assert(kw_list_index(&rows,area,&press,2)==4);
+ press.y=130;assert(kw_list_index(&rows,area,&press,2)==-1);
+ rows.count=7;assert(kw_list_index(&rows,area,&press,2)==6);
+ press.x=48;assert(kw_list_index(&rows,area,&press,2)==-1);
  press.type=KG_KEY;press.key=25;assert(kw_context_row(&rows,area,&press)&&rows.selected==5);
  rows.count=0;assert(!kw_context_row(&rows,area,&press));
  layout_test();panel_test();advanced_controls();

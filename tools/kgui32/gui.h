@@ -9,6 +9,8 @@ typedef struct {
  u32 version,size,slot,generation,state,kind,exit_code,fault,counter,column,row,keys,cpu_ticks,runs,owned,text_revision;
  char program[16],screen[2000];
 } GuiSessionView;
+/* Snapshot version 3 preserves the version 1 layout as its prefix. */
+typedef struct {GuiSessionView session;u32 memory_kb;} GuiTaskSnapshot;
 _Static_assert(sizeof(GuiSessionCommand)==152,"session command ABI");
 _Static_assert(sizeof(GuiSessionView)==2080,"session view ABI");
 /* GUI_SNAPSHOT v2 is a fixed read-only 80x25 PC-98 text/attribute snapshot.

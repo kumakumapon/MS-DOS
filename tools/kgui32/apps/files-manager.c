@@ -9,7 +9,7 @@
 
 enum {FM_BACK=FILE_BACK,FM_UP,FM_TRASH,FM_FOLDER,FM_COPY,FM_MOVE,FM_RENAME,FM_DELETE,
  FM_OPEN,FM_REFRESH,FM_OK,FM_CANCEL,FM_NAME,FM_SIZE,FM_DATE,FM_KIND,FM_DRIVE,FM_RECOVERY,FM_RESCUE,
- FM_FIND,FM_FIND_NEXT,FM_BREADCRUMB=430,FM_VOLUME=440,FM_SYSTEM=467};
+ FM_FIND,FM_FIND_NEXT,FM_BREADCRUMB=430,FM_VOLUME=440,FM_SYSTEM=467,FM_DROP=469};
 enum {LIST_FOCUS,NAME_FOCUS,SIZE_FOCUS,DATE_FOCUS,KIND_FOCUS,UP_FOCUS,TRASH_FOCUS,
  OPEN_FOCUS,REFRESH_FOCUS,FOLDER_FOCUS,COPY_FOCUS,MOVE_FOCUS,RENAME_FOCUS,DELETE_FOCUS,BACK_FOCUS,DRIVE_FOCUS,RECOVERY_FOCUS,CRUMB_FOCUS};
 #define DRIVE_FILTER 27u
@@ -25,6 +25,8 @@ static unsigned count,cursor,loading,trash,archive_scan,action,sort,descending;
 static unsigned drive_mask,volume,recovery_view,preview,preview_ok;
 static unsigned drive_panel,drive_focus,show_system;
 static unsigned selected_dir,requested,details;
+static unsigned dragging,hover;
+static int press_x,press_y;
 static K32DirEntry source_entry;
 static void command(unsigned);
 static unsigned file_command(unsigned key){
@@ -70,7 +72,7 @@ static const char *error_text(int e){
  }
 }
 static void refresh(void){
- count=list.count=list.selected=list.top=cursor=archive_scan=0;loading=1;
+ dragging=hover=0;count=list.count=list.selected=list.top=cursor=archive_scan=0;loading=1;
 }
 void files_manager_open(const char *root,unsigned show_drive){
  requested=details=0;root_name=root;status=0;folder[0]=0;trash=action=sort=descending=recovery_view=preview=0;
@@ -461,6 +463,40 @@ static void command(unsigned cmd){
 }
 static const unsigned controls[]={0,FM_NAME,FM_SIZE,FM_DATE,FM_KIND,FM_UP,FM_TRASH,FM_OPEN,FM_REFRESH,FM_FOLDER,FM_COPY,FM_MOVE,FM_RENAME,FM_DELETE,FM_BACK,FM_DRIVE,FM_RECOVERY,
  FM_BREADCRUMB,FM_BREADCRUMB+1,FM_BREADCRUMB+2,FM_BREADCRUMB+3};
+/* Icons use two columns. Each item accounts for half a tile height
+ * in the common list so scrolling, paging and selection stay item-based. */
+unsigned files_icons;
+void files_view_button(unsigned w,unsigned y){
+ kw_draw_button((KwRect){(int)w-96,y,88,28},FILE_VIEW,KU(files_icons?"Details":"Icon view"),KW_SECONDARY,0);
+}
+int files_index(const KwList *l,KwRect r,const KgEvent *e){
+ return kw_list_index(l,r,e,files_icons?2:1);
+}
+int files_keys(KwList *l,KwRect area,const KgEvent *e){
+ if(e->type==KG_CONTEXT||(e->type==KG_MOUSE&&(e->key&1))){
+  int index=files_index(l,area,e);if(index<0)return 0;
+  l->selected=index;return 1;
+ }
+ if(!files_icons||e->type!=KG_KEY||e->key<256||e->key>259)return kw_list(l,area,e);
+ int delta=e->key==256?-2:e->key==257?2:e->key==258?-1:1;
+ unsigned next=l->selected+delta;
+ if(next<l->count)l->selected=next;
+ kw_reveal(l);return 1;
+}
+void files_icon(KwRect area,const KwList *l,unsigned i,const K32DirEntry *d){
+ int w=area.w/2,x=area.x+(i%2)*w,h=l->line_height*2,y=area.y+i/2*h;
+ int active=l->top+i==l->selected,mid=y+h/2;
+ if(active)kg_rect(x,y,w-2,h-1,DESKTOP_COLOR_ACCENT);
+ if(d->attributes&16){
+  kg_rect(x+6,mid-12,14,6,0xd58121);kg_rect(x+6,mid-8,32,19,0xffbd48);
+ }else{
+  const char *ext=find_char(d->name,'.');
+  int bmp=ext&&!k32_strcmp(ext,".BMP");
+  kg_rect(x+6,mid-12,32,24,bmp?0x147762:0x35518a);
+  kg_text(x+10,mid-8,ext?ext+1:"---",0xffffff);
+ }
+ kw_readable(x+44,mid-(kg_large_text()?16:8),d->name,w-48,active?DESKTOP_COLOR_ON_ACCENT:DESKTOP_COLOR_INK);
+}
 #define FILE_LIST_Y 66
 static KwRect list_rect(void){return (KwRect){8,FILE_LIST_Y,(int)kg_width()-38,(int)(list.rows*list.line_height)};}
 KmMenu *files_actions(const K32DirEntry *d,unsigned writable){
@@ -474,10 +510,51 @@ KmMenu *files_actions(const K32DirEntry *d,unsigned writable){
  return &menu;
 }
 KmMenu *files_manager_context(const KgEvent *e){
+ dragging=hover=0;
  if(!list.count||requested||loading||reader||tree.phase||preview||recovery_view||trash||action||drive_panel||details)return 0;
- if(!kw_context_row(&list,list_rect(),e))return 0;
+ if(e->type==KG_CONTEXT&&!files_keys(&list,list_rect(),e))return 0;
  focus.current=LIST_FOCUS;scroll.dragging=0;
  return files_actions(&entries[list.selected],!volume);
+}
+/* A release only proposes a destination. The existing copy/move broker
+ * handles collisions, cancellation, history updates and recovery. */
+static int drag_event(const KgEvent *e){
+ if(e->type==KG_MOUSE&&(e->key&1)){
+  int row=files_index(&list,list_rect(),e);
+  dragging=hover=0;
+  if(row>=0&&!loading&&!volume&&!trash&&!preview&&!recovery_view&&!(entries[row].attributes&7)){
+   dragging=row+1;press_x=e->x;press_y=e->y;
+  }
+  return 0;
+ }
+ if(!dragging)return 0;
+ if(e->type!=KG_POINTER&&e->type!=KG_MOUSE){
+  dragging=hover=0;
+  return e->type==KG_KEY&&e->key==27;
+ }
+ unsigned src=dragging-1;
+ int dx=e->x-press_x,dy=e->y-press_y;
+ int dest=files_index(&list,list_rect(),e);
+ int up=e->control==FM_UP&&folder[0];
+ int valid=dest>=0&&(unsigned)dest!=src&&(entries[dest].attributes&23)==16;
+ if(dx>-6&&dx<6&&dy>-6&&dy<6)valid=up=0;
+ if(e->key&1){
+  hover=up?FILE_LIMIT+1:valid?(unsigned)dest+1:0;
+  return 1;
+ }
+ dragging=hover=0;
+ if(!valid&&!up)return 1;
+ char parent[K32_FS_PATH],path[K32_FS_PATH];
+ if(up){copy_text(parent,folder,sizeof parent);parent_path(parent);}
+ else if(!join(parent,folder,entries[dest].name)){status=error_text(-22);return 1;}
+ if(!join(path,parent,entries[src].name)){status=error_text(-22);return 1;}
+ list.selected=src;
+ command(FM_COPY);
+ if(action==FM_COPY){
+  action=FM_DROP;copy_text(target.text,path,sizeof target.text);
+  target.cursor=target.length=k32_len(path);
+ }
+ return 1;
 }
 int files_manager_event(const KgEvent *e){
  if(details){
@@ -516,6 +593,13 @@ int files_manager_event(const KgEvent *e){
   if(kw_progress_cancel(e,FM_CANCEL))copy_finished(reader?finish_copy(-125,0):-125);
   return 1;
  }
+ if(action==FM_DROP){
+  unsigned key=e->type==KG_KEY?e->key:0;
+  if(key==27||kw_button(FM_CANCEL,e))action=0;
+  else if(key=='c'||key=='C'||kw_button(FM_COPY,e)){action=FM_COPY;execute();}
+  else if(key=='m'||key=='M'||kw_button(FM_MOVE,e)){action=FM_MOVE;execute();}
+  return 1;
+ }
  if(action){
   if(kw_button(FM_CANCEL,e)||(e->type==KG_KEY&&e->key==27)){action=0;return 1;}
   if(kw_button(FM_OK,e)||(e->type==KG_KEY&&e->key==13)){execute();return 1;}
@@ -535,6 +619,7 @@ int files_manager_event(const KgEvent *e){
   }
   return 1;
  }
+ if(drag_event(e))return 1;
  unsigned cmd=0;
  if(e->type==KG_KEY){
   if(e->key==27){if(!preview)return -1;command(FM_UP);return 1;}
@@ -549,6 +634,9 @@ int files_manager_event(const KgEvent *e){
   for(unsigned i=1;i<sizeof controls/sizeof *controls;i++)if(controls[i]==cmd){focus.current=i;break;}
   if(kw_inside(list_rect(),e->x,e->y))focus.current=LIST_FOCUS;
  }
+ if(cmd==FILE_VIEW||(e->type==KG_KEY&&e->key==2)){
+  files_icons^=1;focus.current=LIST_FOCUS;scroll.dragging=0;return 1;
+ }
  if(cmd==FM_BACK){if(!preview)return -1;command(cmd);return 1;}
  if(cmd>=FM_BREADCRUMB&&cmd<=FM_BREADCRUMB+path_depth(preview?preview_folder:folder)){go_to_crumb(cmd-FM_BREADCRUMB);return 1;}
  if(cmd>=FM_UP&&cmd<=FM_RECOVERY){command(cmd);return 1;}
@@ -557,13 +645,23 @@ int files_manager_event(const KgEvent *e){
   return 1;
  }
  if(kw_scroll(&scroll,e)){list.top=scroll.top;if(list.selected<list.top||list.selected>=list.top+list.rows)list.selected=list.top;return 1;}
- if(focus.current==LIST_FOCUS&&kw_list(&list,list_rect(),e))return 1;
+ if(focus.current==LIST_FOCUS&&files_keys(&list,list_rect(),e))return 1;
  return e->type==KG_RESIZE||e->type==KG_FOCUS;
 }
 static void button(KwRect r,unsigned id,const char *label,unsigned at,unsigned style){
  kw_draw_button(r,id,KU(label),style,at==focus.current?KW_FOCUSED:0);
 }
 static void modal(unsigned w,unsigned h){
+ if(action==FM_DROP){
+  kg_label(12,10,"Copy or move?",DESKTOP_COLOR_INK);
+  kw_text(12,42,selected,(w-24)/8,DESKTOP_COLOR_INK);
+  kw_text(12,74,target.text,(w-24)/8,DESKTOP_COLOR_ACCENT);
+  KwRect strip={8,110,w-16,38};
+  button(kw_cell(strip,3,1,0),FM_COPY,"Copy",~0u,KW_PRIMARY);
+  button(kw_cell(strip,3,1,1),FM_MOVE,"Move",~0u,KW_SECONDARY);
+  button(kw_cell(strip,3,1,2),FM_CANCEL,"Cancel",~0u,KW_SECONDARY);
+  return;
+ }
  const char *title=action==FM_RESCUE?"Recover incomplete TMP folder":action==FM_TRASH?"Restore from Trash":action==FM_DELETE?"Move to Trash?":
   action==FM_FOLDER?"New folder":action==FM_COPY?"Copy to Work path":action==FM_MOVE?"Move to Work path":"Rename";
  int x=16,y=(h-152)/2;
@@ -691,7 +789,10 @@ void files_properties(const K32DirEntry *d){
  kw_text(8,132,info,(w-16)/8,DESKTOP_COLOR_INK);
 }
 int files_manager_draw(void){
- unsigned w=kg_width(),h=kg_height();int bottom=(int)h-93;
+ unsigned w=kg_width(),h=kg_height();
+ /* Reserve one full tile and a usable scrollbar at minimum window height. */
+ int row_height=h<207?((int)h-FILE_LIST_Y-66)/2:36;
+ int bottom=h<207?(int)h-18-2*row_height:(int)h-93;
  if(w<468&&focus.current==KIND_FOCUS)focus.current=DATE_FOCUS;
  kg_menu_enable(0);kg_begin();kg_rect(0,0,w,h,0xeaf0f5);
  if(details)files_properties(&entries[list.selected]);
@@ -717,19 +818,25 @@ int files_manager_draw(void){
   if(!preview)button((KwRect){(int)w-116,0,108,28},FM_DRIVE,"Drives",DRIVE_FOCUS,KW_SECONDARY);
   draw_crumbs(w-reserved);
   int top=FILE_LIST_Y;
-  button((KwRect){8,top-34,110,32},FM_NAME,"Name",NAME_FOCUS,KW_SECONDARY);
-  button((KwRect){120,top-34,88,32},FM_SIZE,"Bytes",SIZE_FOCUS,KW_SECONDARY);
-  button((KwRect){210,top-34,w>=468?136:(int)w-218,32},FM_DATE,"Updated",DATE_FOCUS,KW_SECONDARY);
-  if(w>=468)button((KwRect){348,top-34,76,32},FM_KIND,"Type",KIND_FOCUS,KW_SECONDARY);
+  files_view_button(w,top-34);
+  button((KwRect){8,top-34,86,32},FM_NAME,"Name",NAME_FOCUS,KW_SECONDARY);
+  button((KwRect){96,top-34,74,32},FM_SIZE,"Bytes",SIZE_FOCUS,KW_SECONDARY);
+  button((KwRect){172,top-34,w>=468?118:(int)w-272,32},FM_DATE,"Updated",DATE_FOCUS,KW_SECONDARY);
+  if(w>=468)button((KwRect){292,top-34,76,32},FM_KIND,"Type",KIND_FOCUS,KW_SECONDARY);
   list.line_height=kg_large_text()?32:16;
   list.rows=bottom>top+(int)list.line_height?(bottom-top)/list.line_height:1;if(list.rows>7)list.rows=7;
+  if(files_icons){
+   list.rows=bottom-top>=80?4:2;
+   list.line_height=(bottom-top)/list.rows;
+  }
   kw_reveal(&list);
   KwRect area=list_rect();
-  kg_rect(area.x,area.y,area.w,area.h,0xffffff);
-  scroll=(KwScroll){.r={(int)w-28,top,20,area.h},.top=list.top,.rows=list.rows,.total=list.count,.dragging=scroll.dragging,.offset=scroll.offset};
+  if(!files_icons)kg_rect(area.x,area.y,area.w,area.h,0xffffff);
+  scroll=(KwScroll){.r={(int)w-28,top,20,area.h<48?48:area.h},.top=list.top,.rows=list.rows,.total=list.count,.dragging=scroll.dragging,.offset=scroll.offset};
   int format=kg_ui_format();
   for(unsigned i=0;i<list.rows&&list.top+i<list.count;i++){
    unsigned y=top+i*list.line_height,at=list.top+i;
+   if(files_icons){files_icon(area,&list,i,&entries[at]);continue;}
    int active=list.selected==at;
    if(active)kg_rect(8,y,area.w,list.line_height,DESKTOP_COLOR_ACCENT);
    row(&entries[at],y,w,active,format<0?0:(unsigned)format);
@@ -742,11 +849,12 @@ int files_manager_draw(void){
    const char *low_labels[]={"New folder","Copy","Move","Rename",preview?"Recover":recovery_view?"Preview":trash?"Restore":"Delete"};
    unsigned width=(w-16)/5;
    for(unsigned i=0;i<5;i++){
-    if((!preview||i!=1)&&(!volume||i!=1))button((KwRect){8+i*width,bottom,width-3,36},top_ids[i],top_labels[i],i==4?BACK_FOCUS:UP_FOCUS+i,KW_SECONDARY);
-    if(!volume&&(!preview||preview_ok)&&((!trash&&!recovery_view)||i==4))button((KwRect){8+i*width,bottom+38,width-3,36},low_ids[i],i==0&&width<87?"Mkdir":low_labels[i],FOLDER_FOCUS+i,i==4&&!trash?KW_DANGER:KW_SECONDARY);
+    if((!preview||i!=1)&&(!volume||i!=1))button((KwRect){8+i*width,bottom,width-3,row_height},top_ids[i],top_labels[i],i==4?BACK_FOCUS:UP_FOCUS+i,KW_SECONDARY);
+    if(!volume&&(!preview||preview_ok)&&((!trash&&!recovery_view)||i==4))button((KwRect){8+i*width,bottom+row_height+1,width-3,row_height},low_ids[i],i==0&&width<87?"Mkdir":low_labels[i],FOLDER_FOCUS+i,i==4&&!trash?KW_DANGER:KW_SECONDARY);
    }
   }
-  kw_label(8,h-16,loading&&!tree.phase?"Loading...":status?status:volume?"Drive root / read only":preview?count?"Read-only preview / TMP may be incomplete":"Empty TMP / partial copy":recovery_view?"TMP folders / may be incomplete":trash?"Trash / Select an item to restore":"Work / Copy and Move use Work paths",(w-16)/8,0x20344a);
+  if(hover)kw_text(8,h-16,hover>FILE_LIMIT?"..":entries[hover-1].name,(w-16)/8,DESKTOP_COLOR_ACCENT);
+  else kw_label(8,h-16,loading&&!tree.phase?"Loading...":status?status:volume?"Drive root / read only":preview?count?"Read-only preview / TMP may be incomplete":"Empty TMP / partial copy":recovery_view?"TMP folders / may be incomplete":trash?"Trash / Select an item to restore":"Work / Copy and Move use Work paths",(w-16)/8,0x20344a);
  }
  return kg_present();
 }

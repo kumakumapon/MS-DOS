@@ -20,6 +20,8 @@ static int contains(const char *text,const char *query){
  return 0;
 }
 int shell_item(const Scene *s,unsigned index){
+ if(s->shell_page==SHELL_TASKS)return index<(unsigned)s->slots?(int)index:-1;
+ if(s->shell_page==SHELL_END)return index<2?(int)index:-1;
  if(s->shell_page==SHELL_NOTICES)return index<s->notice_count?(int)index:-1;
  if(s->shell_page==SHELL_APPS)return registry_at(index)?registry_at(index)->action:-1;
  if(s->shell_page==SHELL_TXT||s->shell_page==SHELL_BMP){
@@ -55,6 +57,7 @@ unsigned shell_count(const Scene *s){
 }
 const char *shell_label(const Scene *s,unsigned index){
  int i=shell_item(s,index);if(i<0)return "";
+ if(s->shell_page==SHELL_END)return i?"Cancel":"End task";
  if(s->shell_page==SHELL_KUMA)return menu_items[i];
  if(s->shell_page==SHELL_REBOOT)return i?"Cancel":"Restart computer";
  const ShellDocument *doc=shell_document(s,i);
@@ -64,11 +67,19 @@ const char *shell_label(const Scene *s,unsigned index){
 }
 static void open_page(Scene *s,unsigned page){
  s->shell_page=page;s->shell_alt=0;s->shell_selected=s->shell_top=s->shell_length=0;s->shell_query[0]=0;
- if(page==SHELL_REBOOT)s->shell_selected=1;
+ if(page==SHELL_REBOOT||page==SHELL_END)s->shell_selected=1;
  scene_damage(s,shell_panel());
 }
 void shell_choose(Scene *s,const ShellDocument *doc){
  s->pending_document=*doc;open_page(s,SHELL_OPEN);
+}
+void shell_tasks(Scene *s){open_page(s,SHELL_TASKS);}
+static int confirm_task(Scene *s){
+ unsigned id=s->shell_selected;
+ if(id<(unsigned)s->slots&&s->task_generation[id]){
+  s->task_target=id;s->task_expected=s->task_generation[id];open_page(s,SHELL_END);
+ }
+ return ACT_NOTICE_INPUT;
 }
 void shell_search(Scene *s){open_page(s,SHELL_SEARCH);}
 static void select_row(Scene *s,int step){
@@ -93,6 +104,15 @@ static int notice_action(Scene *s,int remove){
 static int activate(Scene *s){
  int item=shell_item(s,s->shell_selected),page=s->shell_page;
  if(item<0)return ACT_NOTICE_INPUT;
+ if(page==SHELL_TASKS){
+  if(s->window[item+2].open){open_page(s,SHELL_CLOSED);scene_focus(s,item+2);}
+  return ACT_NOTICE_INPUT;
+ }
+ if(page==SHELL_END){
+  unsigned id=s->task_target;
+  if(item||!s->task_expected||s->task_generation[id]!=s->task_expected){shell_tasks(s);return ACT_NOTICE_INPUT;}
+  open_page(s,SHELL_CLOSED);s->slot=id;return ACT_TASK_END;
+ }
  if(page==SHELL_NOTICES)return notice_action(s,0);
  if(page==SHELL_TXT||page==SHELL_BMP){
   unsigned char *p=&s->preferred[page==SHELL_BMP];
@@ -162,6 +182,8 @@ int shell_key(Scene *s,const GuiEvent *e){
  }
  if(!s->shell_page||e->key==289||e->key==287)return -1;
  if(e->key==27||s->shell_page==SHELL_ABOUT){open_page(s,SHELL_CLOSED);return ACT_NOTICE_INPUT;}
+ if(s->shell_page==SHELL_KUMA&&(e->key=='t'||e->key=='T')){shell_tasks(s);return ACT_NOTICE_INPUT;}
+ if(s->shell_page==SHELL_TASKS&&(e->key==264||e->key=='e'||e->key=='E'))return confirm_task(s);
  if(s->shell_page==SHELL_KUMA&&(e->key=='a'||e->key=='A')){open_page(s,SHELL_APPS);return ACT_NOTICE_INPUT;}
  if(s->shell_page==SHELL_KUMA&&(e->key=='n'||e->key=='N')){open_page(s,SHELL_NOTICES);return ACT_NOTICE_INPUT;}
  if(s->shell_page==SHELL_NOTICES&&(e->key==264||e->key=='d'||e->key=='D'))return notice_action(s,1);
@@ -209,7 +231,10 @@ int shell_mouse(Scene *s,const GuiEvent *e,int down){
  }
  for(unsigned i=0;i<SHELL_ROWS;i++)if(inside(shell_row(i),e->x,e->y)){
   if(s->shell_top+i>=shell_count(s))return ACT_NOTICE_INPUT;
+  /* A second tap on End must not confirm at the same coordinates. */
+  if(s->shell_page==SHELL_END&&!i&&e->x>=238)return ACT_NOTICE_INPUT;
   s->shell_selected=s->shell_top+i;
+  if(s->shell_page==SHELL_TASKS&&e->x>=244)return confirm_task(s);
   if(s->shell_page==SHELL_NOTICES&&e->x>=244)return notice_action(s,1);
   if(s->shell_page==SHELL_RECENT&&e->x>=174&&e->x<238)return forget_recent(s);
   if((s->shell_page==SHELL_SEARCH||s->shell_page==SHELL_APPS||(s->shell_page==SHELL_RECENT&&shell_document(s,shell_item(s,s->shell_selected))))&&e->x>=244)return toggle_pin(s);

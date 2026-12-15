@@ -14,7 +14,7 @@ extern void kg_process_tick(void);
 /* Shared wire scratch: snapshot copies never schedule or call DOS. */
 extern u8 loader_buffer[4096];
 #define view (*(GuiSessionView *)loader_buffer)
-_Static_assert(sizeof(GuiSessionView)<=4096,"session wire scratch capacity");
+_Static_assert(sizeof(GuiTaskSnapshot)<=4096,"session wire scratch capacity");
 static unsigned live(unsigned s){return s==1||s==2||s==3;}
 static int launch(unsigned id,const char *path){
  int e=k386_command(K386_CREATE,id,0,path);if(e)return -e;
@@ -79,7 +79,7 @@ int gui_session(u32 pointer,unsigned bytes){
  e=k386_command(command,id,r.key,0);return e?-e:0;
 }
 int gui_snapshot(u32 pointer,unsigned bytes){
- u32 header[4];if(bytes!=sizeof view&&bytes!=sizeof(GuiTerminalView))return -22;
+ u32 header[4];if(bytes!=sizeof view&&bytes!=sizeof(GuiTaskSnapshot)&&bytes!=sizeof(GuiTerminalView))return -22;
  int e=gui_copy(pointer,header,sizeof header,0);if(e)return e;
  if(header[0]==2){
   if(bytes!=sizeof(GuiTerminalView)||header[1]!=bytes||header[2]>=k386_capacity())return -22;
@@ -103,22 +103,24 @@ int gui_snapshot(u32 pointer,unsigned bytes){
   K386Usage after;if(!k386_usage(id,&after)||after.generation!=out[3]||k386_word(id,6)!=out[4])return -116;
   return gui_copy(pointer,out,sizeof out,1);
  }
- if(bytes!=sizeof view)return -22;
- if(header[0]!=1||header[1]!=sizeof view||header[2]>=k386_capacity())return -22;
- unsigned id=header[2];view=(GuiSessionView){.version=1,.size=sizeof view,.slot=id};
+ unsigned extended=bytes==sizeof(GuiTaskSnapshot);
+ if((!extended&&bytes!=sizeof view)||header[0]!=(extended?3u:1u)||header[1]!=bytes||header[2]>=k386_capacity())return -22;
+ unsigned id=header[2];view=(GuiSessionView){.version=header[0],.size=bytes,.slot=id};
+ GuiTaskSnapshot *task=(GuiTaskSnapshot *)loader_buffer;
+ task->memory_kb=0;
  if(manager){
   K386Usage u;if(!k386_usage(id,&u))return -5;
   view.generation=u.generation;view.state=k386_word(id,0);view.kind=k386_kind(id);
   view.exit_code=k386_word(id,2);view.fault=k386_word(id,4);view.counter=k386_counter(id);
   view.column=k386_word(id,36);view.row=k386_word(id,38);view.keys=k386_word(id,40);
   view.text_revision=k386_word(id,6);
-  view.cpu_ticks=u.cpu_ticks;view.runs=u.runs;
+  task->memory_kb=u.memory_kb;view.cpu_ticks=u.cpu_ticks;view.runs=u.runs;
   view.owned=owned[id]&&owned_generation[id]==u.generation;
   for(unsigned i=0;i<16;i++)view.program[i]=u.program[i];
   view.program[15]=0;
   k386_screen(id,view.screen);
  }
- return gui_copy(pointer,&view,sizeof view,1);
+ return gui_copy(pointer,loader_buffer,bytes,1);
 }
 
 int gui_video_read(u32 pointer,unsigned bytes){

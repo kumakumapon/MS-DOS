@@ -2,7 +2,7 @@
 #define KGUI32_SHELL_UI_H
 #include "scene.h"
 
-enum { SHELL_CLOSED, SHELL_KUMA, SHELL_SEARCH, SHELL_SWITCH, SHELL_ABOUT, SHELL_RECENT, SHELL_REBOOT, SHELL_OPEN, SHELL_NOTICES, SHELL_APPS, SHELL_TXT, SHELL_BMP };
+enum { SHELL_CLOSED, SHELL_KUMA, SHELL_SEARCH, SHELL_SWITCH, SHELL_ABOUT, SHELL_RECENT, SHELL_REBOOT, SHELL_OPEN, SHELL_TASKS, SHELL_END, SHELL_NOTICES, SHELL_APPS, SHELL_TXT, SHELL_BMP };
 enum { SHELL_ROWS=6, DOCUMENT_ITEM=100 };
 #include "registry.h"
 void shell_choose(Scene *,const ShellDocument *);
@@ -16,6 +16,7 @@ void shell_restore_settings(Scene *,unsigned);
 Rect shell_panel(void);
 Rect shell_row(unsigned row);
 Rect shell_close(void);
+void shell_tasks(Scene *);
 void shell_search(Scene *);
 unsigned shell_count(const Scene *s);
 int shell_item(const Scene *s, unsigned index);

@@ -62,6 +62,10 @@ static void layout(void){
  list.rows=(h-list_y()-52)/list.line_height;if(list.rows<1)list.rows=1;
  /* Reserve commands for all eight controls at maximum canvas height. */
  if(list.rows>18)list.rows=18;
+ if(!mode&&files_icons){
+  unsigned space=h-list_y()-52;
+  list.rows=space>=80?4:2;list.line_height=space/list.rows;
+ }
  if(!mode)kw_reveal(&list);
  unsigned rows=list.rows;
  unsigned total=mode?line_count:list.count,top=mode?preview_top:list.top;
@@ -133,7 +137,7 @@ static int manage_work(unsigned show_drive){
 static KmMenu *row_menu(const KgEvent *e){
  if(managing)return files_manager_context(e);
  if(message||mode||holding||details||loading||!list.count)return 0;
- if(!kw_context_row(&list,(KwRect){8,list_y(),kg_width()-40,list.rows*list.line_height},e))return 0;
+ if(e->type==KG_CONTEXT&&!files_keys(&list,(KwRect){8,list_y(),kg_width()-40,list.rows*list.line_height},e))return 0;
  controls.focus=LIST;scroll.dragging=0;
  return files_actions(&entries[matches[list.selected]],work);
 }
@@ -141,7 +145,7 @@ static int draw(void){
  kg_menu_enable(!message&&!holding);layout();unsigned w=kg_width(),h=kg_height();
  kg_begin();kg_rect(0,0,w,h,DESKTOP_COLOR_SURFACE);
  kw_reset(&controls);
- KwRect input={64,24,(int)w-76,kg_large_text()?36:26};
+ KwRect input={64,24,(int)w-166,kg_large_text()?36:26};
  KwRect body={8,list_y(),w-40,list.rows*list.line_height};
  if(!mode)kw_add(&controls,input,FILTER,0,0,0);
  kw_add(&controls,body,LIST,0,0,0);
@@ -157,7 +161,7 @@ static int draw(void){
  int error=kw_paint(&controls);if(error)return error;
  kw_label(8,4,mode?filename:work?destination.root:"A: root / read only",(w-(mode?180:280))/8,DESKTOP_COLOR_INK);
  if(mode)kg_label(8,30,"TXT preview / 40 columns",DESKTOP_COLOR_MUTED);
- else {kg_label(8,32,"Filter",DESKTOP_COLOR_INK);kw_draw_input(input,&filter,controls.focus==FILTER);}
+ else {files_view_button(w,24);kg_label(8,32,"Filter",DESKTOP_COLOR_INK);kw_draw_input(input,&filter,controls.focus==FILTER);}
  kg_rect(body.x,body.y,body.w,body.h,DESKTOP_COLOR_PAPER);
  if(mode){
   for(unsigned row=0;row<scroll.rows&&row+preview_top<line_count;row++){
@@ -166,9 +170,10 @@ static int draw(void){
    kw_readable(12,list_y()+row*list.line_height,line,w-48,0x20344a);
   }
  }else {
-  if(list.count&&list.selected>=list.top&&list.selected<list.top+list.rows)kg_rect(8,list_y()+(list.selected-list.top)*list.line_height,w-40,list.line_height,controls.focus==LIST?DESKTOP_COLOR_ACCENT:DESKTOP_COLOR_HIGHLIGHT);
+  if(!files_icons&&list.count&&list.selected>=list.top&&list.selected<list.top+list.rows)kg_rect(8,list_y()+(list.selected-list.top)*list.line_height,w-40,list.line_height,controls.focus==LIST?DESKTOP_COLOR_ACCENT:DESKTOP_COLOR_HIGHLIGHT);
   for(unsigned row=0;row<list.rows&&row+list.top<list.count;row++){
    K32DirEntry *d=&entries[matches[row+list.top]];char line[44];unsigned n=0;
+   if(files_icons){files_icon(body,&list,row,d);continue;}
    for(;d->name[n]&&n<12;n++)line[n]=d->name[n];
    for(;n<12;n++)line[n]=' ';
    line[12]=' ';line[13]=' ';if(d->attributes&16){line[14]='<';line[15]='D';line[16]='I';line[17]='R';line[18]='>';line[19]=0;}else number(line+14,d->bytes);
@@ -230,12 +235,15 @@ int main(int argc,char **argv){
    }else if(holding&&e.type==KG_KEY&&e.key==32){holding=0;dirty=1;}
    else if(message){if(kw_dialog(&e)){message=0;dirty=1;}}
    else {
+    if(!mode&&(kw_button(FILE_VIEW,&e)||(e.type==KG_KEY&&e.key==2))){
+     files_icons^=1;controls.focus=LIST;scroll.dragging=0;dirty=1;
+    }
     int action=kw_panel_event(&controls,&e);
     if(action==KW_MOVED||(e.type==KG_MOUSE&&(e.key&1)))dirty=1;
     if(kw_scroll(&scroll,&e)){if(mode)preview_top=scroll.top;else {list.top=scroll.top;if(list.selected<list.top||list.selected>=list.top+list.rows)list.selected=list.top;}dirty=1;}
     if(action!=KW_MOVED&&!mode&&controls.focus==FILTER){int changed=kw_input(&filter,&e);if(changed){if(changed==2){list.selected=list.top=0;rebuild();}dirty=1;}}
     if(controls.focus==LIST){
-     if(!mode){if(kw_list(&list,(KwRect){8,list_y(),(int)kg_width()-40,(int)(list.rows*list.line_height)},&e))dirty=1;}
+     if(!mode){if(files_keys(&list,(KwRect){8,list_y(),(int)kg_width()-40,(int)(list.rows*list.line_height)},&e))dirty=1;}
      else if(e.type==KG_KEY){unsigned k=e.key,max=line_count>scroll.rows?line_count-scroll.rows:0;
       if(k==256&&preview_top)preview_top--;
       if(k==257&&preview_top<max)preview_top++;
@@ -252,8 +260,7 @@ int main(int argc,char **argv){
     if(e.type==KG_KEY&&e.key==23)command=5;
     if(e.type==KG_KEY&&e.key==15)command=6;
     if(e.type==KG_DOUBLE_CLICK&&!mode&&controls.focus==LIST&&
-       kw_inside((KwRect){8,list_y(),(int)kg_width()-40,(int)(list.rows*list.line_height)},e.x,e.y)&&
-       list.top+(unsigned)(e.y-list_y())/list.line_height<list.count)command=1;
+       files_index(&list,(KwRect){8,list_y(),(int)kg_width()-40,(int)(list.rows*list.line_height)},&e)>=0)command=1;
     if(command==5){switch_root();dirty=1;}
     if(command==6){edit_selected();dirty=1;}
     if(command==1){if(mode)back();else open_preview();dirty=1;}

@@ -366,6 +366,9 @@ int scene_event(Scene *s,const GuiEvent *e){
     if(inside(scene_launcher_button(i),x,y))return launch(s,i);
    }
   }
+  if(id==1&&inside((Rect){w->r.x+10,w->r.y+30,224,s->dynamic?24:34},s->mx,s->my)){
+   shell_tasks(s);s->shell_swallow=1;return ACT_NOTICE_INPUT;
+  }
   if(id==1)for(int i=0;i<s->slots;i++){
    if(s->window[i+2].open&&inside((Rect){w->r.x+16,w->r.y+(s->dynamic?54+i*18:94+i*24),202,s->dynamic?18:24},s->mx,s->my)){
     scene_focus(s,i+2);return ACT_NONE;

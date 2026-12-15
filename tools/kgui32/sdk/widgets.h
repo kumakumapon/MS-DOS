@@ -62,6 +62,7 @@ int kw_focus(KwFocus *,const KgEvent *);
 int kw_input(KwInput *,const KgEvent *);
 int kw_insert(KwInput *,const char *,unsigned);
 void kw_reveal(KwList *);
+int kw_list_index(const KwList *,KwRect,const KgEvent *,unsigned);
 int kw_context_row(KwList *,KwRect,const KgEvent *);
 int kw_list(KwList *,KwRect,const KgEvent *);
 int kw_scroll(KwScroll *,const KgEvent *);
