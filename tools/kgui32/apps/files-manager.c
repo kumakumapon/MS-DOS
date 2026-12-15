@@ -7,7 +7,7 @@
 #include "../../k38632/sdk/libc.h"
 #include "ui-files-manager.h"
 
-enum {FM_BACK=400,FM_UP,FM_TRASH,FM_FOLDER,FM_COPY,FM_MOVE,FM_RENAME,FM_DELETE,
+enum {FM_BACK=FILE_BACK,FM_UP,FM_TRASH,FM_FOLDER,FM_COPY,FM_MOVE,FM_RENAME,FM_DELETE,
  FM_OPEN,FM_REFRESH,FM_OK,FM_CANCEL,FM_NAME,FM_SIZE,FM_DATE,FM_KIND,FM_DRIVE,FM_RECOVERY,FM_RESCUE,
  FM_FIND,FM_FIND_NEXT,FM_BREADCRUMB=430,FM_VOLUME=440,FM_SYSTEM=467};
 enum {LIST_FOCUS,NAME_FOCUS,SIZE_FOCUS,DATE_FOCUS,KIND_FOCUS,UP_FOCUS,TRASH_FOCUS,
@@ -24,7 +24,15 @@ static char folder[K32_FS_PATH],selected[K32_FS_PATH],preview_stage[K32_FS_PATH]
 static unsigned count,cursor,loading,trash,archive_scan,action,sort,descending;
 static unsigned drive_mask,volume,recovery_view,preview,preview_ok;
 static unsigned drive_panel,drive_focus,show_system;
-static unsigned selected_dir;
+static unsigned selected_dir,requested,details;
+static K32DirEntry source_entry;
+static void command(unsigned);
+static unsigned file_command(unsigned key){
+ return key==FILE_RENAME?FM_RENAME:key==FILE_COPY?FM_COPY:key==FILE_DELETE?FM_DELETE:FM_OPEN;
+}
+void files_manager_request(unsigned key,const K32DirEntry *entry){
+ requested=key;source_entry=*entry;
+}
 static struct {
  unsigned phase,count,scan,item,cursor,bytes,move;
  char destination[K32_FS_PATH];
@@ -65,7 +73,7 @@ static void refresh(void){
  count=list.count=list.selected=list.top=cursor=archive_scan=0;loading=1;
 }
 void files_manager_open(const char *root,unsigned show_drive){
- root_name=root;status=0;folder[0]=0;trash=action=sort=descending=recovery_view=preview=0;
+ requested=details=0;root_name=root;status=0;folder[0]=0;trash=action=sort=descending=recovery_view=preview=0;
  drive_panel=show_system=0;
  K32Fs r=k32_fs_request(K32_FS_DRIVES,0,0);
  drive_mask=k32_fs(&r)?1:r.length;volume=show_drive?1:0;
@@ -332,7 +340,18 @@ int files_manager_step(void){
   r.token=cursor;r.flags=cursor?0:volume?(volume-1)|(show_system?K32_FS_DRIVE_SYSTEM:0):preview?K32_FS_LIST_TMP_CONTENT:recovery_view?K32_FS_LIST_TMP:archive_scan?K32_FS_LIST_ARCHIVED:trash?K32_FS_LIST_TRASH:show_system?K32_FS_LIST_SYSTEM:0;
   int e=k32_fs(&r);cursor=r.token;
   if(!e&&!cursor&&trash&&!archive_scan){archive_scan=1;continue;}
-  if(e||!cursor||count==FILE_LIMIT){loading=0;if(preview)preview_ok=!e;if(e)status=error_text(e);else if(cursor)status="First 192 items shown";sort_entries();break;}
+  if(e||!cursor||count==FILE_LIMIT){loading=0;if(preview)preview_ok=!e;if(e)status=error_text(e);else if(cursor)status="First 192 items shown";sort_entries();
+   if(requested){
+    unsigned key=requested;requested=0;
+    status="Refresh and select again";
+    for(unsigned j=0;!e&&j<count;j++){
+     K32DirEntry *d=&entries[j];
+     if(k32_strcmp(d->name,source_entry.name)||d->bytes!=source_entry.bytes||
+        d->date!=source_entry.date||d->time!=source_entry.time||d->attributes!=source_entry.attributes)continue;
+     list.selected=j;status=0;command(file_command(key));break;
+    }
+   }
+   break;}
   entries[count++]=r.entry;
  }
  return 1;
@@ -428,11 +447,10 @@ static void command(unsigned cmd){
   copy_text(folder,selected,sizeof folder);status=0;refresh();return;}
  if(trash){if(cmd==FM_DELETE)action=FM_TRASH;return;}
  if(cmd==FM_OPEN){
-  if(volume){status="Drive view is read only";return;}
   const char *ext=find_char(d->name,'.');
   unsigned bitmap=ext&&!k32_strcmp(ext,".BMP");
   if(!bitmap&&(!ext||k32_strcmp(ext,".TXT"))){status="Select a TXT or BMP file";return;}
-  int e=kg_document_window(selected,0,bitmap);
+  int e=kg_document_window(selected,volume,bitmap);
   status=e<0?(e==-16?"Both slots in use: close a task":"Cannot open this file"):0;
   return;
  }
@@ -445,7 +463,33 @@ static const unsigned controls[]={0,FM_NAME,FM_SIZE,FM_DATE,FM_KIND,FM_UP,FM_TRA
  FM_BREADCRUMB,FM_BREADCRUMB+1,FM_BREADCRUMB+2,FM_BREADCRUMB+3};
 #define FILE_LIST_Y 66
 static KwRect list_rect(void){return (KwRect){8,FILE_LIST_Y,(int)kg_width()-38,(int)(list.rows*list.line_height)};}
+KmMenu *files_actions(const K32DirEntry *d,unsigned writable){
+ static const KmItem items[]={
+  {"Open",KG_KEY,FILE_OPEN,0},{"Properties",KG_KEY,FILE_INFO,0},
+  {"Rename",KG_KEY,FILE_RENAME,0},{"Copy",KG_KEY,FILE_COPY,0},{"Delete",KG_KEY,FILE_DELETE,0}
+ };
+ static KmMenu menu;
+ menu=(KmMenu){.items=items,.count=writable&&!(d->attributes&7)?5:2,.enabled=1,
+               .labels=ku_labels,.label_count=sizeof ku_labels/sizeof *ku_labels,.caption=d->name};
+ return &menu;
+}
+KmMenu *files_manager_context(const KgEvent *e){
+ if(!list.count||requested||loading||reader||tree.phase||preview||recovery_view||trash||action||drive_panel||details)return 0;
+ if(!kw_context_row(&list,list_rect(),e))return 0;
+ focus.current=LIST_FOCUS;scroll.dragging=0;
+ return files_actions(&entries[list.selected],!volume);
+}
 int files_manager_event(const KgEvent *e){
+ if(details){
+  if(kw_button(FM_BACK,e)||(e->type==KG_KEY&&(e->key==27||e->key==13)))details=0;
+  return 1;
+ }
+ if(requested)return 1;
+ if(e->type==KG_KEY&&e->key>=FILE_OPEN&&e->key<=FILE_DELETE&&list.count&&!loading){
+  if(e->key==FILE_INFO)details=1;
+  else command(file_command(e->key));
+  return 1;
+ }
  if(preview_fd){
   if(kw_progress_cancel(e,FM_CANCEL)||kw_button(FM_BACK,e)){close_preview();kg_notify(KG_NOTICE_CANCELLED);}
   return 1;
@@ -628,11 +672,30 @@ static void draw_drives(unsigned w){
  }
  kw_draw_button((KwRect){12,y,156,32},FM_SYSTEM,KU(show_system?"Hide system files":"Show system files"),KW_SECONDARY,drive_focus==DRIVE_FILTER?KW_FOCUSED:0);
 }
+void files_properties(const K32DirEntry *d){
+ unsigned w=kg_width(),h=kg_height();
+ char info[64];
+ kg_menu_enable(0);kg_begin();kg_rect(0,0,w,h,DESKTOP_COLOR_SURFACE);
+ kw_readable(8,4,KU("Properties"),w-116,DESKTOP_COLOR_INK);
+ kw_draw_button((KwRect){(int)w-100,2,92,34},FM_BACK,KU("Back"),KW_PRIMARY,KW_FOCUSED);
+ kw_readable(8,42,d->name,w-16,DESKTOP_COLOR_INK);
+ if(d->attributes&16)k32_snprintf(info,sizeof info,"%s",KU("Folder"));
+ else k32_snprintf(info,sizeof info,"%s   %u %s",KU("File"),d->bytes,KU("Bytes"));
+ kw_readable(8,76,info,w-16,DESKTOP_COLOR_INK);
+ char date[]="0000-00-00 00:00";
+ digits(date,1980+(d->date>>9),4);digits(date+5,(d->date>>5)&15,2);digits(date+8,d->date&31,2);
+ digits(date+11,d->time>>11,2);digits(date+14,(d->time>>5)&63,2);
+ k32_snprintf(info,sizeof info,"%s  %s",KU("Updated"),date);
+ if(d->date)kw_text(8,112,info,(w-16)/8,DESKTOP_COLOR_INK);
+ k32_snprintf(info,sizeof info,"%s  %c%c%c%c",KU("Attributes"),d->attributes&1?'R':'-',d->attributes&2?'H':'-',d->attributes&4?'S':'-',d->attributes&32?'A':'-');
+ kw_text(8,132,info,(w-16)/8,DESKTOP_COLOR_INK);
+}
 int files_manager_draw(void){
  unsigned w=kg_width(),h=kg_height();int bottom=(int)h-93;
  if(w<468&&focus.current==KIND_FOCUS)focus.current=DATE_FOCUS;
  kg_menu_enable(0);kg_begin();kg_rect(0,0,w,h,0xeaf0f5);
- if(reader||tree.phase){
+ if(details)files_properties(&entries[list.selected]);
+ else if(reader||tree.phase){
   char label[44];
   unsigned done=copy_bytes-remaining,total=copy_bytes;
   if(tree.phase==1){

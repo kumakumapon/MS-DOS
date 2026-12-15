@@ -113,6 +113,14 @@ static void advanced_controls(void){
  kw_table_layout(&table,(KwRect){4,36,200,400},16);assert(table.list.rows==9);
 }
 int main(void){
+ KwList rows={.top=4,.selected=4,.count=6,.rows=4,.line_height=32};
+ KwRect area={8,66,80,128};
+ KgEvent press={.type=KG_CONTEXT,.x=8,.y=98};
+ assert(kw_context_row(&rows,area,&press)&&rows.selected==5);
+ press.y=130;assert(!kw_context_row(&rows,area,&press)&&rows.selected==5);
+ press.y=66;press.x=88;assert(!kw_context_row(&rows,area,&press));
+ press.type=KG_KEY;press.key=25;assert(kw_context_row(&rows,area,&press)&&rows.selected==5);
+ rows.count=0;assert(!kw_context_row(&rows,area,&press));
  layout_test();panel_test();advanced_controls();
  KwInput input={0};KgEvent e={.type=KG_KEY,.key='b'};
  assert(kw_input(&input,&e)==2);e.key=260;assert(kw_input(&input,&e)==1);e.key='a';kw_input(&input,&e);

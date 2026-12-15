@@ -324,8 +324,8 @@ static int draw(void){
  if(!modal)dialog_mode=0;else scale.dragging=0;
  kg_menu_enable(!modal);
  unsigned previous=sheet.id;
- if(modal==6)
-  kg_sheet_show(&sheet,modal,KG_WINDOW_DIALOG,KU("Save As"),kg_width()<480?kg_width():480,kg_height()<264?kg_height():264);
+ if(modal==6||(modal==5&&open_another))
+  kg_sheet_show(&sheet,modal,KG_WINDOW_DIALOG,KU(modal==6?"Save As":"Open in new window"),kg_width()<480?kg_width():480,kg_height()<264?kg_height():264);
  else if(modal==1||modal==3)
   kg_sheet_show(&sheet,modal,KG_WINDOW_DIALOG,KU(modal==1?"Replace workspace file?":"Unsaved image"),344,168);
  else kg_sheet_close(&sheet);
@@ -361,6 +361,7 @@ int main(int argc,char **argv){
  for(;;){
   KgEvent v;int got=kg_poll(&v);if(got<0)return 3;if(got&&!kg_sheet_event(&sheet,&v))got=0;image_stats.heartbeat++;unsigned key=0,dirty=0;e=0;
   if(got&&v.type==KG_QUIT){
+   open_another=0;
    if(modal>=5)kp_close(&picker);
    if(!image_stats.dirty)break;
    pending='q';modal=3;closing=1;message=0;
@@ -373,7 +374,7 @@ int main(int argc,char **argv){
    if(got||selected){
     if(selected<0){modal=0;open_another=0;}
     if(selected>0&&open_another){
-     open_another=modal=0;
+     open_another=modal=0;kg_sheet_close(&sheet);
      e=kg_document_window(picker.folder[0]||picker.volume>1?picker.target:name,picker.work?0:picker.volume?picker.volume:1,1);
      if(e<0)message="Cannot open another document window";
     }else if(selected>0){
@@ -421,7 +422,7 @@ int main(int argc,char **argv){
     if(cmd>0)key=cmd;
     else if(v.type==KG_KEY&&cmd!=KW_MOVED){
     if(v.key==2||v.key==10||v.key==3||v.key==22||v.key==19||v.key==23||v.key==18||v.key==15||v.x==-1){
-     key=v.key==19&&(v.control&KG_MOD_SHIFT)?25:v.key;
+     key=v.key==15&&(v.control&KG_MOD_SHIFT)?16647:v.key==19&&(v.control&KG_MOD_SHIFT)?25:v.key;
      if(controls.focus==IMAGE_NAME)controls.focus='o';
     }
     else if(controls.focus==IMAGE_NAME){
