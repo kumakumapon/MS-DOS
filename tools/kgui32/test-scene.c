@@ -120,7 +120,7 @@ static void notices(void){
  Rect r=scene_notice_rect(&s);
  assert(r.x>=0&&r.y>=32&&r.x+r.w<=640&&r.y+r.h<=400-32);
  scene_notice_tick(&s,start);scene_notice_set(&s,GN_WORKERS_STARTED);
- assert(s.notice==GN_WORKERS_STARTED&&s.damage_count==1&&s.damage[0].x==r.x&&s.damage[0].y==r.y&&s.damage[0].w==r.w&&s.damage[0].h==r.h);
+ assert(s.notice==GN_WORKERS_STARTED&&s.damage_count==2&&s.damage[1].x==r.x&&s.damage[1].y==r.y&&s.damage[1].w==r.w&&s.damage[1].h==r.h);
  scene_notice_tick(&s,start-1);assert(s.notice==GN_WORKERS_STARTED);
  s.damage_count=0;scene_notice_tick(&s,end-1);assert(!s.damage_count);
  scene_notice_tick(&s,end);assert(s.notice==GN_NONE&&s.damage_count==1&&s.damage[0].w==r.w&&s.damage[0].h==r.h);
@@ -322,18 +322,19 @@ static void desktop_parts(void){
  char digits[2];two_digits(digits,7);assert(digits[0]=='0'&&digits[1]=='7');
 }
 #include "registry-data.h"
-static void sign_catalog(unsigned char *b){
+enum {TEST_BYTES=8+12*sizeof(ShellApp)};
+static void sign_catalog(unsigned char *b,unsigned size){
  unsigned hash=2166136261u;
- for(unsigned j=0;j<REGISTRY_MAX-4;j++)hash=(hash^b[j])*16777619u;
- for(unsigned j=0;j<4;j++)b[REGISTRY_MAX-4+j]=hash>>(8*j);
+ for(unsigned j=0;j<size-4;j++)hash=(hash^b[j])*16777619u;
+ for(unsigned j=0;j<4;j++)b[size-4+j]=hash>>(8*j);
 }
 static void registration(void){
- unsigned char data[REGISTRY_MAX]="KGA1";
+ unsigned char data[TEST_BYTES]="KGA1";
  ShellApp extra={11,4,1,0,"Writer","Writer","WRITE.EXE"};
  memcpy(data+4,defaults,11*sizeof extra);
  for(unsigned i=0;i<11;i++)data[4+i*sizeof extra]=i;
  unsigned offset=4+11*sizeof extra;
- memcpy(data+offset,&extra,sizeof extra);sign_catalog(data);
+ memcpy(data+offset,&extra,sizeof extra);sign_catalog(data,sizeof data);
  assert(!registry_install(data,sizeof data)&&registry_count()==12);
  assert(launcher_count()==13&&scene_launcher_action(12)==ACT_EXTRA);
  Rect b=scene_launcher_button(12);
@@ -349,16 +350,61 @@ static void registration(void){
  assert(s.pending_action==ACT_EXTRA&&!strcmp(s.pending_document.path,d.path));
  shell_choose(&s,&d);key(&s,27);assert(!s.shell_page);
  assert(registry_install(data,sizeof data-1)==-22&&!shell_app(ACT_EXTRA));
- data[offset]=0;sign_catalog(data);assert(registry_install(data,sizeof data)==-22);
- data[offset]=11;data[offset+1]=255;sign_catalog(data);assert(registry_install(data,sizeof data)==-22);
- data[offset+1]=0;data[offset+48]='/';sign_catalog(data);assert(registry_install(data,sizeof data)==-22);
+ data[offset]=0;sign_catalog(data,sizeof data);assert(registry_install(data,sizeof data)==-22);
+ data[offset]=11;data[offset+1]=255;sign_catalog(data,sizeof data);assert(registry_install(data,sizeof data)==-22);
+ data[offset+1]=0;data[offset+48]='/';sign_catalog(data,sizeof data);assert(registry_install(data,sizeof data)==-22);
  data[offset+48]='W';assert(registry_install(data,sizeof data)==-22);
  ShellHistory saved={.version=1,.recent_apps=2,.app_recent={11,3},.document_count=1,.documents={d}};
  assert(shell_restore_history(&s,&saved)&&s.history.recent_apps==1&&s.history.app_recent[0]==3);
  assert(s.history.document_count==1);
  assert(registry_handler(0,0)==shell_app(ACT_EDITOR)&&registry_handler(1,0)==shell_app(ACT_IMAGE));
 }
+static void tap_shell(Scene *s,int x,int y){
+ mouse(s,GUI_BUTTON,x,y,1);mouse(s,GUI_BUTTON,x,y,0);
+}
+static void centers(void){
+ Scene s;scene_init(&s,640,400);
+ unsigned char data[REGISTRY_MAX]="KGA1";
+ for(unsigned i=0;i<20;i++){
+  ShellApp app=defaults[i<11?i:i==19?4:0];
+  app.action=i;
+  memcpy(data+4+i*sizeof app,&app,sizeof app);
+ }
+ sign_catalog(data,sizeof data);
+ assert(!registry_install(data,sizeof data)&&registry_count()==20);
+ s.history.version=1;
+ for(unsigned i=0;i<20;i++)shell_record_launch(&s,registry_at(i)->action);
+ assert(s.history.recent_apps==12&&s.history.app_recent[11]==8&&shell_history_valid(&s.history));
+ tap_shell(&s,42,16);tap_shell(&s,275,75);
+ assert(s.shell_page==SHELL_APPS&&shell_count(&s)==20);
+ key(&s,256);key(&s,16);
+ assert(s.app_pins==(1u<<19));
+ key(&s,259);assert(s.shell_page==SHELL_TXT&&shell_count(&s)==2);
+ tap_shell(&s,100,144);
+ assert(shell_default(&s,0)==registry_at(19));
+ key(&s,259);key(&s,13);assert(shell_default(&s,1)==registry_at(5));
+ unsigned saved=shell_settings(&s);
+ key(&s,13);assert(!shell_default(&s,1));
+ shell_restore_settings(&s,1);assert(s.app_pins==1&&!shell_default(&s,0));
+ shell_restore_settings(&s,saved);
+ assert(shell_settings(&s)==saved&&shell_default(&s,0)==registry_at(19));
+ assert(registry_install(data,sizeof data+1)<0);
+ shell_restore_settings(&s,saved);
+ assert(!s.app_pins&&!shell_default(&s,0)&&shell_default(&s,1)==registry_at(5));
+ shell_restore_settings(&s,6u<<20);assert(!shell_default(&s,0));
+ key(&s,27);
+ for(unsigned i=0;i<14;i++)scene_notice_set(&s,i==13?GN_COPIED:GN_SAVED);
+ scene_notice_set(&s,GN_NONE);tap_shell(&s,302,16);
+ assert(s.shell_page==SHELL_NOTICES&&shell_unread(&s)==12&&s.notices[0]==GN_COPIED);
+ key(&s,13);key(&s,13);assert(shell_unread(&s)==11);
+ tap_shell(&s,270,108);assert(s.notice_count==11&&shell_unread(&s)==11);
+ tap_shell(&s,260,74);assert(s.shell_top==6);
+ tap_shell(&s,80,108);assert(shell_unread(&s)==10);
+ for(unsigned i=0;i<12;i++)key(&s,264);
+ assert(!shell_count(&s)&&!s.shell_selected&&!s.shell_top);
+}
 int main(void){
+ centers();
  registration();
  desktop_parts();
  occlusion();document_history();shell_and_layout();four(640,400);four(800,600);launcher(640,400);launcher(800,600);notices();check(640,400);check(800,600);sessions(640,400);sessions(800,600);clients(640,400);clients(800,600);return 0;}

@@ -1,5 +1,11 @@
 # Desktop implementation
 
+The ! counter in the top bar opens the latest 12 notifications for this
+session. Ctrl+Shift+K then N opens the same list. A dot marks an unread
+entry. Tap the row or press Enter to mark it read. Use Delete or D to
+remove the selected entry. Closing a toast does not clear its history.
+See [application registration](../APP-REGISTRY.md) for Kuma → Manage.
+
 The PM32 desktop owns the session, drawing and event state in `desktop.c`.
 Private implementation files are included in one translation unit so the
 freestanding desktop keeps its static state private. There is no new guest
@@ -12,6 +18,7 @@ separate objects. The drawing adapters still share one translation unit.
 | frames.inc | Root and child window decorations and paint order |
 | compositor.inc | Layer collection, occlusion, wallpaper, dirty strips and presentation |
 | shell.inc, notices.inc | Bars, status, shell pages and notifications |
+| ../center.c | Unread counts, session history, pin and file association settings |
 | commands.inc | Launch, recent items, pins, session actions and focus |
 | builtins.inc | Welcome, launcher, shortcuts and System monitor |
 | geometry.c, policy.h | Child placement, visible fragments, selection and formatting |

@@ -37,6 +37,8 @@ static int open_using(const ShellDocument *d,const ShellApp *app){
  return -22;
 }
 static int launch_document(const ShellDocument *d){
+ const ShellApp *app=shell_default(&scene,d->bitmap);
+ if(app)return open_using(d,app);
  if(registry_handler(d->bitmap,1)){shell_choose(&scene,d);return 0;}
  return open_using(d,registry_handler(d->bitmap,0));
 }
@@ -48,11 +50,11 @@ enum { PINS_MAGIC=0x3150474b };
 static void load_pins(void){
  u32 data[2]={0};
  pins_available=layout_available&&!kg_state_read(KG_PINS_FILE,data,sizeof data,&pins_revision);
- if(pins_available&&data[0]==PINS_MAGIC)scene.app_pins=data[1]&0xfff;
+ if(pins_available&&data[0]==PINS_MAGIC)shell_restore_settings(&scene,data[1]);
 }
 static void save_pins(void){
  if(!pins_available)return;
- u32 data[]={PINS_MAGIC,scene.app_pins},hash=2166136261u;
+ u32 data[]={PINS_MAGIC,shell_settings(&scene)},hash=2166136261u;
  int e=k32_io_save(KG_PINS_FILE,data,sizeof data,&pins_revision);
  if(e>=0){
   for(unsigned i=0;i<sizeof data;i++)hash=(hash^((const u8 *)data)[i])*16777619u;

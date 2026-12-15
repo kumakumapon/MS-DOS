@@ -8,18 +8,28 @@ executable loader. Registration does not install an executable.
 
 ## Add a launcher
 
-Copy apps.tsv, preserve the order of its 11 standard rows and append one
-tab-separated line. An example using an existing installed executable is
+Copy apps.tsv, preserve the order of its 11 standard rows and append up to nine
+tab-separated lines. An example using an existing installed executable is
 
     QuickCalc	簡易電卓	0	KGCALC.EXE	-
 
 Run `python3 registry-build.py custom.tsv output` with an existing output
 directory. Place the resulting KGAPPS.DAT in APPS in an offline copy of the
-HDD, leaving the FD unchanged. Reboot and use the extra Welcome button or
-Ctrl+K. The normal build uses `make all` and ships the generated file on both
-application HDDs. The 12-slot limit matches the pin and recent-app format.
-Slot order is persistent. Removing slot 12 hides its history without
-invalidating other recent items.
+HDD, leaving the FD unchanged. Reboot and use Ctrl+K or Kuma → Manage. The first extra slot
+also appears on Welcome. The normal build uses `make all` and ships the generated file on both
+application HDDs. Keep slot order stable across updates. Removed slots are
+filtered when loading history and defaults. Avoid reusing a slot for an
+unrelated app.
+
+Kuma → Manage (Ctrl+Shift+K then A) lists all 20 possible slots in order.
+Tap a registered app to launch, or use Pin or Ctrl+P. Select TXT or BMP
+with a tap or left/right arrows. Tap a handler or press Enter to make it
+the default for Files and Recent. Repeat to clear the check mark and
+restore the chooser. Esc closes the panel. Changes persist on writable
+Work HDDs. The existing KGUIPINS.DAT stores the same KGP1 header followed
+by a little-endian word. Bits 0–19 are pins, 20–24 and 25–29 are one-based
+TXT and BMP slots. Zero means no preference. Invalid or incompatible slots
+are ignored. The history layout stays at 12 most recent apps.
 
 The fields are English name (1–19 printable ASCII bytes), Japanese name
 (1–23 Shift-JIS bytes), icon index (0–10), uppercase bare DOS 8.3 EXE name,
@@ -33,7 +43,7 @@ retain the legacy broker.
 
 ## Disk format
 
-Four ASCII bytes KGA1, then 11 or 12 records of 68 bytes each, then a
+Four ASCII bytes KGA1, then 11 to 20 records of 68 bytes each, then a
 little-endian FNV-1a 32-bit checksum over all preceding bytes. Each record
 starts with a zero-based stable slot, icon index, type mask (TXT=1, BMP=2)
 and zero reserved byte, followed by NUL-terminated fields of 20, 24 and

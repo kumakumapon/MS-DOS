@@ -1,5 +1,4 @@
-static void draw_notice(void){
- static const char *const messages[]={
+static const char *const notice_labels[]={
   [GN_SLOTS_FULL]="No free app slot. End a session.",
   [GN_START_FAILED]="App could not start. Try again.",
   [GN_APP_MISSING]="App missing. Check the boot disk.",
@@ -18,12 +17,13 @@ static void draw_notice(void){
   [GN_CANCELLED]="Operation cancelled.",
   [GN_NO_MEMORY]="Not enough memory to start the app."
  };
+static void draw_notice(void){
  if(!scene.notice)return;
  Rect r=scene_notice_rect(&scene);
  int success=scene.notice==GN_WORKERS_STARTED||scene.notice==GN_WORKERS_STOPPED||scene.notice==GN_SAVED||scene.notice==GN_COPIED||scene.notice==GN_CANCELLED;
  style_box(r.x,r.y,r.w,r.h,DESKTOP_COLOR_PAPER);
  style_outline(r.x,r.y,r.w,r.h,1,DESKTOP_COLOR_BORDER);
  style_box(r.x,r.y,DESKTOP_SPACE_SMALL,r.h,success?DESKTOP_COLOR_SUCCESS:DESKTOP_COLOR_DANGER);
- style_label(r.x+DESKTOP_SPACE_LARGE,r.y+(r.h-16)/2,KU(messages[scene.notice]),DESKTOP_COLOR_INK);
+ style_label(r.x+DESKTOP_SPACE_LARGE,r.y+(r.h-16)/2,KU(notice_labels[scene.notice]),DESKTOP_COLOR_INK);
  style_label(r.x+r.w-DESKTOP_SPACE_LARGE,r.y+(r.h-16)/2,"x",DESKTOP_COLOR_INK);
 }

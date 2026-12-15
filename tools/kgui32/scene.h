@@ -4,12 +4,12 @@
 #include "sdk/protocol.h"
 typedef struct {int x,y,w,h;} Rect;
 typedef struct {Rect r;int open,hidden;u32 id,owner,generation;} GuiWindow;
-enum { SHELL_APP_LIMIT=12, SHELL_DOC_LIMIT=10, SHELL_PIN_LIMIT=4 };
+enum { SHELL_APP_LIMIT=20, SHELL_MRU=12, NOTICE_LIMIT=12, SHELL_DOC_LIMIT=10, SHELL_PIN_LIMIT=4 };
 enum { SCENE_DAMAGE_LIMIT=12 };
 typedef struct { unsigned volume,bitmap,pinned;char path[KG_RECENT_PATH]; } ShellDocument;
 typedef struct {
  unsigned version,recent_apps,document_count;
- unsigned app_recent[SHELL_APP_LIMIT];
+ unsigned app_recent[SHELL_MRU];
  ShellDocument documents[SHELL_DOC_LIMIT];
 } ShellHistory;
 enum {
@@ -34,10 +34,12 @@ typedef struct {
  unsigned app_pins,document_index,history_dirty,terminal_focus;
  unsigned task_menu,faulted[K386_SLOT_LIMIT];
  ShellHistory history;
+ unsigned char notices[NOTICE_LIMIT],notice_count;
+ unsigned char preferred[2]; /* One-based catalog slot, zero asks the user. */
  ShellDocument pending_document;
  int pending_action;
 } Scene;
-enum {ACT_NONE,ACT_EXIT,ACT_START,ACT_STOP,ACT_NEW,ACT_RUN,ACT_KEY,ACT_END,ACT_PAUSE,ACT_RESUME,ACT_RESTART,ACT_SCROLL,ACT_CALCULATOR,ACT_CLOCK,ACT_SHELL,ACT_FILES,ACT_EDITOR,ACT_IMAGE,ACT_WORDS,ACT_SHELL32,ACT_CALENDAR,ACT_SETTINGS,ACT_MEMO,ACT_EXTRA,ACT_OPEN_WITH,ACT_NOTICE_INPUT,ACT_REBOOT,ACT_OPEN_RECENT,ACT_PIN_CHANGED,ACT_HISTORY_CHANGED};
+enum {ACT_NONE,ACT_EXIT,ACT_START,ACT_STOP,ACT_NEW,ACT_RUN,ACT_KEY,ACT_END,ACT_PAUSE,ACT_RESUME,ACT_RESTART,ACT_SCROLL,ACT_CALCULATOR,ACT_CLOCK,ACT_SHELL,ACT_FILES,ACT_EDITOR,ACT_IMAGE,ACT_WORDS,ACT_SHELL32,ACT_CALENDAR,ACT_SETTINGS,ACT_MEMO,ACT_EXTRA,ACT_OPEN_WITH=ACT_CALCULATOR+SHELL_APP_LIMIT,ACT_NOTICE_INPUT,ACT_REBOOT,ACT_OPEN_RECENT,ACT_PIN_CHANGED,ACT_HISTORY_CHANGED};
 enum { LAUNCHER_SEARCH=10, LAUNCHER_MEMO, LAUNCHER_BUTTONS, LAUNCHER_HINT_Y=258 };
 enum { LAUNCHER_APPS, LAUNCHER_GUIDE, LAUNCHER_GALLERY };
 unsigned launcher_count(void);

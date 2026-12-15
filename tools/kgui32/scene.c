@@ -69,6 +69,7 @@ Rect scene_notice_rect(const Scene *s){
 }
 void scene_notice_set(Scene *s,unsigned kind){
  if(!s->notice&&!kind)return;
+ if(kind)shell_notice(s,kind);
  s->notice=kind;s->notice_started=s->ticks;
  scene_damage(s,scene_notice_rect(s));
 }
@@ -274,7 +275,8 @@ int scene_event(Scene *s,const GuiEvent *e){
   scene_notice_set(s,GN_NONE);s->notice_click=1;return ACT_NOTICE_INPUT;
  }
  if(!down)return ACT_NONE;
- if(inside((Rect){s->width-128,3,120,26},s->mx,s->my))return ACT_EXIT;
+ int exit_width=notice_button(s).x==280?120:72;
+ if(inside((Rect){s->width-exit_width-8,3,exit_width,26},s->mx,s->my))return ACT_EXIT;
  int dos=s->dynamic?2:s->slots;
  for(int i=0;i<dos;i++)if(inside((Rect){s->width-(dos==2?312:360)+i*(dos==2?92:56),3,dos==2?84:52,28},s->mx,s->my)){
   s->slot=i;scene_focus(s,i+2);return ACT_NEW;

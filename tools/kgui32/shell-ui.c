@@ -20,6 +20,12 @@ static int contains(const char *text,const char *query){
  return 0;
 }
 int shell_item(const Scene *s,unsigned index){
+ if(s->shell_page==SHELL_NOTICES)return index<s->notice_count?(int)index:-1;
+ if(s->shell_page==SHELL_APPS)return registry_at(index)?registry_at(index)->action:-1;
+ if(s->shell_page==SHELL_TXT||s->shell_page==SHELL_BMP){
+  const ShellApp *app=registry_handler(s->shell_page==SHELL_BMP,index);
+  return app?app->action:-1;
+ }
  if(s->shell_page==SHELL_OPEN){
   const ShellApp *app=registry_handler(s->pending_document.bitmap,index);
   return app?app->action:-1;
@@ -72,15 +78,34 @@ static void select_row(Scene *s,int step){
  if(s->shell_selected>=s->shell_top+SHELL_ROWS)s->shell_top=s->shell_selected-SHELL_ROWS+1;
  scene_damage(s,shell_panel());
 }
+static int notice_action(Scene *s,int remove){
+ unsigned at=s->shell_selected;
+ if(at>=s->notice_count)return ACT_NOTICE_INPUT;
+ if(remove){
+  s->notice_count--;
+  for(unsigned i=at;i<s->notice_count;i++)s->notices[i]=s->notices[i+1];
+  if(at&&at==s->notice_count)s->shell_selected--;
+  if(s->shell_top>s->shell_selected)s->shell_top=s->shell_selected;
+ }else s->notices[at]|=128;
+ scene_damage(s,notice_button(s));scene_damage(s,shell_panel());
+ return ACT_NOTICE_INPUT;
+}
 static int activate(Scene *s){
  int item=shell_item(s,s->shell_selected),page=s->shell_page;
  if(item<0)return ACT_NOTICE_INPUT;
+ if(page==SHELL_NOTICES)return notice_action(s,0);
+ if(page==SHELL_TXT||page==SHELL_BMP){
+  unsigned char *p=&s->preferred[page==SHELL_BMP];
+  unsigned slot=item-ACT_CALCULATOR+1;
+  *p=*p==slot?0:slot;
+  scene_damage(s,shell_panel());return ACT_PIN_CHANGED;
+ }
  open_page(s,SHELL_CLOSED);
  if(page==SHELL_OPEN){s->pending_action=item;return ACT_OPEN_WITH;}
  if(page==SHELL_SWITCH){scene_focus(s,item);return ACT_NOTICE_INPUT;}
  if(page==SHELL_REBOOT)return item?ACT_NOTICE_INPUT:ACT_REBOOT;
  if(page==SHELL_RECENT&&item>=DOCUMENT_ITEM){s->document_index=item;return ACT_OPEN_RECENT;}
- if(page==SHELL_SEARCH||page==SHELL_RECENT)return item;
+ if(page==SHELL_SEARCH||page==SHELL_RECENT||page==SHELL_APPS)return item;
  switch(item){
  case 0:open_page(s,SHELL_ABOUT);return ACT_NOTICE_INPUT;
  case 1:return ACT_SETTINGS;
@@ -137,10 +162,16 @@ int shell_key(Scene *s,const GuiEvent *e){
  }
  if(!s->shell_page||e->key==289||e->key==287)return -1;
  if(e->key==27||s->shell_page==SHELL_ABOUT){open_page(s,SHELL_CLOSED);return ACT_NOTICE_INPUT;}
+ if(s->shell_page==SHELL_KUMA&&(e->key=='a'||e->key=='A')){open_page(s,SHELL_APPS);return ACT_NOTICE_INPUT;}
+ if(s->shell_page==SHELL_KUMA&&(e->key=='n'||e->key=='N')){open_page(s,SHELL_NOTICES);return ACT_NOTICE_INPUT;}
+ if(s->shell_page==SHELL_NOTICES&&(e->key==264||e->key=='d'||e->key=='D'))return notice_action(s,1);
+ if(s->shell_page>=SHELL_APPS&&(e->key==258||e->key==259)){
+  open_page(s,SHELL_APPS+(s->shell_page-SHELL_APPS+(e->key==258?2:1))%3);return ACT_NOTICE_INPUT;
+ }
  if(s->shell_page==SHELL_KUMA&&(e->key=='r'||e->key=='R')){open_page(s,SHELL_RECENT);return ACT_NOTICE_INPUT;}
  if(s->shell_page==SHELL_KUMA&&(e->key=='b'||e->key=='B')){open_page(s,SHELL_REBOOT);return ACT_NOTICE_INPUT;}
  if(s->shell_page==SHELL_REBOOT&&(e->key=='r'||e->key=='R')){s->shell_selected=0;return activate(s);}
- if((s->shell_page==SHELL_SEARCH||s->shell_page==SHELL_RECENT)&&e->key==16)return toggle_pin(s);
+ if((s->shell_page==SHELL_SEARCH||s->shell_page==SHELL_APPS||s->shell_page==SHELL_RECENT)&&e->key==16)return toggle_pin(s);
  if(s->shell_page==SHELL_RECENT&&(e->key==264||e->key=='d'||e->key=='D'))return forget_recent(s);
  if(e->key==13)return activate(s);
  if(e->key==256||e->key==257||e->key==9){select_row(s,e->key==256||(e->key==9&&(e->buttons&KG_MOD_SHIFT))?-1:1);return ACT_NOTICE_INPUT;}
@@ -157,24 +188,34 @@ int shell_mouse(Scene *s,const GuiEvent *e,int down){
   return ACT_NOTICE_INPUT;
  }
  if(!down)return s->shell_page?ACT_NOTICE_INPUT:-1;
+ if(inside(notice_button(s),e->x,e->y)){
+  open_page(s,s->shell_page==SHELL_NOTICES?SHELL_CLOSED:SHELL_NOTICES);s->shell_swallow=1;return ACT_NOTICE_INPUT;
+ }
  if(inside(shell_button(),e->x,e->y)){
   open_page(s,s->shell_page?SHELL_CLOSED:SHELL_KUMA);s->shell_swallow=1;return ACT_NOTICE_INPUT;
  }
  if(!s->shell_page)return -1;
  s->shell_swallow=1;
  if(s->shell_page==SHELL_ABOUT||inside(shell_close(),e->x,e->y)){open_page(s,SHELL_CLOSED);return ACT_NOTICE_INPUT;}
+ if(s->shell_page>=SHELL_APPS){
+  for(unsigned i=0;i<3;i++)if(inside((Rect){16+68*(int)i,61,64,28},e->x,e->y)){
+   open_page(s,SHELL_APPS+i);return ACT_NOTICE_INPUT;
+  }
+ }
  if(s->shell_page==SHELL_KUMA){
+  if(inside((Rect){236,61,76,28},e->x,e->y)){open_page(s,SHELL_APPS);return ACT_NOTICE_INPUT;}
   if(inside((Rect){16,61,92,28},e->x,e->y)){open_page(s,SHELL_RECENT);return ACT_NOTICE_INPUT;}
   if(inside((Rect){112,61,120,28},e->x,e->y)){open_page(s,SHELL_REBOOT);return ACT_NOTICE_INPUT;}
  }
  for(unsigned i=0;i<SHELL_ROWS;i++)if(inside(shell_row(i),e->x,e->y)){
   if(s->shell_top+i>=shell_count(s))return ACT_NOTICE_INPUT;
   s->shell_selected=s->shell_top+i;
+  if(s->shell_page==SHELL_NOTICES&&e->x>=244)return notice_action(s,1);
   if(s->shell_page==SHELL_RECENT&&e->x>=174&&e->x<238)return forget_recent(s);
-  if((s->shell_page==SHELL_SEARCH||(s->shell_page==SHELL_RECENT&&shell_document(s,shell_item(s,s->shell_selected))))&&e->x>=244)return toggle_pin(s);
+  if((s->shell_page==SHELL_SEARCH||s->shell_page==SHELL_APPS||(s->shell_page==SHELL_RECENT&&shell_document(s,shell_item(s,s->shell_selected))))&&e->x>=244)return toggle_pin(s);
   return activate(s);
  }
- if((s->shell_page==SHELL_SEARCH||s->shell_page==SHELL_RECENT||s->shell_page==SHELL_SWITCH||s->shell_page==SHELL_OPEN)&&inside((Rect){224,61,88,28},e->x,e->y)){
+ if((s->shell_page==SHELL_SEARCH||s->shell_page==SHELL_RECENT||s->shell_page==SHELL_SWITCH||s->shell_page>=SHELL_OPEN)&&inside((Rect){224,61,88,28},e->x,e->y)){
   unsigned count=shell_count(s);
   if(count>SHELL_ROWS){
    s->shell_top+=SHELL_ROWS;
