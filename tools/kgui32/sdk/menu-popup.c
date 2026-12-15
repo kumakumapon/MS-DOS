@@ -14,6 +14,11 @@ static void close_popup(void){
 static int present(const KmMenu *menu){
  KmMenu page=km_page(menu);
  if(menu_window){
+  /* Show the targeted row behind its popup, even on the first long press. */
+  if(context){
+   int error=kg_submit_frame();
+   if(error<0)return error;
+  }
   kg_frame_target(menu_window,MENU_WIDTH,MENU_HEIGHT);
   km_layout(&page,MENU_HEIGHT);km_draw_bar(&page);
   int error=kg_submit_frame();
