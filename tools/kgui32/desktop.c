@@ -77,7 +77,9 @@ static Rect clip,tile;
 static unsigned tile_pitch;
 static inline u8 *pixel(int x,int y){return paint_target+(y-tile.y)*tile_pitch+(x-tile.x)*info.bpp;}
 static int in_clip(Rect r){return r.w>0&&r.h>0&&r.x<clip.x+clip.w&&r.y<clip.y+clip.h&&r.x+r.w>clip.x&&r.y+r.h>clip.y;}
-static GuiSessionView initial_views[4],*views,session_stage;
+static GuiSessionView initial_views[4],*views;
+static GuiTaskSnapshot session_stage;
+static u32 task_memory[K386_SLOT_LIMIT],task_refresh;
 static int errors[K386_SLOT_LIMIT],editing[K386_SLOT_LIMIT],lengths[K386_SLOT_LIMIT];
 static GuiTerminalView terminals[4],terminal_stage;
 static KvCanvas *video_cache[4],*video_stage;
@@ -236,9 +238,11 @@ static int equal(const char *,const char *);
 static void refresh(void){
  sync_windows();
  for(unsigned id=0;id<(unsigned)scene.slots;id++){
-  GuiSessionView *v=&session_stage;
-  v->version=1;v->size=sizeof *v;v->slot=id;
-  if(k32_call(GUI_SNAPSHOT,(u32)v,sizeof *v))continue;
+  GuiSessionView *v=&session_stage.session;
+  v->version=3;v->size=sizeof session_stage;v->slot=id;
+  if(k32_call(GUI_SNAPSHOT,(u32)v,sizeof session_stage))continue;
+  task_memory[id]=session_stage.memory_kb;
+  scene.task_generation[id]=v->owned&&v->state?v->generation:0;
   if(v->owned&&v->state==4&&(views[id].state!=4||views[id].generation!=v->generation))scene_notice_set(&scene,GN_APP_FAULTED);
   GuiWindow *w=&scene.window[id+2];
   int cell=preferences.large?16:8,line=cell*2;
@@ -955,6 +959,9 @@ int main(int argc,char **argv){
   if(got<0){gui_state.error=7;return 7;}
   if(!got){if(process_mailboxes()&&paint()){gui_state.error=8;return 8;}k32_wait(K32_WAIT_TIME,16);continue;}
   scene_notice_tick(&scene,event.ticks);
+  if(scene.shell_page==SHELL_TASKS&&((event.ticks-task_refresh)&0xffffff)>=307200){
+   task_refresh=event.ticks;scene_damage(&scene,shell_panel());
+  }
   if(event.type==GUI_TIMER&&!scene.notice){
    int note=k32_call(GUI_NOTICE,0,0);
    if(note>=KG_NOTICE_SAVED&&note<=KG_NOTICE_CANCELLED)scene_notice_set(&scene,GN_SAVED+note-KG_NOTICE_SAVED);
@@ -1028,11 +1035,22 @@ int main(int argc,char **argv){
    if(!exit_pending){exit_pending=act==ACT_REBOOT?2:1;closing_slot=0;}
    act=ACT_NONE;
   }
+  int task_end=act==ACT_TASK_END;
+  if(task_end){
+   unsigned id=scene.slot;
+   refresh();
+   act=ACT_NONE;
+   if(scene.task_generation[id]==scene.task_expected){
+    if(clients[id].token&&(clients[id].event.control&KG_INPUT_CLOSE))act=ACT_END;
+    else if(session_command(id,GS_END,0))scene_notice_set(&scene,GN_SESSION_FAILED);
+    else {scene_close(&scene,id+2);refresh();}
+   }
+  }
   if(act==ACT_END&&scene.slot<scene.slots&&clients[scene.slot].token&&(clients[scene.slot].event.control&KG_INPUT_CLOSE)&&
-     ((event.type==GUI_KEY&&(event.buttons&KG_MOD_ALT)&&event.key==283)||
+     (task_end||(event.type==GUI_KEY&&(event.buttons&KG_MOD_ALT)&&event.key==283)||
       (event.type==GUI_BUTTON&&point_in(scene_title_control(scene.window[scene.slot+2].r,1),event.x,event.y)))){
    unsigned id=scene.slot;scene.window[id+2].open=1;scene_focus(&scene,id+2);
-   KgEvent q={.type=KG_QUIT,.key=1};if(!client_event(id,&q)){close_generation[id]=views[id].generation;close_token[id]=clients[id].token;close_cancel[id]=clients[id].event.key;}act=ACT_NONE;
+   KgEvent q={.type=KG_QUIT,.key=1};if(!client_event(id,&q)){close_generation[id]=views[id].generation;close_token[id]=clients[id].token;close_cancel[id]=clients[id].event.key;}else scene_notice_set(&scene,GN_SESSION_FAILED);act=ACT_NONE;
   }
   action(act);if(event.type==GUI_TIMER)refresh();
   process_mailboxes();

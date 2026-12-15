@@ -5,7 +5,7 @@ static void draw_shell(void){
  box(r.x,r.y,r.w,26,accent());
  Rect close=shell_close();
  chrome_icon(close.x+10,close.y+5,KG_ICON_CLOSE,16,color(7));
- const char *title=scene.shell_page==SHELL_NOTICES?"Notifications":
+ const char *title=scene.shell_page==SHELL_TASKS?"Task manager":scene.shell_page==SHELL_END?"End task?":scene.shell_page==SHELL_NOTICES?"Notifications":
   scene.shell_page==SHELL_APPS?"App manager":scene.shell_page>=SHELL_TXT?"Default / tap again to clear":
   scene.shell_page==SHELL_OPEN?"Open with":scene.shell_page==SHELL_KUMA?"Kuma":scene.shell_page==SHELL_SEARCH?"Find apps":scene.shell_page==SHELL_SWITCH?"Switch windows":scene.shell_page==SHELL_RECENT?"Recent items":scene.shell_page==SHELL_REBOOT?"Restart computer":"About KGUI32";
  ui_label(r.x+8,r.y+5,title,color(7));
@@ -16,6 +16,12 @@ static void draw_shell(void){
   ui_label(20,154,"Alt+F4: close / Esc: back",ink());return;
  }
  unsigned count=shell_count(&scene);
+ if(scene.shell_page==SHELL_TASKS)ui_label(20,67,"CPU ms / Memory KiB",ink());
+ if(scene.shell_page==SHELL_END){
+  unsigned id=scene.task_target;
+  number(20,67,id+1,ink());
+  text(48,67,scene.task_generation[id]==scene.task_expected?views[id].program:KU("Ended"),ink());
+ }
  if(scene.shell_page==SHELL_KUMA){button(16,62,92,"Recent");button(112,62,120,"Restart");button(236,62,76,"Manage");}
  if(scene.shell_page>=SHELL_APPS){
   button(16,62,64,"All");button(84,62,64,"TXT");button(152,62,64,"BMP");
@@ -36,6 +42,23 @@ static void draw_shell(void){
   unsigned at=i+scene.shell_top;Rect row=shell_row(i);
   int item=shell_item(&scene,at);
   const char *label=shell_label(&scene,at);
+  if(scene.shell_page==SHELL_TASKS){
+   GuiSessionView *v=&views[at];
+   int active=at==scene.shell_selected;
+   u32 fg=active?color(7):ink();
+   keycap((Rect){16,row.y,222,32},active?accent():paper(),hairline());
+   number(20,row.y,at+1,fg);
+   text(43,row.y,v->state?v->program:KU("Free"),fg);
+   if(v->state){
+    ui_label(169,row.y,v->state==1?"Running":v->state==2?"Waiting":v->state==3?"Stopped":"Faulted",fg);
+    text(20,row.y+16,"CPU",fg);
+    number(50,row.y+16,v->cpu_ticks/3072*10+v->cpu_ticks%3072*10/3072,fg);
+    text(121,row.y+16,"KiB",fg);
+    number(151,row.y+16,task_memory[at],fg);
+   }
+   if(scene.task_generation[at])button(246,row.y+2,64,"End");
+   continue;
+  }
   if(scene.shell_page==SHELL_NOTICES){
    unsigned note=scene.notices[at];
    button(246,row.y+2,64,"Delete");row.w=222;
@@ -56,6 +79,7 @@ static void draw_shell(void){
   }else if(scene.shell_page==SHELL_APPS||scene.shell_page==SHELL_SEARCH||(scene.shell_page==SHELL_RECENT&&shell_document(&scene,item))){
    button(246,row.y+2,64,shell_pinned(&scene,item)?"Unpin":"Pin");row.w=222;
   }
+  if(scene.shell_page==SHELL_END&&!at)row.w=222;
   if(scene.shell_page==SHELL_RECENT){button(174,row.y+2,64,"Forget");row.w=150;}
   const ShellApp *entry=scene.shell_page==SHELL_SEARCH||scene.shell_page==SHELL_RECENT||scene.shell_page>=SHELL_OPEN?shell_app(item):0;
   label=entry?(ku_language?entry->japanese:entry->name):KU(label);

@@ -166,14 +166,20 @@ void kw_reveal(KwList *l){
  if(l->selected>=l->top+l->rows)l->top=l->selected-l->rows+1;
  l->top=limit(l->top,l->count,l->rows);
 }
+/* Grid rows reserve one line_height per item, including incomplete rows. */
+int kw_list_index(const KwList *list,KwRect area,const KgEvent *e,unsigned columns){
+ if(!list->line_height||!kw_inside(area,e->x,e->y)||(columns!=1&&columns!=2))return -1;
+ unsigned row=(e->y-area.y)/list->line_height;
+ if(columns==2)row=(row&~1u)+(e->x>=area.x+area.w/2);
+ if(row>=list->rows||list->top>=list->count||row>=list->count-list->top)return -1;
+ return list->top+row;
+}
 /* A context gesture on empty space must never act on a previous selection. */
 int kw_context_row(KwList *list,KwRect area,const KgEvent *e){
  if(e->type==KG_KEY)return e->key==25&&list->selected<list->count;
- if(e->type!=KG_CONTEXT||!list->line_height||!kw_inside(area,e->x,e->y))return 0;
- unsigned row=(e->y-area.y)/list->line_height;
- if(row>=list->rows||list->top>=list->count||row>=list->count-list->top)return 0;
- list->selected=list->top+row;
- return 1;
+ int index=kw_list_index(list,area,e,1);
+ if(e->type!=KG_CONTEXT||index<0)return 0;
+ list->selected=index;return 1;
 }
 int kw_list(KwList *l,KwRect r,const KgEvent *e){
  if(e->type==KG_MOUSE&&(e->key&1)&&kw_inside(r,e->x,e->y)){

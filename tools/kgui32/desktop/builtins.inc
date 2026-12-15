@@ -47,8 +47,8 @@ static void welcome(int x,int y){
   }
 }
 static void system_monitor(int x,int y){
+  desktop_button((Rect){x+10,y+30,224,scene.dynamic?24:34},KU("Task manager"),DESKTOP_BUTTON_PRIMARY);
   if(scene.dynamic){
-   ui_label(x+16,y+35,"Application windows",ink());
    for(int i=0;i<scene.slots;i++){
     int yy=monitor_row(y,i,1);
     number(x+16,yy,i+1,ink());
@@ -57,7 +57,6 @@ static void system_monitor(int x,int y){
    }
    return;
   }
-  ui_label(x+16,y+44,"32-bit protected mode",ink());
   box(x+16,y+66,212,1,hairline());
   ui_label(x+16,y+73,scene.slots==4?"Application slots: 4":"Application slots: 2",ink());
   for(int i=0;i<scene.slots;i++){

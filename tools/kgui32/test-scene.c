@@ -362,6 +362,21 @@ static void registration(void){
 static void tap_shell(Scene *s,int x,int y){
  mouse(s,GUI_BUTTON,x,y,1);mouse(s,GUI_BUTTON,x,y,0);
 }
+static void task_manager(void){
+ Scene s;scene_init(&s,640,400);
+ tap_shell(&s,450,105);
+ assert(s.shell_page==SHELL_TASKS&&shell_count(&s)==2);
+ tap_shell(&s,270,144);assert(s.shell_page==SHELL_TASKS);
+ s.task_generation[1]=5;tap_shell(&s,270,144);
+ assert(s.shell_page==SHELL_END&&s.task_expected==5&&s.shell_selected==1);
+ tap_shell(&s,270,108);assert(s.shell_page==SHELL_END&&s.shell_selected==1);
+ key(&s,13);assert(s.shell_page==SHELL_TASKS);
+ key(&s,257);key(&s,'e');s.task_generation[1]=6;
+ key(&s,256);key(&s,13);assert(s.shell_page==SHELL_TASKS);
+ tap_shell(&s,270,144);key(&s,256);
+ assert(shell_key(&s,&(GuiEvent){.type=GUI_KEY,.key=13})==ACT_TASK_END);
+ assert(!s.shell_page&&s.slot==1&&s.task_expected==6);
+}
 static void centers(void){
  Scene s;scene_init(&s,640,400);
  unsigned char data[REGISTRY_MAX]="KGA1";
@@ -404,7 +419,7 @@ static void centers(void){
  assert(!shell_count(&s)&&!s.shell_selected&&!s.shell_top);
 }
 int main(void){
- centers();
+ task_manager();centers();
  registration();
  desktop_parts();
  occlusion();document_history();shell_and_layout();four(640,400);four(800,600);launcher(640,400);launcher(800,600);notices();check(640,400);check(800,600);sessions(640,400);sessions(800,600);clients(640,400);clients(800,600);return 0;}
