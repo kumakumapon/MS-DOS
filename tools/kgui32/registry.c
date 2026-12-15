@@ -2,7 +2,7 @@
 #include "registry-data.h"
 #include "sdk/text.h"
 _Static_assert(sizeof(ShellApp)==68,"KGA1 record");
-_Static_assert(ACT_EXTRA-ACT_CALCULATOR+1==SHELL_APP_LIMIT,"persistent app slots");
+_Static_assert(ACT_OPEN_WITH-ACT_CALCULATOR==SHELL_APP_LIMIT,"persistent app slots");
 static ShellApp installed[SHELL_APP_LIMIT];
 static unsigned count;
 unsigned registry_count(void){return count?count:sizeof defaults/sizeof *defaults;}
@@ -60,7 +60,7 @@ int registry_install(const unsigned char *data,unsigned size){
 void registry_load(void){
  int h=k32_call(19,0,0);
  if(h<0)return;
- unsigned char data[REGISTRY_MAX+1];
+ static unsigned char data[REGISTRY_MAX+1];
  int n=k32_read(h,data,sizeof data);
  k32_close(h);
  if(n>0)registry_install(data,n);

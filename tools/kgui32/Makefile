@@ -9,7 +9,7 @@ NATIVE := $(CFLAGS) -flto -mregparm=3 -m16 -mpreferred-stack-boundary=2 -mincomi
 CFLAGS += -fno-inline-functions-called-once -fomit-frame-pointer -mpreferred-stack-boundary=2 -mincoming-stack-boundary=2
 # Keep client code compact enough for the complete FD. The desktop uses LTO too.
 # Fat objects still support probes built by the plain ELF linker.
-CLIENT_MODULES = desktop registry history launcher geometry draw-v2 shell-ui terminal-video scene gallery sdk widget-layout widgets widgets-draw picker i18n ime ime-field ime-user ime-store \
+CLIENT_MODULES = desktop registry history center launcher geometry draw-v2 shell-ui terminal-video scene gallery sdk widget-layout widgets widgets-draw picker i18n ime ime-field ime-user ime-store \
                 menu menu-draw menu-popup recovery editor-model bitmap preferences boot-settings \
                 calculator-core client-core workspace-policy workspace-services \
                 io.sdk libc.sdk fs.sdk window-ui
@@ -68,13 +68,13 @@ $(BUILD)/registry.o: registry.c registry.h $(BUILD)/registry-data.h Makefile
 	$(CC) $(CFLAGS) -DKG_DESKTOP -m32 -c $< -o $@
 $(BUILD)/launcher.o $(BUILD)/geometry.o: $(BUILD)/%.o: desktop/%.c desktop/policy.h scene.h registry.h Makefile | $(BUILD)
 	$(CC) $(CFLAGS) -m32 -c $< -o $@
-$(BUILD)/history.o: history.c shell-ui.h scene.h registry.h Makefile | $(BUILD)
+$(BUILD)/history.o $(BUILD)/center.o: $(BUILD)/%.o: %.c shell-ui.h scene.h registry.h Makefile | $(BUILD)
 	$(CC) $(CFLAGS) -m32 -c $< -o $@
 $(BUILD)/shell-ui.o: shell-ui.c shell-ui.h scene.h Makefile | $(BUILD)
 	$(CC) $(CFLAGS) -m32 -c $< -o $@
 $(BUILD)/draw-v2.o: draw-v2.c draw-v2.h Makefile | $(BUILD)
 	$(CC) $(CFLAGS) -m32 -c $< -o $@
-$(BUILD)/desktop.elf: $(BUILD)/registry.o $(BUILD)/history.o $(BUILD)/launcher.o $(BUILD)/geometry.o $(BUILD)/draw-v2.o $(BUILD)/shell-ui.o $(BUILD)/terminal-video.o $(BUILD)/desktop.o $(BUILD)/scene.o $(BUILD)/gallery.o $(BUILD)/surface.app.o $(BUILD)/crt.o $(K32)/sdk/app.ld
+$(BUILD)/desktop.elf: $(BUILD)/center.o $(BUILD)/registry.o $(BUILD)/history.o $(BUILD)/launcher.o $(BUILD)/geometry.o $(BUILD)/draw-v2.o $(BUILD)/shell-ui.o $(BUILD)/terminal-video.o $(BUILD)/desktop.o $(BUILD)/scene.o $(BUILD)/gallery.o $(BUILD)/surface.app.o $(BUILD)/crt.o $(K32)/sdk/app.ld
 	$(LINK_CLIENT) -fstack-usage $(filter %.o,$^) -o $@
 $(BUILD)/KGUI32.EXE: $(BUILD)/desktop.elf $(K32)/package.py Makefile
 	python3 $(K32)/package.py $< $@ --abi 257 --features 23 --gui --compact --heap-budget 2097152
@@ -86,8 +86,8 @@ $(BUILD)/proof.elf: $(BUILD)/proof.o $(BUILD)/proof-start.o $(BUILD)/hardware.o 
 	$(CC) $(NATIVE) -nostdlib -no-pie -Wl,--build-id=none,--gc-sections,-T,../filer/com.ld $(filter %.o,$^) -o $@
 $(BUILD)/KGPROOF.COM: $(BUILD)/proof.elf
 	objcopy -O binary $< $@
-$(BUILD)/test-scene: test-scene.c scene.c shell-ui.c history.c registry.c desktop/geometry.c desktop/launcher.c layout.c $(BUILD)/registry-data.h registry.h desktop/policy.h scene.h gui.h gallery.h ../desktop-style.h | $(BUILD)
-	$(CC) -I$(BUILD) -Wall -Wextra -Werror test-scene.c scene.c shell-ui.c history.c registry.c desktop/geometry.c desktop/launcher.c layout.c -o $@
+$(BUILD)/test-scene: test-scene.c scene.c shell-ui.c history.c center.c registry.c desktop/geometry.c desktop/launcher.c layout.c $(BUILD)/registry-data.h registry.h desktop/policy.h scene.h gui.h gallery.h ../desktop-style.h | $(BUILD)
+	$(CC) -I$(BUILD) -Wall -Wextra -Werror test-scene.c scene.c shell-ui.c history.c center.c registry.c desktop/geometry.c desktop/launcher.c layout.c -o $@
 $(BUILD)/test-sessions: test-sessions.c sessions.c document.c document.h $(K32)/services.c $(K32)/services.h gui.h | $(BUILD)
 	$(CC) -Wall -Wextra -Werror test-sessions.c sessions.c document.c $(K32)/services.c ../kvideo/video.c -o $@
 $(BUILD)/test-client-policy: test-client-policy.c client-policy.c surface.c document.c document.h $(K32)/services.c $(K32)/services.h client-policy.h sdk/protocol.h sdk/text.h | $(BUILD)

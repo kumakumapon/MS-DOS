@@ -16,7 +16,8 @@ void shell_record_launch(Scene *s,int action){
   unsigned at=0;
   while(at<history->recent_apps&&history->app_recent[at]!=i)at++;
   if(!at&&history->recent_apps)return;
-  if(at==history->recent_apps)history->recent_apps++;
+  if(at==SHELL_MRU)at--;
+  else if(at==history->recent_apps)history->recent_apps++;
   for(;at;at--)history->app_recent[at]=history->app_recent[at-1];
   history->app_recent[0]=i;s->history_dirty=1;
   return;
@@ -50,7 +51,7 @@ int shell_valid_document(const ShellDocument *d){
  return 0;
 }
 int shell_history_valid(const ShellHistory *h){
- if(h->version!=1||h->recent_apps>SHELL_APP_LIMIT||h->document_count>SHELL_DOC_LIMIT)return 0;
+ if(h->version!=1||h->recent_apps>SHELL_MRU||h->document_count>SHELL_DOC_LIMIT)return 0;
  unsigned seen=0,pins=0;
  for(unsigned i=0;i<h->recent_apps;i++){
   unsigned app=h->app_recent[i];if(app>=SHELL_APP_LIMIT||(seen&(1u<<app)))return 0;seen|=1u<<app;

@@ -20,8 +20,8 @@ def catalog(source):
             raise ValueError(line)
         entries.append(struct.pack('<BBBB20s24s20s', len(entries), int(icon), flags, 0,
                                    name.encode(), ja, command.encode()))
-    if not 11 <= len(entries) <= 12 or not all(any(row[2] & flag for row in entries) for flag in (1, 2)):
-        raise ValueError('Expected 11 or 12 applications and TXT and BMP handlers')
+    if not 11 <= len(entries) <= 20 or not all(any(row[2] & flag for row in entries) for flag in (1, 2)):
+        raise ValueError('Expected 11 to 20 applications and TXT and BMP handlers')
     data = b'KGA1' + b''.join(entries)
     checksum = 2166136261
     for byte in data:
