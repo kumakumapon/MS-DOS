@@ -1,9 +1,23 @@
 #include "scene.h"
+#include "chrome.h"
 #include "shell-ui.h"
 #include "gallery.h"
 #include "sdk/protocol.h"
 #include "../desktop-style.h"
 enum { NOTICE_WIDTH=512, NOTICE_TICKS=4*307200u };
+/* Both clocks count 307200 Hz ticks. Wall time wraps at 24 bits,
+ * while resource_charge saturates the per-generation CPU counter. */
+void task_sample(TaskMeter *m,const GuiSessionView *v,u32 now){
+ u32 elapsed=(now-m->stamp)&0xffffff;
+ if(!v->state){*m=(TaskMeter){0};return;}
+ if(!m->started||v->generation!=m->generation||v->cpu_ticks<m->cpu||elapsed>307200*5){
+  *m=(TaskMeter){.generation=v->generation,.stamp=now,.cpu=v->cpu_ticks,.started=1};
+ }else if(elapsed>=307200){
+  u32 used=v->cpu_ticks-m->cpu;
+  m->percent=used>=elapsed?100:(used*100+elapsed/2)/elapsed;
+  m->valid=v->cpu_ticks!=~0u;m->cpu=v->cpu_ticks;m->stamp=now;
+ }
+}
 static int inside(Rect r,int x,int y){return x>=r.x&&y>=r.y&&x-r.x<r.w&&y-r.y<r.h;}
 static Rect covered(GuiWindow *w){return (Rect){w->r.x,w->r.y,w->r.w+6,w->r.h+6};}
 static int clamp(int n,int lo,int hi){return n<lo?lo:n>hi?hi:n;}
@@ -142,7 +156,14 @@ static void move(Scene *s,int id,int x,int y){
  w->r.x=clamp(x,8,s->width-w->r.w-8);w->r.y=clamp(y,40,s->height-32-w->r.h-8);
  scene_damage(s,covered(w));
 }
-/* Tiling uses the minimum client width, overlapping only on 640px desktops. */
+static Rect placement_rect(const Scene *s,int mode){
+ int width=s->width-16,height=s->height-80;
+ if(height>520)height=520;
+ if(mode>=2)width=(width-8)/2;
+ if(mode>=4)height=(height-8)/2;
+ return (Rect){mode>=2&&(mode&1)?s->width-8-width:8,
+               mode>=6?s->height-40-height:40,width,height};
+}
 void place_window(Scene *s,int id,int mode){
  GuiWindow *w=&s->window[id];
  Rect *restored=&s->restored[id-2];
@@ -152,15 +173,62 @@ void place_window(Scene *s,int id,int mode){
   *restored=(Rect){0};
  }else{
   if(!restored->w)*restored=w->r;
-  int width=s->width-16,height=s->height-80;
-  if(height>520)height=520; /* 416 client pixels plus 104 chrome. */
-  if(mode>=2)width=(width-8)/2;
-  if(mode>=4)height=(height-8)/2;
-  w->r=(Rect){mode>=2&&(mode&1)?s->width-8-width:8,
-              mode>=6?s->height-40-height:40,width,height};
+  w->r=placement_rect(s,mode);
  }
+ s->pan_x[id-2]=s->pan_y[id-2]=0;
  s->placement[id-2]=mode;
  scene_damage(s,covered(w));
+}
+/* A tiled client keeps readable text and scrolls within the frame. */
+Rect app_canvas(const Scene *s,unsigned id){
+ Rect r=s->window[id+2].r;
+ r.x+=8;r.y+=KG_CLIENT_TOP;r.w-=16;r.h-=KG_CLIENT_TRIM;
+ if(s->placement[id]>=4){
+  if(r.w<480)r.w=480;
+  if(r.h<240)r.h=240;
+  r.x-=s->pan_x[id];r.y-=s->pan_y[id];
+ }
+ return r;
+}
+static int pan_limit(const Scene *s,unsigned id,int vertical){
+ Rect view=s->window[id+2].r,canvas=app_canvas(s,id);
+ return vertical?canvas.h-(view.h-KG_CLIENT_TRIM):canvas.w-(view.w-16);
+}
+int pan_available(const Scene *s,unsigned id,int dir){
+ int offset=dir<2?s->pan_x[id]:s->pan_y[id];
+ return dir&1?offset<pan_limit(s,id,dir>=2):offset>0;
+}
+static void pan(Scene *s,unsigned id,int dir){
+ Rect r=s->window[id+2].r;
+ int step=dir<2?r.w-40:r.h-KG_CLIENT_TRIM-20;
+ unsigned *offset=dir<2?&s->pan_x[id]:&s->pan_y[id];
+ *offset=clamp((int)*offset+(dir&1?step:-step),0,pan_limit(s,id,dir>=2));
+ scene_damage(s,r);
+}
+static void drag_window(Scene *s){
+ int id=s->drag-1,x=s->mx-s->dx,y=s->my-s->dy;
+ int release=!(s->buttons&1);
+ Rect origin=s->drag_origin;
+ if(s->preview.w){scene_damage(s,s->preview);s->preview=(Rect){0};}
+ if(id<2)move(s,id,x,y);
+ else if(s->dragging||x<origin.x-5||x>origin.x+5||y<origin.y-5||y>origin.y+5){
+  s->dragging=1;
+  int side=s->mx<28?2:s->mx>=s->width-28?3:0;
+  int mode=side?side+(s->my<80?2:s->my>=s->height-80?4:0):0;
+  if(release&&mode){
+   scene_damage(s,covered(&s->window[id]));
+   s->window[id].r=origin;
+   place_window(s,id,mode);
+  }else{
+   if(s->placement[id-2]&&release){
+    place_window(s,id,0);
+    x=s->mx-s->dx*s->window[id].r.w/origin.w;
+   }
+   move(s,id,x,y);
+   if(mode){s->preview=placement_rect(s,mode);scene_damage(s,s->preview);}
+  }
+ }
+ if(release)s->drag=s->dragging=0;
 }
 void scene_restore_window(Scene *s,int id,Rect r,unsigned mode){
  GuiWindow *w=&s->window[id];scene_damage(s,covered(w));
@@ -265,7 +333,7 @@ int scene_event(Scene *s,const GuiEvent *e){
   w->r.h=clamp(s->my-w->r.y+s->dy,s->resize>=3&&s->graphical[s->resize-3]?232:208,s->height-40-w->r.y);
   scene_damage(s,covered(w));if(!(s->buttons&1))s->resize=0;return ACT_NONE;
  }
- if(s->drag){move(s,s->drag-1,s->mx-s->dx,s->my-s->dy);if(!(s->buttons&1))s->drag=0;return ACT_NONE;}
+ if(s->drag){drag_window(s);return ACT_NOTICE_INPUT;}
  int shell=shell_mouse(s,e,down);if(shell>=0)return shell;
  if(s->notice_click){
   if(!(s->buttons&1))s->notice_click=0;
@@ -337,6 +405,9 @@ int scene_event(Scene *s,const GuiEvent *e){
     if(inside((Rect){w->r.x+8,w->r.y+w->r.h-32,72,28},s->mx,s->my)){
      s->task_menu=s->task_menu==(unsigned)id+1?0:(unsigned)id+1;scene_damage(s,w->r);return ACT_NOTICE_INPUT;
     }
+    if(s->placement[id-2]>=4&&!s->faulted[id-2]&&inside((Rect){w->r.x+86,w->r.y+w->r.h-32,200,28},s->mx,s->my)){
+     pan(s,id-2,(s->mx-w->r.x-86)/50);return ACT_NOTICE_INPUT;
+    }
     if(s->task_menu==(unsigned)id+1){
      s->task_menu=0;scene_damage(s,w->r);
      if(inside((Rect){w->r.x+8,w->r.y+w->r.h-64,5*task_step(w->r.w),28},s->mx,s->my)){
@@ -352,7 +423,7 @@ int scene_event(Scene *s,const GuiEvent *e){
     return terminal_scroll(s,b);
    }
   }
-  if(s->my<w->r.y+30){if(id>=2&&s->restored[id-2].w)return ACT_NONE;s->drag=id+1;s->dx=s->mx-w->r.x;s->dy=s->my-w->r.y;return ACT_NONE;}
+  if(s->my<w->r.y+30){s->drag_origin=w->r;s->drag=id+1;s->dx=s->mx-w->r.x;s->dy=s->my-w->r.y;return ACT_NONE;}
   if(!id){
    int x=s->mx-w->r.x,y=s->my-w->r.y;
    if(s->help==LAUNCHER_GALLERY){

@@ -35,6 +35,6 @@ void shell_notice(Scene *s,unsigned kind){
  if(s->shell_page==SHELL_NOTICES){
   if(s->shell_selected+1<s->notice_count)s->shell_selected++;
   if(s->shell_selected>=s->shell_top+SHELL_ROWS)s->shell_top++;
-  scene_damage(s,shell_panel());
+  scene_damage(s,shell_panel(s));
  }
 }
