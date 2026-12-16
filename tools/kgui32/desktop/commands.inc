@@ -126,7 +126,8 @@ static void action(int act){
  if(act==ACT_OPEN_RECENT){launch_recent();return;}
  if(act>=ACT_CALCULATOR){launch_app(act,0);return;}
  if(act==ACT_START||act==ACT_STOP){
-  scene.action_result=k32_call(GUI_PROOF,act==ACT_START?1:2,0);scene_damage(&scene,scene.window[1].r);
+  scene.action_result=k32_call(GUI_PROOF,act==ACT_START?1:2,0);
+  if(scene.shell_page==SHELL_TASKS)scene_damage(&scene,shell_panel(&scene));
   scene_notice_set(&scene,scene.action_result<0?GN_WORKER_FAILED:act==ACT_START?GN_WORKERS_STARTED:GN_WORKERS_STOPPED);
   refresh();return;
  }

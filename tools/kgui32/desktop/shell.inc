@@ -11,6 +11,7 @@ static void draw_shell(void){
  ui_label(r.x+8,r.y+5,title,color(7));
  if(scene.shell_page==SHELL_KUMA)desktop_button((Rect){140,34,136,26},KU("Desktop D"),DESKTOP_BUTTON_SECONDARY);
  if(scene.shell_page==SHELL_DESKTOP){
+  if(scene.active>=2)desktop_button((Rect){138,34,140,26},KU(scene.space?"Move to 1":"Move to 2"),DESKTOP_BUTTON_SECONDARY);
   static const char *const labels[]={"0 Restore","1 Maximize","2 Left","3 Right","4 Top left","5 Top right","6 Lower left","7 Lower right","8 Screen BMP","9 Window BMP"};
   for(unsigned i=0;i<10;i++){
    Rect b=desktop_choice(i);
@@ -37,7 +38,15 @@ static void draw_shell(void){
  unsigned scale=1024;
  if(scene.shell_page==SHELL_TASKS){
   ui_label(20,67,"CPU ms / Memory KiB",ink());
-  for(int j=0;j<scene.slots;j++)if(views[j].state&&task_memory[j]>scale)scale=task_memory[j];
+  desktop_button((Rect){156,34,132,26},KU(scene.timeline?"Live H":"History H"),DESKTOP_BUTTON_SECONDARY);
+  desktop_button((Rect){320,34,110,26},KU("Test CPU"),DESKTOP_BUTTON_SECONDARY);
+  desktop_button((Rect){438,34,102,26},KU("Stop test"),DESKTOP_BUTTON_SECONDARY);
+  for(int j=0;j<scene.slots;j++)if(views[j].state){
+   if(task_memory[j]>scale)scale=task_memory[j];
+   if(scene.timeline)for(unsigned k=0;k<meters[j].count;k++)
+    if(meters[j].memory[k]>scale)scale=meters[j].memory[k];
+  }
+  if(scene.timeline)text(328,299,"20 samples  ->  now",ink());
   text(328,67,"CPU %",ink());text(456,67,"KiB max",ink());number(522,67,scale,ink());
  }
  if(scene.shell_page==SHELL_END){
@@ -73,17 +82,32 @@ static void draw_shell(void){
    number(20,row.y,at+1,fg);
    text(43,row.y,v->state?v->program:KU("Free"),fg);
    if(v->state){
+    if(scene.window[at+2].open)text(145,row.y,scene.space_of[at]?"D2":"D1",fg);
     ui_label(169,row.y,v->state==1?"Running":v->state==2?"Waiting":v->state==3?"Stopped":"Faulted",fg);
-    text(20,row.y+16,"CPU",fg);
-    number(50,row.y+16,v->cpu_ticks/3072*10+v->cpu_ticks%3072*10/3072,fg);
+    if(!scene.window[at+2].open&&v->counter){
+     text(20,row.y+16,"#",fg);number(34,row.y+16,v->counter,fg);
+    }else{
+     text(20,row.y+16,"CPU",fg);
+     number(50,row.y+16,v->cpu_ticks/3072*10+v->cpu_ticks%3072*10/3072,fg);
+    }
     TaskMeter *m=&meters[at];
     int y=row.y+12;
-    box(328,y,80,9,hairline());box(456,y,120,9,hairline());
+    if(scene.timeline){
+     box(328,y-9,80,24,paper());box(456,y-9,120,24,paper());
+     for(unsigned k=0;k<m->count;k++){
+      unsigned j=(m->next+TASK_SAMPLES-1-k)%TASK_SAMPLES;
+      int cpu=m->load[j]*22/100,mem=(m->memory[j]*23+scale-1)/scale;
+      if(m->load[j]!=255)box(404-4*k,y+14-cpu,3,1+cpu,accent());
+      if(mem)box(570-6*k,y+15-mem,5,mem,ink());
+     }
+    }else{
+     box(328,y,80,9,hairline());box(456,y,120,9,hairline());
+     if(task_memory[at])box(456,y,(task_memory[at]*120+scale-1)/scale,9,ink());
+    }
     if(m->valid&&m->generation==v->generation){
-     if(m->percent)box(328,y,(m->percent*80+99)/100,9,accent());
+     if(!scene.timeline&&m->percent)box(328,y,(m->percent*80+99)/100,9,accent());
      number(414,y-4,m->percent,ink());
     }else text(414,y-4,"--",ink());
-    if(task_memory[at])box(456,y,(task_memory[at]*120+scale-1)/scale,9,ink());
     text(121,row.y+16,"KiB",fg);
     number(151,row.y+16,task_memory[at],fg);
    }
@@ -236,11 +260,12 @@ static void draw_taskbar(void){
  box(0,info.height-32,info.width,32,preferences.theme==KG_THEME_CONTRAST?color(0):tone(KG_NIGHT));
  for(int i=0;i<2;i++){
   int active=scene.active==i&&scene.window[i].open&&!scene.window[i].hidden;
-  bar_button(6+i*146,136,i?"System":"Welcome",i?KG_ICON_TILE:KG_ICON_BEAR,active,1);
-  if(active)box(10+146*i,info.height-4,128,DESKTOP_ACTIVE_MARKER_HEIGHT,color(6));
+  bar_button(6+i*146,i?66:136,i?"System":"Welcome",i?-1:KG_ICON_BEAR,active,1);
+  if(active)box(10+146*i,info.height-4,i?58:128,DESKTOP_ACTIVE_MARKER_HEIGHT,color(6));
  }
+ for(unsigned i=0;i<2;i++)bar_button(222+i*40,36,i?"2":"1",-1,scene.space==i,1);
  int step=scene_task_step(&scene);
- for(int i=0;i<scene.slots;i++)if(scene.window[i+2].open){
+ for(int i=0;i<scene.slots;i++)if(scene.window[i+2].open&&scene.space_of[i]==scene.space){
   unsigned group=scene.task_group[i];
   if(group&&!(group&(1u<<i)))continue;
   char label[40]="DOS 1";label[4]+=i;

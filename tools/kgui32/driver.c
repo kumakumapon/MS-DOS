@@ -74,13 +74,15 @@ static void workers(void){
   unsigned counter=manager?k386_counter(id):0,state=manager?k386_word(id,0):0;
   if(id<2){gui_record.worker_generation[id]=generation;gui_record.worker_counter[id]=counter;gui_record.worker_state[id]=state;}
   else if(id<4){gui_record.reserved[id]=generation;gui_record.reserved[2+id]=counter;gui_record.reserved[4+id]=state;}
-  gui_record.owned_workers|=owned[id]<<id;gui_record.appmask|=(state!=0)<<id;
+  gui_record.owned_workers|=!!owned[id]<<id;gui_record.appmask|=(state!=0)<<id;
  }
  gui_record.reserved[1]=k386_capacity();
  if(session_focus&&session_focus<=k386_capacity()&&!owned[session_focus-1])session_focus=0;
 }
-static void stop_workers(void){
- for(unsigned id=0;id<k386_capacity();id++)if(owned[id]){
+/* Ordinary sessions set owned to 1. Only diagnostic launches use 2. */
+enum { PROOF_OWNER=2 };
+static void stop_workers(unsigned minimum){
+ for(unsigned id=0;id<k386_capacity();id++)if(owned[id]>=minimum){
   K386Usage u;if(k386_usage(id,&u)&&u.generation==owned_generation[id])k386_command(K386_END,id,0,0);
   owned[id]=0;
  }workers();
@@ -88,12 +90,11 @@ static void stop_workers(void){
 static int start_workers(void){
  kg_process_tick();
  if(!manager)return -38;
- for(unsigned id=0;id<k386_capacity();id++)if(owned[id])return 0;
- for(unsigned id=0;id<k386_capacity();id++){unsigned s=k386_word(id,0);if(s==K386_RUNNING||s==K386_WAITING||s==K386_STOPPED)return -16;}
+ for(unsigned id=0;id<k386_capacity();id++){unsigned s=k386_word(id,0);if(s)return -16;}
  for(unsigned id=0;id<k386_capacity();id++){
-  if(k386_command(K386_CREATE,id,0,id?"COUNT32.EXE 2":"COUNT32.EXE 1")){stop_workers();return -12;}
-  K386Usage u;if(!k386_usage(id,&u)){stop_workers();return -5;}
-  owned[id]=1;owned_generation[id]=u.generation;
+  if(k386_command(K386_CREATE,id,0,id?"COUNT32.EXE 2":"COUNT32.EXE 1")){stop_workers(1);return -12;}
+  K386Usage u;if(!k386_usage(id,&u)){stop_workers(1);return -5;}
+  owned[id]=PROOF_OWNER;owned_generation[id]=u.generation;
  }workers();return 0;
 }
 static void enqueue(GuiEvent event){
@@ -212,7 +213,7 @@ static int dispatch(void){
    extern u8 loader_map[1024];if(!k32_user_access(loader_map,b,sizeof r,1)){error=-14;break;}
    r.columns=gfx_glyph_copy(r.code,r.bitmap);error=r.columns?gui_copy(b,&r,sizeof r,1):-22;
   }break;
- case GUI_PROOF:error=b==1?start_workers():b==2?(stop_workers(),0):-22;break;
+ case GUI_PROOF:error=b==1?start_workers():b==2?(stop_workers(PROOF_OWNER),0):-22;break;
  case GUI_SESSION:error=gui_session(b,c);break;
  case GUI_SNAPSHOT:error=gui_snapshot(b,c);break;
  case GUI_CLIENT_VIEW:error=kg_clients_snapshot(b,c);break;
@@ -319,7 +320,7 @@ int gui_main(void){
  if(quit){put(12,5);put(68,65);}
 cleanup:
  gui_performance.ready=0;gui_record.reserved[25]=0;
- gui_record.busy=1;stop_workers();kg_clients_close();if(expanded_here){if(k386_capacity_request(2))gui_record.error=14;expanded_here=0;}services_close();loader_close();
+ gui_record.busy=1;stop_workers(1);kg_clients_close();if(expanded_here){if(k386_capacity_request(2))gui_record.error=14;expanded_here=0;}services_close();loader_close();
  if(initialized&&tables){mem_fill(get(24)>>4,0,12288,0);put(464,1);put(948,1);}
  host_drop_xms();
  if(started){gfx_stop();gfx_driver_release();p_finish();}

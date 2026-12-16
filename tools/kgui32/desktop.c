@@ -243,7 +243,7 @@ static void refresh(void){
   v->version=3;v->size=sizeof session_stage;v->slot=id;
   if(k32_call(GUI_SNAPSHOT,(u32)v,sizeof session_stage))continue;
   task_memory[id]=session_stage.memory_kb;
-  task_sample(&meters[id],v,scene.ticks);
+  task_sample(&meters[id],v,scene.ticks,task_memory[id]);
   scene.task_generation[id]=v->owned&&v->state?v->generation:0;
   if(v->owned&&v->state==4&&(views[id].state!=4||views[id].generation!=v->generation))scene_notice_set(&scene,GN_APP_FAULTED);
   GuiWindow *w=&scene.window[id+2];
@@ -253,7 +253,7 @@ static void refresh(void){
    scene.scroll_x[id]=scene.scroll_y[id]=0;following[id]=0;
   }
   if(v->generation!=views[id].generation||v->state!=views[id].state){
-   if(scene.dynamic)scene_window_damage(&scene,1,(Rect){scene.window[1].r.x+16,scene.window[1].r.y+54+(int)id*18,208,18});
+   if(scene.shell_page==SHELL_TASKS)scene_damage(&scene,shell_panel(&scene));
    scene_damage(&scene,(Rect){300,(int)info.height-32,(int)info.width-300,32});
   }
   if(v->owned&&!v->kind&&v->generation!=views[id].generation)restore_app_layout(id,v->program);
@@ -288,9 +288,9 @@ static void refresh(void){
  }
  for(int i=0;i<scene.slots;i++){
   unsigned group=0;
-  if(scene.window[i+2].open&&scene.graphical[i]&&clients[i].token&&views[i].program[0]){
+  if(scene.window[i+2].open&&scene.space_of[i]==scene.space&&scene.graphical[i]&&clients[i].token&&views[i].program[0]){
    group=1u<<i;
-   for(int j=0;j<scene.slots;j++)if(j!=i&&scene.window[j+2].open&&scene.graphical[j]&&clients[j].token&&equal(views[i].program,views[j].program)){
+   for(int j=0;j<scene.slots;j++)if(j!=i&&scene.window[j+2].open&&scene.space_of[j]==scene.space&&scene.graphical[j]&&clients[j].token&&equal(views[i].program,views[j].program)){
     if(j<i){group=0;break;}
     group|=1u<<j;
    }
