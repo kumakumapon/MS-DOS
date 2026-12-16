@@ -85,7 +85,7 @@ int shell_accept_document(Scene *s,const ShellDocument *doc){
  for(;at;at--)h->documents[at]=h->documents[at-1];
  h->documents[0]=next;
  if(!doc->volume)s->history_dirty=1;
- if(s->shell_page==SHELL_RECENT)scene_damage(s,shell_panel());
+ if(s->shell_page==SHELL_RECENT)scene_damage(s,shell_panel(s));
  return 1;
 }
 int shell_follow_move(Scene *s,const char *source,const char *target){
@@ -114,7 +114,7 @@ int shell_follow_move(Scene *s,const char *source,const char *target){
   unsigned count=0;
   for(unsigned i=0;i<h->document_count;i++)if(h->documents[i].path[0])h->documents[count++]=h->documents[i];
   h->document_count=count;s->history_dirty=1;
-  if(s->shell_page==SHELL_RECENT){s->shell_selected=s->shell_top=0;scene_damage(s,shell_panel());}
+  if(s->shell_page==SHELL_RECENT){s->shell_selected=s->shell_top=0;scene_damage(s,shell_panel(s));}
  }
  return changed;
 }

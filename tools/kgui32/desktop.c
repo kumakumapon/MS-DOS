@@ -79,6 +79,7 @@ static inline u8 *pixel(int x,int y){return paint_target+(y-tile.y)*tile_pitch+(
 static int in_clip(Rect r){return r.w>0&&r.h>0&&r.x<clip.x+clip.w&&r.y<clip.y+clip.h&&r.x+r.w>clip.x&&r.y+r.h>clip.y;}
 static GuiSessionView initial_views[4],*views;
 static GuiTaskSnapshot session_stage;
+static TaskMeter meters[K386_SLOT_LIMIT];
 static u32 task_memory[K386_SLOT_LIMIT],task_refresh;
 static int errors[K386_SLOT_LIMIT],editing[K386_SLOT_LIMIT],lengths[K386_SLOT_LIMIT];
 static GuiTerminalView terminals[4],terminal_stage;
@@ -242,6 +243,7 @@ static void refresh(void){
   v->version=3;v->size=sizeof session_stage;v->slot=id;
   if(k32_call(GUI_SNAPSHOT,(u32)v,sizeof session_stage))continue;
   task_memory[id]=session_stage.memory_kb;
+  task_sample(&meters[id],v,scene.ticks);
   scene.task_generation[id]=v->owned&&v->state?v->generation:0;
   if(v->owned&&v->state==4&&(views[id].state!=4||views[id].generation!=v->generation))scene_notice_set(&scene,GN_APP_FAULTED);
   GuiWindow *w=&scene.window[id+2];
@@ -805,9 +807,19 @@ static unsigned frame_button(const KgDrawFrame *f,Rect area,int x,int y){
  return control;
 }
 static void graphical(unsigned id,int x,int y,int width,int height){
- client_canvas(id,(Rect){x+8,y+KG_CLIENT_TOP,width-16,height-KG_CLIENT_TRIM},&primary_frames[id],0,&canvas_cache[id]);
+ Rect saved=clip;
+ clip=intersect(saved,(Rect){x+8,y+KG_CLIENT_TOP,width-16,height-KG_CLIENT_TRIM});
+ if(clip.w&&clip.h)client_canvas(id,app_canvas(&scene,id),&primary_frames[id],0,&canvas_cache[id]);
+ clip=saved;
  button(x+8,y+height-32,72,"Tasks");
- ui_label(x+88,y+height-22,views[id].state==3?"Stopped":views[id].state==4?"Faulted":views[id].state==0?"Ended":"PM32 GUI client",style_color(kg_chrome_themes[preferences.theme].ink));
+ if(scene.placement[id]>=4&&!scene.faulted[id]){
+  const char *arrows[]={"<",">","^","v"};
+  for(int i=0;i<4;i++){
+   int xx=x+86+50*i;
+   keycap((Rect){xx,y+height-32,46,28},paper(),hairline());
+   text(xx+19,y+height-26,arrows[i],pan_available(&scene,id,i)?ink():hairline());
+  }
+ }else ui_label(x+88,y+height-22,views[id].state==3?"Stopped":views[id].state==4?"Faulted":views[id].state==0?"Ended":"PM32 GUI client",style_color(kg_chrome_themes[preferences.theme].ink));
  if(scene.task_menu==id+3){
   static const char *const actions[]={"Run","Stop","Resume","End","Again"};
   for(int item=0;item<5;item++)button(x+8+item*task_step(width),y+height-64,task_step(width)-4,actions[item]);
@@ -961,7 +973,7 @@ int main(int argc,char **argv){
   if(!got){if(process_mailboxes()&&paint()){gui_state.error=8;return 8;}k32_wait(K32_WAIT_TIME,16);continue;}
   scene_notice_tick(&scene,event.ticks);
   if(scene.shell_page==SHELL_TASKS&&((event.ticks-task_refresh)&0xffffff)>=307200){
-   task_refresh=event.ticks;scene_damage(&scene,shell_panel());
+   task_refresh=event.ticks;scene_damage(&scene,shell_panel(&scene));
   }
   if(event.type==GUI_TIMER&&!scene.notice){
    int note=k32_call(GUI_NOTICE,0,0);
@@ -1085,7 +1097,7 @@ int main(int argc,char **argv){
   }
   for(unsigned id=0;id<(unsigned)scene.slots;id++)if(scene.graphical[id]&&clients[id].token){
    Rect r=scene.window[id+2].r;
-   if(id<(unsigned)previous_slots&&(r.w!=previous_rect[id].w||r.h!=previous_rect[id].h)){capture=0;KgEvent change={.type=KG_RESIZE,.width=r.w-16,.height=r.h-KG_CLIENT_TRIM};client_event(id,&change);}
+   if(id<(unsigned)previous_slots&&(r.w!=previous_rect[id].w||r.h!=previous_rect[id].h)){capture=0;Rect area=app_canvas(&scene,id);KgEvent change={.type=KG_RESIZE,.width=area.w,.height=area.h};client_event(id,&change);}
    if(previous_focus!=scene.active&&(previous_focus==(int)id+2||scene.active==(int)id+2)){KgEvent focus={.type=KG_FOCUS,.key=scene.active==(int)id+2};client_event(id,&focus);capture=0;}
   }
   if(act==ACT_NONE)client_mouse(&event);

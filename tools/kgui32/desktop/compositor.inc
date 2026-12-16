@@ -85,6 +85,11 @@ static void compose(void){
  if(clip.y<32)draw_top_bar();
  compose_windows();
  draw_taskbar();
+ if(scene.preview.w){
+  Rect r=scene.preview;
+  style_outline(r.x,r.y,r.w,r.h,4,DESKTOP_COLOR_FOCUS);
+  style_outline(r.x+4,r.y+4,r.w-8,r.h-8,1,0xffffff);
+ }
  draw_notice();draw_shell();
 }
 static u32 pointer;

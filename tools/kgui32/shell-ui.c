@@ -6,8 +6,10 @@ static const char *const menu_items[] = {
 };
 
 Rect shell_button(void){return (Rect){8,3,80,26};}
-Rect shell_panel(void){return (Rect){8,34,312,284};}
-Rect shell_close(void){return (Rect){284,34,36,26};}
+Rect shell_panel(const Scene *s){return (Rect){8,34,s->shell_page==SHELL_TASKS?584:312,284};}
+Rect shell_close(const Scene *s){
+ Rect r=shell_panel(s);return (Rect){r.x+r.w-36,r.y,36,26};
+}
 Rect shell_row(unsigned row){return (Rect){16,94+(int)row*34,296,32};}
 static int inside(Rect r,int x,int y){return x>=r.x&&y>=r.y&&x<r.x+r.w&&y<r.y+r.h;}
 static char upper(char c){return c>='a'&&c<='z'?c-32:c;}
@@ -66,9 +68,10 @@ const char *shell_label(const Scene *s,unsigned index){
  return app?app->name:"";
 }
 static void open_page(Scene *s,unsigned page){
+ if(s->shell_page==SHELL_TASKS)scene_damage(s,shell_panel(s));
  s->shell_page=page;s->shell_alt=0;s->shell_selected=s->shell_top=s->shell_length=0;s->shell_query[0]=0;
  if(page==SHELL_REBOOT||page==SHELL_END)s->shell_selected=1;
- scene_damage(s,shell_panel());
+ scene_damage(s,shell_panel(s));
 }
 /* The eight placement choices and two capture commands share hit boxes. */
 Rect desktop_choice(unsigned i){
@@ -102,7 +105,7 @@ static void select_row(Scene *s,int step){
  s->shell_selected=(s->shell_selected+n+step)%n;
  if(s->shell_selected<s->shell_top)s->shell_top=s->shell_selected;
  if(s->shell_selected>=s->shell_top+SHELL_ROWS)s->shell_top=s->shell_selected-SHELL_ROWS+1;
- scene_damage(s,shell_panel());
+ scene_damage(s,shell_panel(s));
 }
 static int notice_action(Scene *s,int remove){
  unsigned at=s->shell_selected;
@@ -113,7 +116,7 @@ static int notice_action(Scene *s,int remove){
   if(at&&at==s->notice_count)s->shell_selected--;
   if(s->shell_top>s->shell_selected)s->shell_top=s->shell_selected;
  }else s->notices[at]|=128;
- scene_damage(s,notice_button(s));scene_damage(s,shell_panel());
+ scene_damage(s,notice_button(s));scene_damage(s,shell_panel(s));
  return ACT_NOTICE_INPUT;
 }
 static int activate(Scene *s){
@@ -133,7 +136,7 @@ static int activate(Scene *s){
   unsigned char *p=&s->preferred[page==SHELL_BMP];
   unsigned slot=item-ACT_CALCULATOR+1;
   *p=*p==slot?0:slot;
-  scene_damage(s,shell_panel());return ACT_PIN_CHANGED;
+  scene_damage(s,shell_panel(s));return ACT_PIN_CHANGED;
  }
  open_page(s,SHELL_CLOSED);
  if(page==SHELL_OPEN){s->pending_action=item;return ACT_OPEN_WITH;}
@@ -160,11 +163,11 @@ static int toggle_pin(Scene *s){
   if(!doc->pinned&&pins==SHELL_PIN_LIMIT){scene_notice_set(s,GN_DOCUMENT_PIN_LIMIT);return ACT_NOTICE_INPUT;}
   s->history.documents[action-DOCUMENT_ITEM].pinned^=1;
   if(!doc->volume)s->history_dirty=1;
-  s->shell_selected=s->shell_top=0;scene_damage(s,shell_panel());
+  s->shell_selected=s->shell_top=0;scene_damage(s,shell_panel(s));
   return ACT_HISTORY_CHANGED;
  }
  for(unsigned i=0;i<registry_count();i++)if(registry_at(i)->action==action){
-  s->app_pins^=1u<<i;s->shell_selected=s->shell_top=0;scene_damage(s,shell_panel());return ACT_PIN_CHANGED;
+  s->app_pins^=1u<<i;s->shell_selected=s->shell_top=0;scene_damage(s,shell_panel(s));return ACT_PIN_CHANGED;
  }
  return ACT_NOTICE_INPUT;
 }
@@ -182,7 +185,7 @@ static int forget_recent(Scene *s){
   for(;i+1<h->recent_apps;i++)h->app_recent[i]=h->app_recent[i+1];
   h->recent_apps--;
  }
- s->shell_selected=s->shell_top=0;s->history_dirty=1;scene_damage(s,shell_panel());
+ s->shell_selected=s->shell_top=0;s->history_dirty=1;scene_damage(s,shell_panel(s));
  return ACT_HISTORY_CHANGED;
 }
 void shell_timer(Scene *s,unsigned modifiers){
@@ -220,7 +223,7 @@ int shell_key(Scene *s,const GuiEvent *e){
  if(s->shell_page==SHELL_SEARCH){
   if(e->key==8&&s->shell_length)s->shell_length--;
   else if(e->key>=32&&e->key<=126&&s->shell_length+1<sizeof s->shell_query)s->shell_query[s->shell_length++]=e->key;
-  s->shell_query[s->shell_length]=0;s->shell_selected=s->shell_top=0;scene_damage(s,shell_panel());
+  s->shell_query[s->shell_length]=0;s->shell_selected=s->shell_top=0;scene_damage(s,shell_panel(s));
  }
  return ACT_NOTICE_INPUT;
 }
@@ -238,7 +241,7 @@ int shell_mouse(Scene *s,const GuiEvent *e,int down){
  }
  if(!s->shell_page)return -1;
  s->shell_swallow=1;
- if(s->shell_page==SHELL_ABOUT||inside(shell_close(),e->x,e->y)){open_page(s,SHELL_CLOSED);return ACT_NOTICE_INPUT;}
+ if(s->shell_page==SHELL_ABOUT||inside(shell_close(s),e->x,e->y)){open_page(s,SHELL_CLOSED);return ACT_NOTICE_INPUT;}
  if(s->shell_page==SHELL_KUMA&&inside((Rect){140,34,136,26},e->x,e->y)){
   open_page(s,SHELL_DESKTOP);return ACT_NOTICE_INPUT;
  }
@@ -272,10 +275,10 @@ int shell_mouse(Scene *s,const GuiEvent *e,int down){
   if(count>SHELL_ROWS){
    s->shell_top+=SHELL_ROWS;
    if(s->shell_top>=count)s->shell_top=0;
-   s->shell_selected=s->shell_top;scene_damage(s,shell_panel());
+   s->shell_selected=s->shell_top;scene_damage(s,shell_panel(s));
   }
   return ACT_NOTICE_INPUT;
  }
- if(!inside(shell_panel(),e->x,e->y))open_page(s,SHELL_CLOSED);
+ if(!inside(shell_panel(s),e->x,e->y))open_page(s,SHELL_CLOSED);
  return ACT_NOTICE_INPUT;
 }

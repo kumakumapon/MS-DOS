@@ -1,9 +1,9 @@
 static void draw_shell(void){
  if(!scene.shell_page)return;
- Rect r=shell_panel();if(!in_clip(r))return;
+ Rect r=shell_panel(&scene);if(!in_clip(r))return;
  keycap(r,panel(),ink());
  box(r.x,r.y,r.w,26,accent());
- Rect close=shell_close();
+ Rect close=shell_close(&scene);
  chrome_icon(close.x+10,close.y+5,KG_ICON_CLOSE,16,color(7));
  const char *title=scene.shell_page==SHELL_DESKTOP?"Desktop":scene.shell_page==SHELL_TASKS?"Task manager":scene.shell_page==SHELL_END?"End task?":scene.shell_page==SHELL_NOTICES?"Notifications":
   scene.shell_page==SHELL_APPS?"App manager":scene.shell_page>=SHELL_TXT?"Default / tap again to clear":
@@ -34,7 +34,12 @@ static void draw_shell(void){
   ui_label(20,154,"Alt+F4: close / Esc: back",ink());return;
  }
  unsigned count=shell_count(&scene);
- if(scene.shell_page==SHELL_TASKS)ui_label(20,67,"CPU ms / Memory KiB",ink());
+ unsigned scale=1024;
+ if(scene.shell_page==SHELL_TASKS){
+  ui_label(20,67,"CPU ms / Memory KiB",ink());
+  for(int j=0;j<scene.slots;j++)if(views[j].state&&task_memory[j]>scale)scale=task_memory[j];
+  text(328,67,"CPU %",ink());text(456,67,"KiB max",ink());number(522,67,scale,ink());
+ }
  if(scene.shell_page==SHELL_END){
   unsigned id=scene.task_target;
   number(20,67,id+1,ink());
@@ -71,6 +76,14 @@ static void draw_shell(void){
     ui_label(169,row.y,v->state==1?"Running":v->state==2?"Waiting":v->state==3?"Stopped":"Faulted",fg);
     text(20,row.y+16,"CPU",fg);
     number(50,row.y+16,v->cpu_ticks/3072*10+v->cpu_ticks%3072*10/3072,fg);
+    TaskMeter *m=&meters[at];
+    int y=row.y+12;
+    box(328,y,80,9,hairline());box(456,y,120,9,hairline());
+    if(m->valid&&m->generation==v->generation){
+     if(m->percent)box(328,y,(m->percent*80+99)/100,9,accent());
+     number(414,y-4,m->percent,ink());
+    }else text(414,y-4,"--",ink());
+    if(task_memory[at])box(456,y,(task_memory[at]*120+scale-1)/scale,9,ink());
     text(121,row.y+16,"KiB",fg);
     number(151,row.y+16,task_memory[at],fg);
    }

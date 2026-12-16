@@ -101,7 +101,7 @@ static void launcher(int width,int height){
  }
  GuiEvent back={.type=GUI_KEY,.key=9,.buttons=KG_MOD_SHIFT};
  assert(scene_event(&s,&back)==ACT_NOTICE_INPUT&&s.shell_selected+1==shell_count(&s));
- Rect close=shell_close();
+ Rect close=shell_close(&s);
  mouse(&s,GUI_BUTTON,close.x+1,close.y+1,1);mouse(&s,GUI_BUTTON,close.x+1,close.y+1,0);
  assert(!s.shell_page&&!s.drag);
  key(&s,281);key(&s,27);key(&s,259);
@@ -433,7 +433,47 @@ static void centers(void){
  for(unsigned i=0;i<12;i++)key(&s,264);
  assert(!shell_count(&s)&&!s.shell_selected&&!s.shell_top);
 }
+static void meter_samples(void){
+ TaskMeter m={0};
+ GuiSessionView v={.state=1,.generation=1,.cpu_ticks=17};
+ task_sample(&m,&v,0xffffff-153599);
+ assert(!m.valid);
+ v.cpu_ticks+=76800;
+ task_sample(&m,&v,153599);assert(!m.valid);
+ task_sample(&m,&v,153600);assert(m.valid&&m.percent==25);
+ task_sample(&m,&v,460800);assert(m.valid&&!m.percent);
+ v.cpu_ticks+=400000;task_sample(&m,&v,768000);assert(m.percent==100);
+ v.generation++;task_sample(&m,&v,1075200);assert(!m.valid);
+ v.cpu_ticks=~0u;task_sample(&m,&v,1382400);assert(!m.valid);
+ v.state=0;task_sample(&m,&v,1689600);assert(!m.started);
+}
+static void drag_layout(int width,int height){
+ Scene s;scene_init(&s,width,height);scene_focus(&s,2);
+ s.graphical[0]=1;
+ Rect original=s.window[2].r;
+ mouse(&s,GUI_BUTTON,original.x+96,original.y+12,1);
+ mouse(&s,GUI_MOTION,14,height/2,1);
+ assert(s.preview.w==(width-24)/2&&s.preview.h==height-80);
+ mouse(&s,GUI_BUTTON,14,height/2,0);
+ assert(s.placement[0]==2&&!s.preview.w&&!s.drag);
+ mouse(&s,GUI_BUTTON,104,52,1);
+ mouse(&s,GUI_BUTTON,width-12,height-16,0);
+ assert(s.placement[0]==7);
+ Rect r=s.window[2].r,c=app_canvas(&s,0);
+ assert(c.w==480&&c.h==240&&pan_available(&s,0,1)&&pan_available(&s,0,3));
+ for(int i=0;i<4;i++){
+  mouse(&s,GUI_BUTTON,r.x+250,r.y+r.h-18,1);
+  mouse(&s,GUI_BUTTON,r.x+250,r.y+r.h-18,0);
+ }
+ assert(!pan_available(&s,0,3)&&pan_available(&s,0,2));
+ mouse(&s,GUI_BUTTON,r.x+96,r.y+12,1);
+ mouse(&s,GUI_BUTTON,r.x+96,r.y+12,0);
+ assert(s.placement[0]==7);
+ place_window(&s,2,0);
+ assert(!memcmp(&s.window[2].r,&original,sizeof original)&&!s.pan_y[0]);
+}
 int main(void){
+ meter_samples();drag_layout(640,400);drag_layout(800,600);
  task_manager();centers();
  registration();
  desktop_parts();

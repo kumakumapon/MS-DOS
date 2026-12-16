@@ -21,6 +21,8 @@ static void client_mouse(const GuiEvent *e){
  if(!scene.graphical[id]||!clients[id].token||editing[id])return;
  GuiWindow *w=&scene.window[id+2];int x=(int)e->x-w->r.x-8,y=(int)e->y-w->r.y-KG_CLIENT_TOP;
  if(!w->open||w->hidden||(!capture&&(x<0||y<0||x>=w->r.w-16||y>=w->r.h-KG_CLIENT_TRIM)))return;
+ Rect canvas=app_canvas(&scene,id);
+ x=(int)e->x-canvas.x;y=(int)e->y-canvas.y;
  unsigned flags=clients[id].event.control;
  if(e->type==GUI_MOTION&&(!(flags&KG_INPUT_MOTION)||!capture))return;
  if(e->type==GUI_BUTTON&&(e->buttons&1)&&(flags&KG_INPUT_MOTION)){
@@ -28,7 +30,7 @@ static void client_mouse(const GuiEvent *e){
  }
  KgEvent event={.type=e->type==GUI_MOTION?KG_POINTER:KG_MOUSE,.x=x,.y=y,.key=e->buttons};
  KgRequest *r=&clients[id];
- if(primary_frames[id].front)event.control=frame_button(&primary_frames[id],(Rect){0,0,w->r.w-16,w->r.h-KG_CLIENT_TRIM},x,y);
+ if(primary_frames[id].front)event.control=frame_button(&primary_frames[id],(Rect){0,0,canvas.w,canvas.h},x,y);
  else for(unsigned i=0;i<r->count;i++){KgDraw *d=&r->draw[i];if(d->op==KG_BUTTON&&x>=d->x&&y>=d->y&&x-d->x<d->w&&y-d->y<d->h)event.control=d->id;}
  send_mouse(id,0,e,&event);
  if(!(e->buttons&1))capture=0;
@@ -74,6 +76,7 @@ static void gesture_at(const GuiEvent *e,unsigned type){
   if((modal&&modal!=w)||!(clients[owner].event.control&KG_INPUT_GESTURES))return;
   Rect area=w?child_content(w):(Rect){root->r.x+8,root->r.y+KG_CLIENT_TOP,root->r.w-16,root->r.h-KG_CLIENT_TRIM};
   if(!point_in(area,e->x,e->y))return;
+  if(!w)area=app_canvas(&scene,owner);
   if(type==KG_CONTEXT){scene_focus(&scene,n);child_focus[owner]=w?w->id:0;}
   client_event_to(owner,w?w->id:0,&(KgEvent){.type=type,.x=e->x-area.x,.y=e->y-area.y,
    .key=type==KG_WHEEL?(u32)(int)(short)e->key:2});
