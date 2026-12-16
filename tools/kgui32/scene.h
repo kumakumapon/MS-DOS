@@ -3,8 +3,15 @@
 #include "gui.h"
 #include "sdk/protocol.h"
 typedef struct {int x,y,w,h;} Rect;
-typedef struct {u32 generation,stamp,cpu,percent;int started,valid;} TaskMeter;
-void task_sample(TaskMeter *,const GuiSessionView *,u32);
+enum { TASK_SAMPLES=20, OTHER_SPACE=2 };
+typedef struct {
+ u32 generation,stamp,cpu,percent;
+ int started,valid;
+ unsigned next,count;
+ u8 load[TASK_SAMPLES];
+ u32 memory[TASK_SAMPLES];
+} TaskMeter;
+void task_sample(TaskMeter *,const GuiSessionView *,u32,u32);
 typedef struct {Rect r;int open,hidden;u32 id,owner,generation;} GuiWindow;
 enum { SHELL_APP_LIMIT=20, SHELL_MRU=12, NOTICE_LIMIT=12, SHELL_DOC_LIMIT=10, SHELL_PIN_LIMIT=4 };
 enum { SCENE_DAMAGE_LIMIT=12 };
@@ -21,6 +28,8 @@ enum {
 };
 typedef struct {
  int width,height,mx,my,buttons,active,drag,dx,dy;
+ unsigned space,space_of[K386_SLOT_LIMIT],timeline;
+ int last_focus[2];
  Rect drag_origin,preview;
  int dragging;
  unsigned pan_x[K386_SLOT_LIMIT],pan_y[K386_SLOT_LIMIT];
@@ -46,6 +55,7 @@ typedef struct {
 } Scene;
 enum {ACT_NONE,ACT_EXIT,ACT_START,ACT_STOP,ACT_NEW,ACT_RUN,ACT_KEY,ACT_END,ACT_PAUSE,ACT_RESUME,ACT_RESTART,ACT_SCROLL,ACT_CALCULATOR,ACT_CLOCK,ACT_SHELL,ACT_FILES,ACT_EDITOR,ACT_IMAGE,ACT_WORDS,ACT_SHELL32,ACT_CALENDAR,ACT_SETTINGS,ACT_MEMO,ACT_EXTRA,ACT_OPEN_WITH=ACT_CALCULATOR+SHELL_APP_LIMIT,ACT_NOTICE_INPUT,ACT_REBOOT,ACT_OPEN_RECENT,ACT_PIN_CHANGED,ACT_HISTORY_CHANGED,ACT_TASK_END,ACT_CAPTURE_SCREEN,ACT_CAPTURE_WINDOW};
 void place_window(Scene *,int,int);
+void scene_space(Scene *,unsigned,int);
 Rect app_canvas(const Scene *,unsigned);
 int pan_available(const Scene *,unsigned,int);
 static inline int task_step(int width){return width<336?(width-16)/5:64;}

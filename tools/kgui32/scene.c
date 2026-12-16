@@ -7,7 +7,7 @@
 enum { NOTICE_WIDTH=512, NOTICE_TICKS=4*307200u };
 /* Both clocks count 307200 Hz ticks. Wall time wraps at 24 bits,
  * while resource_charge saturates the per-generation CPU counter. */
-void task_sample(TaskMeter *m,const GuiSessionView *v,u32 now){
+void task_sample(TaskMeter *m,const GuiSessionView *v,u32 now,u32 memory){
  u32 elapsed=(now-m->stamp)&0xffffff;
  if(!v->state){*m=(TaskMeter){0};return;}
  if(!m->started||v->generation!=m->generation||v->cpu_ticks<m->cpu||elapsed>307200*5){
@@ -16,6 +16,10 @@ void task_sample(TaskMeter *m,const GuiSessionView *v,u32 now){
   u32 used=v->cpu_ticks-m->cpu;
   m->percent=used>=elapsed?100:(used*100+elapsed/2)/elapsed;
   m->valid=v->cpu_ticks!=~0u;m->cpu=v->cpu_ticks;m->stamp=now;
+  m->load[m->next]=m->valid?m->percent:255;
+  m->memory[m->next]=memory;
+  m->next=(m->next+1)%TASK_SAMPLES;
+  if(m->count<TASK_SAMPLES)m->count++;
  }
 }
 static int inside(Rect r,int x,int y){return x>=r.x&&y>=r.y&&x-r.x<r.w&&y-r.y<r.h;}
@@ -119,7 +123,6 @@ void scene_slots(Scene *s,unsigned n){
  for(unsigned i=old;i<n;i++)s->window[i+2]=(GuiWindow){.r={
   32+(int)i*8,40+(int)i*8,s->width>688?656:s->width-32,s->height>576?496:s->height-80}};
  s->slots=n;
- s->window[1].r.h=s->dynamic?296:224+(n-2)*24;
 }
 void scene_window_store(Scene *s,GuiWindow *window,int *order,unsigned n){
  for(int i=0;i<s->slots+2;i++){window[i]=s->window[i];order[i]=s->order[i];}
@@ -128,12 +131,53 @@ void scene_window_store(Scene *s,GuiWindow *window,int *order,unsigned n){
 int scene_task_step(const Scene *s){
  return s->dynamic?(s->width-300)/s->slots:s->slots==2?146:(s->width-300)/4;
 }
+static void raise_window(Scene *s,int id){
+ for(int i=0;i<s->slots+1;i++)if(s->order[i]==id){
+  for(int j=i;j<s->slots+1;j++)s->order[j]=s->order[j+1];
+  s->order[s->slots+1]=id;break;
+ }
+ s->active=id;
+}
+/* Keep minimization (bit 0) independent of workspace visibility. Children
+ * follow their root, and the window table retains its debugger ABI. */
+void scene_space(Scene *s,unsigned space,int move_active){
+ if(space>1||space==s->space||s->drag||s->resize)return;
+ int old=s->active;
+ if(move_active){
+  if(old<2||!s->window[old].open||s->window[old].hidden)return;
+  s->space_of[old-2]=space;
+ }
+ s->last_focus[s->space]=move_active?-1:old;
+ s->space=space;
+ for(int i=0;i<s->slots;i++){
+  GuiWindow *w=&s->window[i+2];
+  w->hidden=(w->hidden&1)|(w->open&&s->space_of[i]!=space?OTHER_SPACE:0);
+  s->task_group[i]=0;
+ }
+ s->task_menu=s->terminal_focus=s->launcher_focus=0;
+ int target=move_active?old:s->last_focus[space];
+ if(target<0||!s->window[target].open||s->window[target].hidden){
+  target=0;
+  for(int i=s->slots+1;i>=0;i--){
+   int id=s->order[i];
+   if(s->window[id].open&&!s->window[id].hidden){target=id;break;}
+  }
+ }
+ raise_window(s,target);
+ scene_damage(s,(Rect){0,0,s->width,s->height});
+}
 void scene_focus(Scene *s,int id){
+ if(id>=2){
+  if(!s->window[id].open)s->space_of[id-2]=s->space;
+  else if(s->space_of[id-2]!=s->space){
+   scene_space(s,s->space_of[id-2],0);
+   if(s->space_of[id-2]!=s->space)return;
+  }
+ }
  if(s->active==id&&s->window[id].open&&!s->window[id].hidden)return;
  s->terminal_focus=s->task_menu=s->launcher_focus=0;
  for(int i=0;i<s->slots+2;i++)if(s->window[i].open&&!s->window[i].hidden)scene_damage(s,covered(&s->window[i]));
- for(int i=0;i<s->slots+1;i++)if(s->order[i]==id){for(int j=i;j<s->slots+1;j++)s->order[j]=s->order[j+1];break;}
- s->order[s->slots+1]=id;s->active=id;s->window[id].open=1;s->window[id].hidden=0;scene_damage(s,covered(&s->window[id]));
+ raise_window(s,id);s->window[id].open=1;s->window[id].hidden=0;scene_damage(s,covered(&s->window[id]));
  scene_damage(s,(Rect){0,s->height-32,s->width,32});
 }
 static void next_visible(Scene *s){
@@ -243,12 +287,7 @@ void scene_restore_window(Scene *s,int id,Rect r,unsigned mode){
 int scene_event(Scene *s,const GuiEvent *e){
  if(e->type==GUI_TIMER){
   shell_timer(s,e->key);
-  GuiWindow *w=&s->window[1];
   for(int i=0;i<2;i++){
-   if(!s->dynamic&&w->open&&!w->hidden){
-    if(s->states[i]!=e->states[i])scene_window_damage(s,1,(Rect){w->r.x+32,w->r.y+98+i*24,76,16});
-    if(s->counters[i]!=e->counters[i])scene_window_damage(s,1,(Rect){w->r.x+108,w->r.y+98+i*24,120,16});
-   }
    s->counters[i]=e->counters[i];s->states[i]=e->states[i];
   }
   return ACT_NONE;
@@ -304,7 +343,7 @@ int scene_event(Scene *s,const GuiEvent *e){
   }
   if(e->key==9){
    int id=(s->active+1)%(s->slots+2);
-   while(id>=2&&id!=s->active&&!s->window[id].open)id=(id+1)%(s->slots+2);
+   while(id>=2&&id!=s->active&&(!s->window[id].open||(s->window[id].hidden&OTHER_SPACE)))id=(id+1)%(s->slots+2);
    scene_focus(s,id);return ACT_NONE;
   }
   if(s->active>=2&&s->window[s->active].open&&!s->window[s->active].hidden){
@@ -352,10 +391,11 @@ int scene_event(Scene *s,const GuiEvent *e){
   s->slot=i;scene_focus(s,i+2);return ACT_NEW;
  }
  if(s->my>=s->height-32){
-  if(s->mx<146)scene_focus(s,0);else if(s->mx<292)scene_focus(s,1);
+  if(s->mx<146)scene_focus(s,0);else if(s->mx<220)scene_focus(s,1);
+  else if(s->mx<300)scene_space(s,(s->mx-220)/40,0);
   else {
    int step=scene_task_step(s),i=(s->mx-300)/step;
-   if(s->mx>=300&&i<s->slots&&(s->mx-300)%step<step-10&&s->window[i+2].open){
+   if(s->mx>=300&&i<s->slots&&(s->mx-300)%step<step-10&&s->window[i+2].open&&!(s->window[i+2].hidden&OTHER_SPACE)){
     unsigned group=s->task_group[i];
     if(!group)scene_focus(s,i+2);
     else if(group&(1u<<i)){
@@ -439,19 +479,17 @@ int scene_event(Scene *s,const GuiEvent *e){
     if(inside(scene_launcher_button(i),x,y))return launch(s,i);
    }
   }
-  if(id==1&&inside((Rect){w->r.x+10,w->r.y+30,224,s->dynamic?24:34},s->mx,s->my)){
-   shell_tasks(s);s->shell_swallow=1;return ACT_NOTICE_INPUT;
-  }
-  if(id==1)for(int i=0;i<s->slots;i++){
-   if(s->window[i+2].open&&inside((Rect){w->r.x+16,w->r.y+(s->dynamic?54+i*18:94+i*24),202,s->dynamic?18:24},s->mx,s->my)){
-    scene_focus(s,i+2);return ACT_NONE;
+  if(id==1){
+   int x=w->r.x+10,y=w->r.y;
+   if(inside((Rect){x,y+30,224,34},s->mx,s->my)){
+    shell_tasks(s);s->shell_swallow=1;return ACT_NOTICE_INPUT;
    }
+   for(int i=0;i<2;i++)if(inside((Rect){x+i*114,y+96,110,48},s->mx,s->my)){
+    scene_space(s,i,0);return ACT_NOTICE_INPUT;
+   }
+   if(inside((Rect){x,y+184,224,36},s->mx,s->my))return ACT_SETTINGS;
   }
-  if(id==1&&!s->dynamic){
-   if(inside((Rect){w->r.x+16,w->r.y+168+(s->slots-2)*24,94,28},s->mx,s->my))return ACT_START;
-   if(inside((Rect){w->r.x+16,w->r.y+198+(s->slots-2)*24,202,24},s->mx,s->my))return ACT_SETTINGS;
-   if(inside((Rect){w->r.x+124,w->r.y+168+(s->slots-2)*24,94,28},s->mx,s->my))return ACT_STOP;
-  }
+  /* Client content consumes the hit, including blank areas over a built-in. */
   break;
  }
  return ACT_NONE;
@@ -459,12 +497,7 @@ int scene_event(Scene *s,const GuiEvent *e){
 
 int scene_event4(Scene *s,const GuiEvent4 *e){
  if(e->base.type==GUI_TIMER){
-  GuiWindow *w=&s->window[1];
   for(int i=2;i<s->slots&&i<4;i++){
-   if(!s->dynamic&&w->open&&!w->hidden){
-    if(s->states[i]!=e->extra_states[i-2])scene_window_damage(s,1,(Rect){w->r.x+32,w->r.y+98+i*24,76,16});
-    if(s->counters[i]!=e->extra_counters[i-2])scene_window_damage(s,1,(Rect){w->r.x+108,w->r.y+98+i*24,120,16});
-   }
    s->states[i]=e->extra_states[i-2];s->counters[i]=e->extra_counters[i-2];
   }
  }

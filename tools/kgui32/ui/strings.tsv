@@ -591,3 +591,10 @@ Desktop D	デスクトップ D
 9 Window BMP	9 窓のBMP
 BMP saved in Work	作業領域にBMPを保存しました
 BMP save failed. Check Work space.	BMP保存失敗。空きを確認してください
+Workspaces	作業スペース
+Move via Kuma > Desktop	Kumaのデスクトップで窓移動
+Move to 1	1へ移動
+Move to 2	2へ移動
+Live H	現在 H
+History H	履歴 H
+Stop test	検証停止

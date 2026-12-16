@@ -13,9 +13,6 @@ static inline void two_digits(char *out,unsigned n){out[0]='0'+n/10%10;out[1]='0
 static inline int task_active(int active,int slot,unsigned group){
  return active==slot+2||(active>=2&&(group&(1u<<(active-2))));
 }
-static inline int monitor_row(int y,int slot,int dynamic){
- return dynamic?y+54+slot*18:y+98+slot*24;
-}
 enum { VISIBLE_PARTS=16, CHILD_BORDER=4, CHILD_TITLE=30 };
 unsigned visible_fragments(const Rect *,unsigned,Rect,Rect *);
 Rect child_bounds(const GuiWindow *,Rect,int,int);

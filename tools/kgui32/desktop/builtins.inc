@@ -47,29 +47,11 @@ static void welcome(int x,int y){
   }
 }
 static void system_monitor(int x,int y){
-  desktop_button((Rect){x+10,y+30,224,scene.dynamic?24:34},KU("Task manager"),DESKTOP_BUTTON_PRIMARY);
-  if(scene.dynamic){
-   for(int i=0;i<scene.slots;i++){
-    int yy=monitor_row(y,i,1);
-    number(x+16,yy,i+1,ink());
-    text(x+40,yy,views[i].program[0]?views[i].program:KU("Free"),ink());
-    if(views[i].state==4)ui_label(x+170,yy,"Faulted",ink());
-   }
-   return;
-  }
-  box(x+16,y+66,212,1,hairline());
-  ui_label(x+16,y+73,scene.slots==4?"Application slots: 4":"Application slots: 2",ink());
-  for(int i=0;i<scene.slots;i++){
-   int yy=monitor_row(y,i,0);
-   pad((Rect){x+10,yy-3,224,22},paper());
-   number(x+16,yy,i+1,ink());
-   ui_label(x+32,yy,scene.states[i]==1?"Running":scene.states[i]==2?"Waiting":scene.states[i]==3?"Stopped":scene.states[i]==4?"Faulted":"Free",ink());
-   if(views[i].owned&&views[i].program[0])text(x+108,yy,views[i].program,ink());
-   else number(x+108,yy,scene.counters[i],ink());
-  }
-  ui_label(x+16,y+146+(scene.slots-2)*24,scene.action_result<0?"Slots busy / unavailable":"CPU workers: T=start S=stop",ink());
-  int row=y+168+(scene.slots-2)*24;
-  desktop_button((Rect){x+16,row,94,28},KU("Test CPU"),DESKTOP_BUTTON_PRIMARY);
-  desktop_button((Rect){x+124,row,94,28},KU("Stop"),DESKTOP_BUTTON_DANGER);
-  desktop_button((Rect){x+16,row+30,202,24},KU("Settings  F9"),DESKTOP_BUTTON_SECONDARY);
+ desktop_button((Rect){x+10,y+30,224,34},KU("Task manager"),DESKTOP_BUTTON_PRIMARY);
+ ui_label(x+12,y+72,"Workspaces",ink());
+ for(int i=0;i<2;i++)
+  desktop_button((Rect){x+10+i*114,y+96,110,48},i?"2":"1",
+   scene.space==(unsigned)i?DESKTOP_BUTTON_PRIMARY:DESKTOP_BUTTON_SECONDARY);
+ ui_label(x+12,y+154,"Move via Kuma > Desktop",ink());
+ desktop_button((Rect){x+10,y+184,224,36},KU("Settings  F9"),DESKTOP_BUTTON_SECONDARY);
 }

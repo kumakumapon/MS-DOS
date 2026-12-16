@@ -55,9 +55,9 @@ static void check(int width,int height){
  e.key='s';assert(scene_event(&s,&e)==ACT_STOP);
  e.key='q';assert(scene_event(&s,&e)==ACT_EXIT);
  s.damage_count=0;e=(GuiEvent){.type=GUI_TIMER,.counters={123,456},.states={1,1}};scene_event(&s,&e);
- damage=damage_bounds(&s);assert(damage.w==196&&damage.h==40&&s.damage_count==2);
+ assert(!s.damage_count);
  s.damage_count=0;scene_event(&s,&e);assert(!s.damage_count);
- e.counters[1]++;scene_event(&s,&e);assert(s.damage_count==1&&s.damage[0].w==120&&s.damage[0].h==16);
+ e.counters[1]++;scene_event(&s,&e);assert(!s.damage_count&&s.counters[1]==457);
  s.damage_count=0;scene_damage(&s,(Rect){-4,-9,20,30});
  damage=s.damage[0];assert(damage.x==0&&damage.y==0&&damage.w==16&&damage.h==21);
  scene_damage(&s,(Rect){width-2,height-3,50,50});
@@ -136,8 +136,7 @@ static void sessions(int width,int height){
  assert(scene_event(&s,&e)==ACT_NEW&&s.slot==0&&s.active==2);
  assert(s.window[2].open&&s.order[3]==2);
  s.damage_count=0;GuiEvent timer={.type=GUI_TIMER,.counters={1,0}};scene_event(&s,&timer);
- if(width==640)assert(!s.damage_count);
- else assert(s.damage_count==1&&s.damage[0].x==672&&s.damage[0].w==s.window[1].r.x+228-672&&s.damage[0].h==16);
+ assert(!s.damage_count&&s.counters[0]==1);
  e.buttons=0;scene_event(&s,&e);
  e=(GuiEvent){.type=GUI_KEY,.key='q'};assert(scene_event(&s,&e)==ACT_KEY&&s.key=='q'&&s.slot==0);
  e.key='t';assert(scene_event(&s,&e)==ACT_KEY);e.key=12;assert(scene_event(&s,&e)==ACT_RUN);
@@ -237,7 +236,7 @@ static void clients(int width,int height){
  assert(!s.resize&&s.window[3].r.h==208);
 }
 static void four(int width,int height){
- Scene s;scene_init(&s,width,height);scene_slots(&s,4);assert(s.slots==4&&s.window[1].r.h==272);
+ Scene s;scene_init(&s,width,height);scene_slots(&s,4);assert(s.slots==4&&s.window[1].r.h==224);
  for(int i=0;i<4;i++){
   GuiEvent e={.type=GUI_BUTTON,.x=width-360+i*56+24,.y=15,.buttons=1};assert(scene_event(&s,&e)==ACT_NEW&&s.slot==i&&s.active==i+2&&s.order[5]==i+2);
   e.buttons=0;scene_event(&s,&e);
@@ -325,7 +324,7 @@ static void desktop_parts(void){
  assert(point_in(r,5,5)&&!point_in(r,11,5)&&!point_in(r,9,9));
  assert(limit(1,8,50)==8&&limit(72,8,50)==50);
  assert(task_active(2,0,0)&&task_active(4,0,5)&&!task_active(1,0,5)&&!task_active(3,0,5));
- assert(monitor_row(12,2,0)==158&&monitor_row(12,2,1)==102);
+
  Rect parts[VISIBLE_PARTS],next[VISIBLE_PARTS];
  for(unsigned i=0;i<VISIBLE_PARTS;i++)parts[i]=(Rect){0,0,100,100};
  assert(visible_fragments(parts,1,(Rect){10,10,20,20},next)==4);
@@ -433,19 +432,49 @@ static void centers(void){
  for(unsigned i=0;i<12;i++)key(&s,264);
  assert(!shell_count(&s)&&!s.shell_selected&&!s.shell_top);
 }
+static void workspaces(int width,int height){
+ Scene s;scene_init(&s,width,height);
+ scene_focus(&s,2);s.graphical[0]=1;
+ tap_shell(&s,s.window[1].r.x+25,100);
+ assert(s.active==2&&!s.shell_page);
+ scene_focus(&s,3);
+ Rect before=s.window[3].r;
+ tap_shell(&s,42,16);key(&s,'d');tap_shell(&s,202,46);
+ assert(s.space==1&&s.active==3&&s.window[2].hidden==OTHER_SPACE&&!s.window[3].hidden);
+ assert(!memcmp(&s.window[3].r,&before,sizeof before));
+ s.shell_page=SHELL_SWITCH;
+ assert(shell_count(&s)==3&&shell_item(&s,0)==3);
+ key(&s,27);
+ tap_shell(&s,240,height-16);
+ assert(!s.space&&s.active==2&&!s.window[2].hidden&&s.window[3].hidden==OTHER_SPACE);
+ tap_shell(&s,42,16);key(&s,'2');
+ assert(s.space==1&&s.active==3);
+ s.window[3].hidden=1;scene_focus(&s,0);
+ scene_space(&s,0,0);assert(s.window[3].hidden==3);
+ scene_space(&s,1,0);assert(s.window[3].hidden==1);
+ shell_tasks(&s);key(&s,'h');assert(s.timeline);
+ tap_shell(&s,200,46);assert(!s.timeline);
+ tap_shell(&s,80,108);assert(!s.space&&s.active==2);
+ scene_close(&s,3);scene_focus(&s,3);
+ assert(!s.space&&!s.space_of[1]&&!s.window[3].hidden);
+}
 static void meter_samples(void){
  TaskMeter m={0};
  GuiSessionView v={.state=1,.generation=1,.cpu_ticks=17};
- task_sample(&m,&v,0xffffff-153599);
+ task_sample(&m,&v,0xffffff-153599,768);
  assert(!m.valid);
  v.cpu_ticks+=76800;
- task_sample(&m,&v,153599);assert(!m.valid);
- task_sample(&m,&v,153600);assert(m.valid&&m.percent==25);
- task_sample(&m,&v,460800);assert(m.valid&&!m.percent);
- v.cpu_ticks+=400000;task_sample(&m,&v,768000);assert(m.percent==100);
- v.generation++;task_sample(&m,&v,1075200);assert(!m.valid);
- v.cpu_ticks=~0u;task_sample(&m,&v,1382400);assert(!m.valid);
- v.state=0;task_sample(&m,&v,1689600);assert(!m.started);
+ task_sample(&m,&v,153599,768);assert(!m.valid);
+ task_sample(&m,&v,153600,768);assert(m.valid&&m.percent==25);
+ task_sample(&m,&v,460800,768);assert(m.valid&&!m.percent);
+ v.cpu_ticks+=400000;task_sample(&m,&v,768000,768);assert(m.percent==100);
+ assert(m.count==3&&m.load[0]==25&&m.memory[1]==768);
+ v.generation++;task_sample(&m,&v,1075200,768);assert(!m.valid&&!m.count);
+ v.cpu_ticks=~0u;task_sample(&m,&v,1382400,768);assert(!m.valid);
+ v.state=0;task_sample(&m,&v,1689600,768);assert(!m.started);
+ v.state=1;v.cpu_ticks=0;
+ for(unsigned i=0;i<=TASK_SAMPLES+4;i++)task_sample(&m,&v,i*307200,100+i);
+ assert(m.count==TASK_SAMPLES&&m.next==4&&m.memory[3]==124&&m.memory[4]==105);
 }
 static void drag_layout(int width,int height){
  Scene s;scene_init(&s,width,height);scene_focus(&s,2);
@@ -473,7 +502,7 @@ static void drag_layout(int width,int height){
  assert(!memcmp(&s.window[2].r,&original,sizeof original)&&!s.pan_y[0]);
 }
 int main(void){
- meter_samples();drag_layout(640,400);drag_layout(800,600);
+ workspaces(640,400);workspaces(800,600);meter_samples();drag_layout(640,400);drag_layout(800,600);
  task_manager();centers();
  registration();
  desktop_parts();

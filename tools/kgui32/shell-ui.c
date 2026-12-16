@@ -43,7 +43,7 @@ int shell_item(const Scene *s,unsigned index){
    index--;
   }
  }else if(s->shell_page==SHELL_SWITCH){
-  for(int i=s->slots+1;i>=0;i--){int id=s->order[i];if(s->window[id].open){if(!index)return id;index--;}}
+  for(int i=s->slots+1;i>=0;i--){int id=s->order[i];if(s->window[id].open&&!(s->window[id].hidden&OTHER_SPACE)){if(!index)return id;index--;}}
  }else if(s->shell_page==SHELL_RECENT){
   for(int pinned=1;pinned>=0;pinned--)
    for(unsigned i=0;i<s->history.document_count;i++)if((int)s->history.documents[i].pinned==pinned){
@@ -90,6 +90,14 @@ static int choose_desktop(Scene *s,unsigned i){
 }
 void shell_choose(Scene *s,const ShellDocument *doc){
  s->pending_document=*doc;open_page(s,SHELL_OPEN);
+}
+static int workspace(Scene *s,unsigned target,int move){
+ open_page(s,SHELL_CLOSED);
+ scene_space(s,target,move);
+ return ACT_NOTICE_INPUT;
+}
+static int toggle_timeline(Scene *s){
+ s->timeline^=1;scene_damage(s,shell_panel(s));return ACT_NOTICE_INPUT;
 }
 void shell_tasks(Scene *s){open_page(s,SHELL_TASKS);}
 static int confirm_task(Scene *s){
@@ -201,6 +209,13 @@ int shell_key(Scene *s,const GuiEvent *e){
  if(!s->shell_page||e->key==289||e->key==287)return -1;
  if(e->key==27||s->shell_page==SHELL_ABOUT){open_page(s,SHELL_CLOSED);return ACT_NOTICE_INPUT;}
  if(s->shell_page==SHELL_KUMA&&upper(e->key)=='D'){open_page(s,SHELL_DESKTOP);return ACT_NOTICE_INPUT;}
+ if(s->shell_page==SHELL_KUMA&&(e->key=='1'||e->key=='2'))return workspace(s,e->key-'1',0);
+ if((s->shell_page==SHELL_KUMA||s->shell_page==SHELL_DESKTOP)&&upper(e->key)=='M')return workspace(s,!s->space,1);
+ if(s->shell_page==SHELL_TASKS){
+  if(upper(e->key)=='H')return toggle_timeline(s);
+  if(upper(e->key)=='T')return ACT_START;
+  if(upper(e->key)=='S')return ACT_STOP;
+ }
  if(s->shell_page==SHELL_DESKTOP){
   if(e->key>='0'&&e->key<='9')return choose_desktop(s,e->key-'0');
   return ACT_NOTICE_INPUT;
@@ -245,7 +260,13 @@ int shell_mouse(Scene *s,const GuiEvent *e,int down){
  if(s->shell_page==SHELL_KUMA&&inside((Rect){140,34,136,26},e->x,e->y)){
   open_page(s,SHELL_DESKTOP);return ACT_NOTICE_INPUT;
  }
+ if(s->shell_page==SHELL_TASKS){
+  if(inside((Rect){156,34,132,26},e->x,e->y))return toggle_timeline(s);
+  if(inside((Rect){320,34,110,26},e->x,e->y))return ACT_START;
+  if(inside((Rect){438,34,102,26},e->x,e->y))return ACT_STOP;
+ }
  if(s->shell_page==SHELL_DESKTOP){
+  if(s->active>=2&&inside((Rect){138,34,140,26},e->x,e->y))return workspace(s,!s->space,1);
   for(unsigned i=0;i<10;i++)if(inside(desktop_choice(i),e->x,e->y))return choose_desktop(s,i);
   open_page(s,SHELL_CLOSED);return ACT_NOTICE_INPUT;
  }
