@@ -380,6 +380,17 @@ static int workspace(u32 pointer,u32 size){
 #ifdef K32_GUI
 #include "../kgui32/sdk/preferences.h"
 static unsigned io_touched K32_STATE;
+/* Only stat and create new SHOTnnn.BMP files in Work. The broker
+ * rechecks absence at commit, also for concurrent client writes. */
+static int gui_capture(const K32Io *r){
+ const char *p=r->name;
+ if(r->flags||!(r->operation==K32_IO_STAT||(r->operation==K32_IO_BEGIN&&!r->exists)))return 0;
+ for(unsigned i=0;i<12;i++){
+  if(i>=4&&i<=6){if(p[i]<'0'||p[i]>'9')return 0;}
+  else if(p[i]!="SHOT000.BMP"[i])return 0;
+ }
+ return 1;
+}
 static int gui_state_name(const char *name,const char *expected){
  unsigned i=0;while(expected[i]&&name[i]==expected[i])i++;return !name[i]&&!expected[i];
 }
@@ -418,7 +429,7 @@ static int io_dispatch(u32 pointer,unsigned n){
  if(r.operation<K32_IO_STAT||r.operation>K32_IO_ABORT||r.flags>1)return -13;
  if((r.operation<=K32_IO_OPEN||r.operation==K32_IO_BEGIN)&&
     !gui_state_name(r.name,KG_PREFERENCES_FILE)&&!gui_state_name(r.name,KG_LAYOUT_FILE)&&
-    !gui_state_name(r.name,KG_PINS_FILE)&&!gui_state_name(r.name,KG_HISTORY_FILE))return -13;
+    !gui_state_name(r.name,KG_PINS_FILE)&&!gui_state_name(r.name,KG_HISTORY_FILE)&&!gui_capture(&r))return -13;
  #endif
  if(r.operation>=KP_INFO){if(!(loader_plan.features&K32_FEATURE_PROCESS))return -38;if(r.bytes>256)return -22;}
  unsigned reading=r.operation==K32_IO_FS||r.operation==K32_IO_READ||r.operation==KP_READ||r.operation==KP_RECEIVE;

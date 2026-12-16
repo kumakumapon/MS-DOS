@@ -12,7 +12,7 @@ int layout_validate(WindowLayout *layout){
  for(unsigned i=0;i<2;i++)if(!valid_rect(layout->pane[i]))layout->panes&=~(1u<<i);
  for(unsigned i=0;i<LAYOUT_APPS;i++){
   AppLayout *a=&layout->apps[i];
-  if(a->program[15]||!valid_rect(a->rect)||a->rect.w<176||a->rect.h<184||a->mode>3)*a=(AppLayout){0};
+  if(a->program[15]||!valid_rect(a->rect)||a->rect.w<176||a->rect.h<184||a->mode>7)*a=(AppLayout){0};
  }
  return 1;
 }

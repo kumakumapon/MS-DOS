@@ -5,10 +5,28 @@ static void draw_shell(void){
  box(r.x,r.y,r.w,26,accent());
  Rect close=shell_close();
  chrome_icon(close.x+10,close.y+5,KG_ICON_CLOSE,16,color(7));
- const char *title=scene.shell_page==SHELL_TASKS?"Task manager":scene.shell_page==SHELL_END?"End task?":scene.shell_page==SHELL_NOTICES?"Notifications":
+ const char *title=scene.shell_page==SHELL_DESKTOP?"Desktop":scene.shell_page==SHELL_TASKS?"Task manager":scene.shell_page==SHELL_END?"End task?":scene.shell_page==SHELL_NOTICES?"Notifications":
   scene.shell_page==SHELL_APPS?"App manager":scene.shell_page>=SHELL_TXT?"Default / tap again to clear":
   scene.shell_page==SHELL_OPEN?"Open with":scene.shell_page==SHELL_KUMA?"Kuma":scene.shell_page==SHELL_SEARCH?"Find apps":scene.shell_page==SHELL_SWITCH?"Switch windows":scene.shell_page==SHELL_RECENT?"Recent items":scene.shell_page==SHELL_REBOOT?"Restart computer":"About KGUI32";
  ui_label(r.x+8,r.y+5,title,color(7));
+ if(scene.shell_page==SHELL_KUMA)desktop_button((Rect){140,34,136,26},KU("Desktop D"),DESKTOP_BUTTON_SECONDARY);
+ if(scene.shell_page==SHELL_DESKTOP){
+  static const char *const labels[]={"0 Restore","1 Maximize","2 Left","3 Right","4 Top left","5 Top right","6 Lower left","7 Lower right","8 Screen BMP","9 Window BMP"};
+  for(unsigned i=0;i<10;i++){
+   Rect b=desktop_choice(i);
+   int enabled=desktop_enabled(&scene,i);
+   keycap(b,enabled?paper():panel(),hairline());
+   if(i<8){
+    int x=b.x+7,y=b.y+13;
+    box(x,y,26,18,hairline());
+    box(x+1,y+1,24,16,paper());
+    box(x+(i==0?5:i>=2&&(i&1)?14:2),y+(i==0?4:i>=6?10:2),
+        i==0?16:i>=2?10:22,i==0?10:i>=4?6:14,enabled?accent():hairline());
+   }
+   text(b.x+(i<8?36:10),b.y+14,KU(labels[i]),enabled?ink():hairline());
+  }
+  return;
+ }
  if(scene.shell_page==SHELL_ABOUT){
   ui_label(20,76,"KGUI32 32-bit protected desktop",ink());
   ui_label(20,102,info.bpp==2?"Cirrus 800x600 RGB565":"PEGC 640x400 indexed",ink());

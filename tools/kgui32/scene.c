@@ -143,7 +143,7 @@ static void move(Scene *s,int id,int x,int y){
  scene_damage(s,covered(w));
 }
 /* Tiling uses the minimum client width, overlapping only on 640px desktops. */
-static void place_window(Scene *s,int id,int mode){
+void place_window(Scene *s,int id,int mode){
  GuiWindow *w=&s->window[id];
  Rect *restored=&s->restored[id-2];
  scene_damage(s,covered(w));
@@ -154,8 +154,10 @@ static void place_window(Scene *s,int id,int mode){
   if(!restored->w)*restored=w->r;
   int width=s->width-16,height=s->height-80;
   if(height>520)height=520; /* 416 client pixels plus 104 chrome. */
-  if(mode!=1)width=clamp((width-8)/2,360,width);
-  w->r=(Rect){mode==3?s->width-8-width:8,40,width,height};
+  if(mode>=2)width=(width-8)/2;
+  if(mode>=4)height=(height-8)/2;
+  w->r=(Rect){mode>=2&&(mode&1)?s->width-8-width:8,
+              mode>=6?s->height-40-height:40,width,height};
  }
  s->placement[id-2]=mode;
  scene_damage(s,covered(w));
@@ -319,16 +321,16 @@ int scene_event(Scene *s,const GuiEvent *e){
     place_window(s,id,mode==3?0:mode==2?3:2);return ACT_NONE;
    }
    if((s->command[id-2]||s->shell[id-2])&&s->my>=w->r.y+w->r.h-30){
-    int offset=s->mx-w->r.x;
-    if(offset>=206&&offset<266){s->key=s->command[id-2]?13:3;return ACT_KEY;}
-    if(offset>=270&&offset<330){s->key=s->command[id-2]?27:4;return ACT_KEY;}
+    int offset=s->mx-w->r.x-command_start(w->r.w);
+    if(offset>=0&&offset<60){s->key=s->command[id-2]?13:3;return ACT_KEY;}
+    if(offset>=64&&offset<124){s->key=s->command[id-2]?27:4;return ACT_KEY;}
    }
    if(s->menu[id-2]&&inside((Rect){w->r.x+8,w->r.y+3,56,26},s->mx,s->my)){s->key=KG_MENU_KEY;return ACT_KEY;}
    if(!s->restored[id-2].w&&inside((Rect){w->r.x+w->r.w-18,w->r.y+w->r.h-18,18,18},s->mx,s->my)){
     s->resize=id+1;s->dx=w->r.x+w->r.w-s->mx;s->dy=w->r.y+w->r.h-s->my;return ACT_NONE;
    }
    if(!s->graphical[id-2]&&inside((Rect){w->r.x+8,w->r.y+36,w->r.w-16,28},s->mx,s->my)){
-    int b=(s->mx-w->r.x-8)/64;
+    int b=(s->mx-w->r.x-8)/task_step(w->r.w);
     return b==0?ACT_RUN:b==1?ACT_PAUSE:b==2?ACT_RESUME:b==3?ACT_END:b==4?ACT_RESTART:ACT_NONE;
    }
    if(s->graphical[id-2]){
@@ -337,16 +339,16 @@ int scene_event(Scene *s,const GuiEvent *e){
     }
     if(s->task_menu==(unsigned)id+1){
      s->task_menu=0;scene_damage(s,w->r);
-     if(inside((Rect){w->r.x+8,w->r.y+w->r.h-64,320,28},s->mx,s->my)){
+     if(inside((Rect){w->r.x+8,w->r.y+w->r.h-64,5*task_step(w->r.w),28},s->mx,s->my)){
       const int actions[]={ACT_RUN,ACT_PAUSE,ACT_RESUME,ACT_END,ACT_RESTART};
-      return actions[(s->mx-w->r.x-8)/64];
+      return actions[(s->mx-w->r.x-8)/task_step(w->r.w)];
      }
     }
    }
    if(s->graphical[id-2]&&s->faulted[id-2]&&
       inside((Rect){w->r.x+w->r.w-108,w->r.y+w->r.h-32,80,28},s->mx,s->my))return ACT_RESTART;
    if(!s->graphical[id-2]&&s->my>=w->r.y+w->r.h-30){
-    int b=(s->mx-w->r.x-8)/48;
+    int b=(s->mx-w->r.x-8)/(w->r.w<336?42:48);
     return terminal_scroll(s,b);
    }
   }
