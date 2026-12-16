@@ -70,6 +70,21 @@ static void open_page(Scene *s,unsigned page){
  if(page==SHELL_REBOOT||page==SHELL_END)s->shell_selected=1;
  scene_damage(s,shell_panel());
 }
+/* The eight placement choices and two capture commands share hit boxes. */
+Rect desktop_choice(unsigned i){
+ return (Rect){16+150*(int)(i%2),66+50*(int)(i/2),146,44};
+}
+int desktop_enabled(const Scene *s,unsigned i){
+ int id=s->active;
+ return i==8||(id>=0&&s->window[id].open&&!s->window[id].hidden&&(i==9||id>=2));
+}
+static int choose_desktop(Scene *s,unsigned i){
+ if(!desktop_enabled(s,i))return ACT_NOTICE_INPUT;
+ open_page(s,SHELL_CLOSED);
+ if(i>=8)return i==8?ACT_CAPTURE_SCREEN:ACT_CAPTURE_WINDOW;
+ place_window(s,s->active,i);
+ return ACT_NOTICE_INPUT;
+}
 void shell_choose(Scene *s,const ShellDocument *doc){
  s->pending_document=*doc;open_page(s,SHELL_OPEN);
 }
@@ -182,6 +197,11 @@ int shell_key(Scene *s,const GuiEvent *e){
  }
  if(!s->shell_page||e->key==289||e->key==287)return -1;
  if(e->key==27||s->shell_page==SHELL_ABOUT){open_page(s,SHELL_CLOSED);return ACT_NOTICE_INPUT;}
+ if(s->shell_page==SHELL_KUMA&&upper(e->key)=='D'){open_page(s,SHELL_DESKTOP);return ACT_NOTICE_INPUT;}
+ if(s->shell_page==SHELL_DESKTOP){
+  if(e->key>='0'&&e->key<='9')return choose_desktop(s,e->key-'0');
+  return ACT_NOTICE_INPUT;
+ }
  if(s->shell_page==SHELL_KUMA&&(e->key=='t'||e->key=='T')){shell_tasks(s);return ACT_NOTICE_INPUT;}
  if(s->shell_page==SHELL_TASKS&&(e->key==264||e->key=='e'||e->key=='E'))return confirm_task(s);
  if(s->shell_page==SHELL_KUMA&&(e->key=='a'||e->key=='A')){open_page(s,SHELL_APPS);return ACT_NOTICE_INPUT;}
@@ -219,6 +239,13 @@ int shell_mouse(Scene *s,const GuiEvent *e,int down){
  if(!s->shell_page)return -1;
  s->shell_swallow=1;
  if(s->shell_page==SHELL_ABOUT||inside(shell_close(),e->x,e->y)){open_page(s,SHELL_CLOSED);return ACT_NOTICE_INPUT;}
+ if(s->shell_page==SHELL_KUMA&&inside((Rect){140,34,136,26},e->x,e->y)){
+  open_page(s,SHELL_DESKTOP);return ACT_NOTICE_INPUT;
+ }
+ if(s->shell_page==SHELL_DESKTOP){
+  for(unsigned i=0;i<10;i++)if(inside(desktop_choice(i),e->x,e->y))return choose_desktop(s,i);
+  open_page(s,SHELL_CLOSED);return ACT_NOTICE_INPUT;
+ }
  if(s->shell_page>=SHELL_APPS){
   for(unsigned i=0;i<3;i++)if(inside((Rect){16+68*(int)i,61,64,28},e->x,e->y)){
    open_page(s,SHELL_APPS+i);return ACT_NOTICE_INPUT;

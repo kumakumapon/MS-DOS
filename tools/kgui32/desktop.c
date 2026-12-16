@@ -518,7 +518,7 @@ static void terminal_button(unsigned id,unsigned focus,int x,int y,int w,const c
 static void terminal(unsigned id,int x,int y,int width,int height){
  GuiSessionView *v=&views[id];
  const char *names[]={"Run","Stop","Resume","End","Again"};
- for(int i=0;i<5;i++)terminal_button(id,i+1,x+8+i*64,y+36,60,names[i]);
+ for(int i=0;i<5;i++)terminal_button(id,i+1,x+8+i*task_step(width),y+36,task_step(width)-4,names[i]);
  KvCanvas *video=id<4&&video_generation[id]==v->generation?video_cache[id]:0;
  int scale=preferences.large&&(!video||!(video->meta.flags&KV_GRAPH))?2:1;
  int cell=8*scale,line_height=16*scale,cols=(width-16)/cell,rows=(height-104)/line_height;
@@ -565,10 +565,10 @@ static void terminal(unsigned id,int x,int y,int width,int height){
  }
  clip=before;
  int yy=y+height-30;const char *arrows[]={"Left","Right","Up","Down"};
- for(int i=0;i<4;i++)terminal_button(id,i+6,x+8+i*48,yy,44,arrows[i]);
+ for(int i=0;i<4;i++)terminal_button(id,i+6,x+8+i*(width<336?42:48),yy,width<336?40:44,arrows[i]);
  if(scene.command[id]||scene.shell[id]){
-  button(x+206,yy,60,scene.command[id]?"Enter":"Cancel");
-  button(x+270,yy,60,scene.command[id]?"Esc":"EOF");
+  button(x+command_start(width),yy,60,scene.command[id]?"Enter":"Cancel");
+  button(x+command_start(width)+64,yy,60,scene.command[id]?"Esc":"EOF");
  }else ui_label(x+208,yy+6,errors[id]?"Error:":!v->owned&&v->state?"Other owner":v->state==1?"Running":v->state==2?"Waiting":v->state==3?"Stopped":v->state==4?"Faulted":"Ended",color(10));
  if(errors[id]&&!scene.command[id]&&!scene.shell[id])number(x+264,yy+6,-errors[id],color(10));
  text(x+width-18,y+height-18,"/",color(10));
@@ -810,7 +810,7 @@ static void graphical(unsigned id,int x,int y,int width,int height){
  ui_label(x+88,y+height-22,views[id].state==3?"Stopped":views[id].state==4?"Faulted":views[id].state==0?"Ended":"PM32 GUI client",style_color(kg_chrome_themes[preferences.theme].ink));
  if(scene.task_menu==id+3){
   static const char *const actions[]={"Run","Stop","Resume","End","Again"};
-  for(int item=0;item<5;item++)button(x+8+item*64,y+height-64,60,actions[item]);
+  for(int item=0;item<5;item++)button(x+8+item*task_step(width),y+height-64,task_step(width)-4,actions[item]);
  }
  if(scene.faulted[id])button(x+width-108,y+height-32,80,"Again");
  text(x+width-18,y+height-18,"/",color(10));
@@ -846,6 +846,7 @@ static void chrome_control(Rect r,unsigned icon){
 #include "desktop/frames.inc"
 #include "desktop/shell.inc"
 #include "desktop/compositor.inc"
+#include "desktop/capture.inc"
 static int equal(const char *a,const char *b){while(*a&&*a==*b){a++;b++;}return *a==*b;}
 static int session_negative(void){
  static const u32 client_header[4]={1,sizeof(KgRequest),0,0};
@@ -1031,6 +1032,12 @@ int main(int argc,char **argv){
     if(layout_remember(&layout,&scene,id,id<2?0:views[id-2].program)){layout_dirty=1;layout_changed=event.ticks;}
    }
   if(event.type==GUI_BUTTON&&!(event.buttons&1)&&!scene.drag&&!scene.resize)layout_save();
+  if(act==ACT_CAPTURE_SCREEN||act==ACT_CAPTURE_WINDOW){
+   Rect area=act==ACT_CAPTURE_WINDOW?scene.window[scene.active].r:(Rect){0,0,scene.width,scene.height};
+   scene_notice_set(&scene,GN_NONE);
+   scene_notice_set(&scene,save_capture(area)<0?GN_CAPTURE_FAILED:GN_CAPTURE);
+   act=ACT_NOTICE_INPUT;
+  }
   if(act==ACT_EXIT||act==ACT_REBOOT){
    if(!exit_pending){exit_pending=act==ACT_REBOOT?2:1;closing_slot=0;}
    act=ACT_NONE;

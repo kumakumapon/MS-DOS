@@ -195,6 +195,21 @@ static void clients(int width,int height){
  mouse(&s,GUI_BUTTON,maximized.x+maximized.w-70,maximized.y+12,1);
  mouse(&s,GUI_BUTTON,maximized.x+maximized.w-70,maximized.y+12,0);
  r=s.window[2].r;assert(r.x==original.x&&r.y==original.y&&r.w==original.w&&r.h==original.h);
+ for(int mode=2;mode<=7;mode++){
+  GuiEvent menu={.type=GUI_KEY,.key=11,.buttons=KG_MOD_SHIFT|KG_MOD_CTRL};
+  scene_event(&s,&menu);key(&s,'d');assert(s.shell_page==SHELL_DESKTOP);
+  key(&s,'0'+mode);
+  Rect q=s.window[2].r;
+  assert(s.placement[0]==mode&&q.w==(width-24)/2);
+  assert(q.h==(mode<4?height-80:(height-88)/2));
+  assert(q.x==((mode&1)?width-8-q.w:8)&&q.y==(mode>=6?height-40-q.h:40));
+  WindowLayout saved={0};layout_validate(&saved);
+  assert(layout_remember(&saved,&s,2,"TEST.EXE")&&layout_validate(&saved));
+  place_window(&s,2,0);
+  assert(layout_restore(&saved,&s,2,"TEST.EXE")&&s.placement[0]==mode);
+  place_window(&s,2,0);
+  assert(!memcmp(&original,&s.window[2].r,sizeof original));
+ }
  for(unsigned transition=0;transition<3;transition++){
   Rect frame=s.window[2].r;
   mouse(&s,GUI_BUTTON,frame.x+frame.w-106,frame.y+12,1);

@@ -577,3 +577,17 @@ CPU ms / Memory KiB	CPU ミリ秒／メモリ KiB
 Icon view	アイコン
 Details	詳細
 Copy or move?	コピーまたは移動
+Desktop	デスクトップ
+Desktop D	デスクトップ D
+0 Restore	0 元に戻す
+1 Maximize	1 最大化
+2 Left	2 左半分
+3 Right	3 右半分
+4 Top left	4 左上
+5 Top right	5 右上
+6 Lower left	6 左下
+7 Lower right	7 右下
+8 Screen BMP	8 全画面BMP
+9 Window BMP	9 窓のBMP
+BMP saved in Work	作業領域にBMPを保存しました
+BMP save failed. Check Work space.	BMP保存失敗。空きを確認してください
