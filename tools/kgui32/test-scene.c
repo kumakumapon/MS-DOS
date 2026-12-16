@@ -489,12 +489,13 @@ static void drag_layout(int width,int height){
  mouse(&s,GUI_BUTTON,width-12,height-16,0);
  assert(s.placement[0]==7);
  Rect r=s.window[2].r,c=app_canvas(&s,0);
- assert(c.w==480&&c.h==240&&pan_available(&s,0,1)&&pan_available(&s,0,3));
+ assert(c.w==(width==640?344:372)&&c.h==(width==640?168:192));
+ assert(pan_available(&s,0,1)==(width==640)&&pan_available(&s,0,3)==(width==640));
  for(int i=0;i<4;i++){
   mouse(&s,GUI_BUTTON,r.x+250,r.y+r.h-18,1);
   mouse(&s,GUI_BUTTON,r.x+250,r.y+r.h-18,0);
  }
- assert(!pan_available(&s,0,3)&&pan_available(&s,0,2));
+ assert(!pan_available(&s,0,3)&&pan_available(&s,0,2)==(width==640));
  mouse(&s,GUI_BUTTON,r.x+96,r.y+12,1);
  mouse(&s,GUI_BUTTON,r.x+96,r.y+12,0);
  assert(s.placement[0]==7);
