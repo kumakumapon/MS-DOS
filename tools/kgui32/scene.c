@@ -228,8 +228,9 @@ Rect app_canvas(const Scene *s,unsigned id){
  Rect r=s->window[id+2].r;
  r.x+=8;r.y+=KG_CLIENT_TOP;r.w-=16;r.h-=KG_CLIENT_TRIM;
  if(s->placement[id]>=4){
-  if(r.w<480)r.w=480;
-  if(r.h<240)r.h=240;
+  /* Match free resize limits so clients reflow before scrolling. */
+  if(r.w<344)r.w=344;
+  if(r.h<168)r.h=168;
   r.x-=s->pan_x[id];r.y-=s->pan_y[id];
  }
  return r;

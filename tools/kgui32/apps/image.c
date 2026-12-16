@@ -50,7 +50,9 @@ static K32Work revision,replacement;
 static K32RecoveryInfo recovery;
 static KpPicker picker;
 static u8 encoded[KG_BITMAP_FILE_BYTES];
-static unsigned raw_hash(const u8 *p,unsigned n){unsigned v=2166136261u;while(n--)v=(v^*p++)*16777619;return v;}
+static unsigned capture,fit_preview;
+static unsigned extend_hash(unsigned v,const u8 *p,unsigned n){while(n--)v=(v^*p++)*16777619;return v;}
+static unsigned raw_hash(const u8 *p,unsigned n){return extend_hash(2166136261u,p,n);}
 static void namecopy(char *to,const char *from){unsigned i=0;for(;i<12&&from[i];i++)to[i]=from[i];to[i]=0;}
 static void remember_path(char *to,const char *from){k32_memcpy(to,from,k32_len(from)+1);}
 static K32Work request(unsigned op,const char *name){K32Work r=k32_work_name(op,name);r.flags=K32_WORK_BMP;return r;}
@@ -99,14 +101,64 @@ static int read_bmp_body(unsigned handle,unsigned bytes){
  }
  return 0;
 }
-static int decode(unsigned h,KgBmp *next,const K32WorkRevision *expected){
+/* Desktop BMPs can exceed both the surface and encoded buffer limits.
+ * Keep the palette and one batch of complete scanlines in encoded. */
+static unsigned field(const u8 *p){
+ return p[0]|(unsigned)p[1]<<8|(unsigned)p[2]<<16|(unsigned)p[3]<<24;
+}
+static int read_capture(unsigned h,unsigned bytes,KgBmp *out,const K32WorkRevision *expected){
+ u8 *p=encoded;
+ int e=exact(h,p,54);if(e)return e;
+ unsigned w=field(p+18),height=field(p+22),bits=p[28],offset=bits==8?1078:66;
+ if(p[0]!='B'||p[1]!='M'||field(p+2)!=bytes||field(p+6)||field(p+10)!=offset||
+    field(p+14)!=40||!w||w>800||!height||height>600||p[26]!=1||p[27]||p[29]||
+    (bits!=8&&bits!=16)||field(p+30)!=(bits==8?0u:3u)||field(p+46))return -22;
+ unsigned stride=(w*(bits/8)+3)&~3u;
+ if(field(p+34)!=stride*height||bytes!=offset+stride*height)return -22;
+ e=exact(h,p+54,offset-54);if(e)return e;
+ if(bits==16&&(field(p+54)!=0xf800||field(p+58)!=0x7e0||field(p+62)!=31))return -22;
+ unsigned sum=raw_hash(p,offset),dw=w,dh=height;
+ if(dw>320){dh=height*320/w;dw=320;}
+ if(dh>240){dw=w*240/height;dh=240;}
+ if(!dw)dw=1;
+ if(!dh)dh=1;
+ unsigned y=dh;
+ for(unsigned row=0;row<height;){
+  e=transfer_progress(offset+row*stride,bytes,KU("Reading BMP"));if(e)return e;
+  unsigned rows=32768/stride;if(rows>height-row)rows=height-row;
+  e=exact(h,p+offset,rows*stride);if(e)return e;
+  sum=extend_hash(sum,p+offset,rows*stride);
+  while(y){
+   unsigned src=height-1-(y-1)*height/dh;
+   if(src>=row+rows)break;
+   const u8 *line=p+offset+(src-row)*stride;
+   --y;
+   for(unsigned x=0;x<dw;x++){
+    unsigned sx=x*w/dw;
+    const u8 *q=bits==8?p+54+4*line[sx]:line+2*sx;
+    candidate[y*dw+x]=bits==8?((q[2]>>3)<<11)|((q[1]>>2)<<5)|(q[0]>>3):q[0]|q[1]<<8;
+   }
+  }
+  row+=rows;
+ }
+ if(expected&&(expected->length!=bytes||expected->hash!=sum))return -116;
+ *out=(KgBmp){.width=dw,.height=dh,.bits=bits};
+ return 0;
+}
+static int decode(unsigned h,KgBmp *next,const K32WorkRevision *expected,unsigned *shot){
  u8 header[54],extra;int e=exact(h,header,54);
- unsigned bytes=e?0:(u32)header[2]|(u32)header[3]<<8|(u32)header[4]<<16|(u32)header[5]<<24;
- if(!e&&(bytes>KG_BITMAP_FILE_BYTES||kg_bmp_header(header,54,bytes,next)))e=-22;
- if(!e){e=common_read?k32_io_seek(h,0):k32_seek(h,0);if(e>=0)e=read_bmp_body(h,bytes);}
+ unsigned bytes=e?0:field(header+2);
+ unsigned regular=0,allow=shot!=0;if(!shot)shot=&regular;
+ const char *name=filename.text;
+ int named=name[0]=='S'&&name[1]=='H'&&name[2]=='O'&&name[3]=='T';
+ *shot=allow&&!e&&((header[28]==16&&field(header+30)==3)||
+  (header[28]==8&&field(header+10)==1078&&field(header+34)&&
+   (named||field(header+18)>KG_BITMAP_WIDTH||(int)field(header+22)>(int)KG_BITMAP_HEIGHT)));
+ if(!e&&!*shot&&(bytes>KG_BITMAP_FILE_BYTES||kg_bmp_header(header,54,bytes,next)))e=-22;
+ if(!e){e=common_read?k32_io_seek(h,0):k32_seek(h,0);if(e>=0)e=*shot?read_capture(h,bytes,next,expected):read_bmp_body(h,bytes);}
  if(!e){int got=read_data(h,&extra,1);if(got)e=got<0?got:-22;}
- if(!e&&expected&&(bytes!=expected->length||raw_hash(encoded,bytes)!=expected->hash))e=-116;
- if(!e)e=kg_bmp_decode(encoded,bytes,next,candidate,KG_BITMAP_PIXELS);
+ if(!e&&!*shot&&expected&&(bytes!=expected->length||raw_hash(encoded,bytes)!=expected->hash))e=-116;
+ if(!e&&!*shot)e=kg_bmp_decode(encoded,bytes,next,candidate,KG_BITMAP_PIXELS);
  int closed=common_read?k32_io_close(h):k32_close(h);
  if(e==-125)kg_notify(KG_NOTICE_CANCELLED);
  return e?e:closed;
@@ -119,11 +171,11 @@ static int load(void){
  K32Work opened=request(K32_WORK_OPEN,filename.text);
  int h=open_path[0]?k32_fs_read(open_path,open_volume,0):common_read?k32_io_open(filename.text,0,0):work?k32_work(&opened):k32_open(filename.text);if(h<0)return h;
  KgBmp next;K32WorkRevision expected={next_revision.exists,next_revision.length,next_revision.hash,0};
- e=decode(h,&next,work?&expected:0);if(e)return e;
+ unsigned shot;e=decode(h,&next,work?&expected:0,&shot);if(e)return e;
  /* A rejected file never changes the image, baseline or Undo. */
  KgBmp before=image;copy(load_backup,pixels,image.width*image.height);image=next;copy(pixels,candidate,image.width*image.height);
  e=upload();if(e){image=before;copy(pixels,load_backup,image.width*image.height);if(image.width)(void)upload();return e;}
- baseline=image;copy(original,pixels,image.width*image.height);undo_valid=painting=zoom=0;panx=pany=0;
+ message=0;capture=fit_preview=shot;baseline=image;copy(original,pixels,image.width*image.height);undo_valid=painting=zoom=0;panx=pany=0;
  revision=next_revision;loaded_work=work;namecopy(current,filename.text);remember_path(current_path,work?open_path:"");
  image_stats.original_hash=hash(original,image.width*image.height);if(preview&&preview_upload())preview=0;
  kg_document_title("Images",current);
@@ -131,6 +183,12 @@ static int load(void){
 }
 static int save_image(unsigned approved){
  if(!image.width)return -22;
+ /* Compare DOS names without case or path aliases. */
+ if(capture&&loaded_work){
+  unsigned i=0;
+  while(current[i]&&((current[i]|32)==(filename.text[i]|32)))i++;
+  if(!current[i]&&!filename.text[i])return -13;
+ }
  if(open_volume>1||(!work&&open_path[0]))return -13;
  K32Work r=request(K32_WORK_STAT,filename.text);int e;
  if(approved)r=replacement;
@@ -158,7 +216,7 @@ static int save_image(unsigned approved){
   e=k32_io_save(r.name,encoded,(unsigned)bytes,&old);
  else e=k32_work(&r);
  if(e<0)return e;
- revision=request(K32_WORK_STAT,r.name);revision.exists=1;revision.length=bytes;revision.hash=raw_hash(encoded,bytes);
+ capture=fit_preview=0;revision=request(K32_WORK_STAT,r.name);revision.exists=1;revision.length=bytes;revision.hash=raw_hash(encoded,bytes);
  namecopy(current,r.name);remember_path(current_path,open_path);loaded_work=1;baseline=image;copy(original,pixels,image.width*image.height);image_stats.original_hash=hash(original,image.width*image.height);
  if(preview&&preview_upload())preview=0;
  kg_document_title("Images",filename.text);
@@ -182,7 +240,7 @@ static int inspect(void){
 static int select_candidate(unsigned selected){
  K32WorkRevision *v=&recovery.file[selected];if(v->error||!v->exists)return v->error?v->error:-2;
  K32Work r=request(K32_WORK_REC_OPEN_TMP+selected-1,recovery_base);common_read=generic_recovery;int h=generic_recovery?k32_io_open(recovery_base,selected,0):k32_work(&r);if(h<0)return h;
- KgBmp next;int e=decode(h,&next,v);if(!e){kind=selected;modal=4;}return e;
+ KgBmp next;int e=decode(h,&next,v,0);if(!e){kind=selected;modal=4;}return e;
 }
 static int restore(void){
  K32RecoveryRestore target={.expected=recovery};namecopy(target.destination,rescue.text);
@@ -258,7 +316,7 @@ static int shared_image(unsigned put){
   return e?e:k32_io_save(KG_SHARED_IMAGE,encoded,(unsigned)bytes,&old);
  }
  common_read=1;int file=k32_io_open(KG_SHARED_IMAGE,0,0);if(file<0)return file;
- KgBmp next;int e=decode(file,&next,0);
+ KgBmp next;int e=decode(file,&next,0,0);
  if(e)return e;
  if(next.width>KG_SHARED_WIDTH||next.height>KG_SHARED_HEIGHT)return -27;
  return publish_paste(next);
@@ -274,6 +332,18 @@ static int change(unsigned key){
  return upload();
 }
 static KgSheet sheet;
+/* Share preview scaling between rendering and pointer input. */
+static void display_size(unsigned *dw,unsigned *dh){
+ unsigned z=zoom==3?1:2u<<zoom;
+ *dw=image.width*z/2;*dh=image.height*z/2;
+ if(fit_preview&&!zoom&&image.width&&image.height){
+  unsigned w=kg_width()-32,h=kg_height()-132;
+  if(*dw>w){*dh=(*dh*w)/(*dw);*dw=w;}
+  if(*dh>h){*dw=(*dw*h)/(*dh);*dh=h;}
+ }
+ if(!*dw)*dw=1;
+ if(!*dh)*dh=1;
+}
 static int draw_image(void){
  unsigned w=kg_width(),h=kg_height();kg_begin();kg_rect(0,0,w,h,0xeaf0f5);
  kw_reset(&controls);
@@ -301,7 +371,7 @@ static int draw_image(void){
  scale.last=3;scale.value=zoom==3?0:zoom+1;
  kw_draw_slider(track,&scale,controls.focus==IMAGE_ZOOM);
  kg_rect(8,80,w-16,h-116,0x182c46);
- if(handle&&image.width&&zoom){unsigned z=zoom==3?1:2u<<zoom,dw=image.width*z/2,dh=image.height*z/2;kg_bitmap_scaled_clip(handle,16+panx,88+pany,0,0,image.width,image.height,dw?dw:1,dh?dh:1,8,80,w-16,h-116);}
+ if(handle&&image.width&&(zoom||fit_preview)){unsigned dw,dh;display_size(&dw,&dh);kg_bitmap_scaled_clip(handle,16+panx,88+pany,0,0,image.width,image.height,dw,dh,8,80,w-16,h-116);}
  else if(handle&&image.width){
   int x=16+panx,y=88+pany,sx=x<8?8-x:0,sy=y<80?80-y:0;x+=sx;y+=sy;
   int width=(int)image.width-sx,height=(int)image.height-sy;
@@ -311,7 +381,7 @@ static int draw_image(void){
  }
  if(preview&&secondary)kg_bitmap(secondary,w-80,h-96,0,0,64,48);
  const char *percent[]={"100%","200%","400%","50%"};
- const char *status=message?message:paintmode?"Paint / U:undo":image_stats.dirty?"Modified / Ctrl S:save":percent[zoom];
+ const char *status=message?message:paintmode?"Paint / U:undo":image_stats.dirty?"Modified / Ctrl S:save":capture?"Preview / Save As":percent[zoom];
  kw_label(8,h-26,status,(w-208-extra)/8,DESKTOP_COLOR_INK);
  int e=kg_present();if(!e)image_stats.frames++;return e;
 }
@@ -411,7 +481,9 @@ int main(int argc,char **argv){
    if(kw_slider_event(&scale,&controls,IMAGE_ZOOM,&v)){
     zoom=scale.value?scale.value-1:3;message=0;dirty=1;
    }else if(paintmode&&image.width&&(v.type==KG_MOUSE||v.type==KG_POINTER)&&(v.key&1)&&kw_inside((KwRect){8,80,(int)kg_width()-16,(int)kg_height()-116},v.x,v.y)){
-    unsigned z=zoom==3?1:2u<<zoom;int rx=v.x-16-panx,ry=v.y-88-pany,x=rx<0?-1:rx*2/(int)z,y=ry<0?-1:ry*2/(int)z;
+    unsigned dw,dh;display_size(&dw,&dh);
+    int rx=v.x-16-panx,ry=v.y-88-pany;
+    int x=rx<0?-1:rx*(int)image.width/(int)dw,y=ry<0?-1:ry*(int)image.height/(int)dh;
     if(x>=0&&y>=0&&(unsigned)x<image.width&&(unsigned)y<image.height){
      if(!painting){backup();lastx=x;lasty=y;painting=1;}
      kg_bitmap_line(pixels,image.width,image.height,lastx,lasty,x,y,0xf81f);lastx=x;lasty=y;e=upload();if(!e){message=0;image_stats.error=0;}dirty=1;
@@ -440,8 +512,9 @@ int main(int argc,char **argv){
   if(key=='q'||key=='Q')break;
   if(pending==~0u)pending=0;
   if(key==16647){open_another=1;key=15;}
+  if(capture&&(key==19||key=='s'||key=='S'))key=25;
   if(key==15){kp_open_kind(&picker,K32_WORK_BMP);modal=5;dirty=1;}
-  else if(key==25){kp_save_kind(&picker,filename.text,54+((image.width*3+3)&~3u)*image.height,K32_WORK_BMP);modal=6;dirty=1;}
+  else if(key==25){kp_save_kind(&picker,capture?"SMALL.BMP":filename.text,54+((image.width*3+3)&~3u)*image.height,K32_WORK_BMP);modal=6;dirty=1;}
   else if(key==3){e=kg_clip_image_copy(pixels,image.width,image.height);dirty=1;}
   else if(key==22){e=paste();dirty=1;}
   else if(key==2||key==10){e=shared_image(key==2);dirty=1;}
@@ -452,7 +525,7 @@ int main(int argc,char **argv){
   else if(key=='p'||key=='P'){paintmode^=1;painting=0;dirty=1;}
   else if(key=='+'||key=='='){zoom=zoom==3?0:zoom<2?zoom+1:2;dirty=1;}
   else if(key=='-'){zoom=zoom==3?3:zoom?zoom-1:3;dirty=1;}
-  else if(key=='0'){zoom=0;panx=pany=0;dirty=1;}
+  else if(key=='0'){fit_preview=0;zoom=0;panx=pany=0;dirty=1;}
   else if(key=='v'||key=='V'){if(image.width){preview^=1;if(preview){e=preview_upload();if(e)preview=0;}}dirty=1;}
   else if(key=='i'||key=='h'||key=='u'||key=='r'){e=change(key);dirty=1;}
   if(dirty){if(e<0){image_stats.error=-e;message=key==3?"Image clipboard limit: 128 x 128":key==22?"No available clipboard image":(key==2||key==10)&&e==-15?"Shared clipboard requires verified HDD":(key==2||key==10)&&e==-27?"Shared limit: 256 x 192":error_text(e);}else if(key){image_stats.error=0;if(key==2)message=e?"Shared with KDESK / BAK retained":"Shared with KDESK";else if(key==10)message="Pasted from KDESK";else if(key==3)message="Image copied";else if(key==22)message="Image pasted";else if(key!=19&&key!=23&&key!=18&&key!='s'&&key!='S')message=0;}e=draw();if(e<0){image_stats.error=-e;return 4;}}

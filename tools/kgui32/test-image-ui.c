@@ -105,7 +105,20 @@ static void full_picker(void){
   }
  }
 }
+static void fit_capture(void){
+ unsigned w,h;
+ image=(KgBmp){.width=320,.height=240};
+ fit_preview=1;
+ canvas_w=344;canvas_h=168;
+ display_size(&w,&h);assert(w==48&&h==36);
+ canvas_w=624;canvas_h=376;
+ display_size(&w,&h);assert(w==320&&h==240);
+ canvas_w=344;canvas_h=196;
+ zoom=1;display_size(&w,&h);assert(w==640&&h==480);
+ zoom=fit_preview=0;image=(KgBmp){0};
+}
 int main(void){
+ fit_capture();
  styled_controls();
  for(unsigned lang=0;lang<2;lang++)for(unsigned size=0;size<3;size++)for(large_fonts=0;large_fonts<2;large_fonts++){
   ku_language=lang;
