@@ -14,7 +14,7 @@ static const KmItem app_menu[]={
 };
 volatile KgStats calc_stats __attribute__((section(".data.gui_stats")))={.magic=0x3243474b,.version=1};
 static Calculator calc;
-static const unsigned keys[]={'7','8','9','/','4','5','6','*','1','2','3','-','0','.','=','+','c',CALC_CE,CALC_SIGN,'%'};
+static const unsigned short keys[]={'7','8','9','/','4','5','6','*','1','2','3','-','0','.','=','+','c',CALC_CE,CALC_SIGN,'%'};
 static KwPanel pad;
 static unsigned keypad;
 static int draw(void){
@@ -25,7 +25,7 @@ static int draw(void){
  kg_rect(8,6,3,top-10,calc.error?DESKTOP_COLOR_DANGER_BUTTON:DESKTOP_COLOR_ACCENT);
  kw_readable(16,large?7:13,calc_text(&calc),w-50,DESKTOP_COLOR_INK);
  if(calc.memory)kg_text(w-24,13,"M",DESKTOP_COLOR_ACCENT);
- static const char *labels[]={"7","8","9","/","4","5","6","*","1","2","3","-","0",".","=","+","C","CE","+/-","%"};
+ static const char labels[][4]={"7","8","9","/","4","5","6","*","1","2","3","-","0",".","=","+","C","CE","+/-","%"};
  KwRect grid={8,top,w-16,h-top-4};kw_reset(&pad);
  KwNode buttons[sizeof keys/sizeof *keys];
  for(unsigned i=0;i<sizeof keys/sizeof *keys;i++){

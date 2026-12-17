@@ -2,17 +2,24 @@
 static int same_program(const char *a,const char *b){
  for(unsigned i=0;i<16;i++){if(a[i]!=b[i])return 0;if(!a[i])return 1;}return 0;
 }
+unsigned layout_index(const WindowLayout *layout,const char *program){
+ for(unsigned i=0;i<LAYOUT_APPS;i++)
+  if(same_program(layout->apps[i].program,program))return i;
+ return LAYOUT_APPS;
+}
 static int equal_rect(Rect a,Rect b){return a.x==b.x&&a.y==b.y&&a.w==b.w&&a.h==b.h;}
 static int valid_rect(Rect r){return r.x>=0&&r.x<800&&r.y>=0&&r.y<600&&r.w>0&&r.w<=800&&r.h>0&&r.h<=600;}
 int layout_validate(WindowLayout *layout){
- if(layout->magic!=LAYOUT_MAGIC||layout->version!=1||layout->next>=LAYOUT_APPS){
-  *layout=(WindowLayout){.magic=LAYOUT_MAGIC,.version=1};return 0;
+ if(layout->magic!=LAYOUT_MAGIC||(layout->version!=1&&layout->version!=2)||layout->next>=LAYOUT_APPS){
+  *layout=(WindowLayout){.magic=LAYOUT_MAGIC,.version=2};return 0;
  }
- layout->panes&=3;
+ unsigned legacy=layout->version==1;
+ layout->version=2;
+ layout->panes&=legacy?3:3|LAYOUT_CURRENT;
  for(unsigned i=0;i<2;i++)if(!valid_rect(layout->pane[i]))layout->panes&=~(1u<<i);
  for(unsigned i=0;i<LAYOUT_APPS;i++){
   AppLayout *a=&layout->apps[i];
-  if(a->program[15]||!valid_rect(a->rect)||a->rect.w<176||a->rect.h<184||a->mode>7)*a=(AppLayout){0};
+  if(a->program[15]||!valid_rect(a->rect)||a->rect.w<176||a->rect.h<184||a->mode>(legacy?7u:31u))*a=(AppLayout){0};
  }
  return 1;
 }
@@ -23,11 +30,11 @@ int layout_restore(const WindowLayout *layout,Scene *s,int id,const char *progra
   scene_restore_window(s,id,r,0);return 1;
  }
  if(!program||!*program)return 0;
- for(unsigned i=0;i<LAYOUT_APPS;i++){
+ unsigned i=layout_index(layout,program);
+ if(i<LAYOUT_APPS){
   const AppLayout *a=&layout->apps[i];
-  if(a->program[0]&&same_program(a->program,program)){
-   scene_restore_window(s,id,a->rect,a->mode);return 1;
-  }
+  s->space_of[id-2]=!!(a->mode&LAYOUT_SPACE);
+  scene_restore_window(s,id,a->rect,a->mode&7);return 1;
  }
  return 0;
 }
@@ -41,12 +48,13 @@ int layout_remember(WindowLayout *layout,const Scene *s,int id,const char *progr
  if(!program||!*program)return 0;
  unsigned mode=s->placement[id-2];
  if(mode)r=s->restored[id-2];
- for(unsigned i=0;i<LAYOUT_APPS;i++){
-  AppLayout *a=&layout->apps[i];
-  if(a->program[0]&&same_program(a->program,program)){
-   if(a->mode==mode&&equal_rect(a->rect,r))return 0;
-   a->rect=r;a->mode=mode;return 1;
-  }
+ if(s->space_of[id-2])mode|=LAYOUT_SPACE;
+ unsigned index=layout_index(layout,program);
+ if(index<LAYOUT_APPS){
+  AppLayout *a=&layout->apps[index];
+  mode|=a->mode&LAYOUT_REOPEN;
+  if(a->mode==mode&&equal_rect(a->rect,r))return 0;
+  a->rect=r;a->mode=mode;return 1;
  }
  AppLayout *a=&layout->apps[layout->next];
  *a=(AppLayout){.rect=r,.mode=mode};

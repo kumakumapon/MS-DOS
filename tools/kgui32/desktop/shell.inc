@@ -263,7 +263,13 @@ static void draw_taskbar(void){
   bar_button(6+i*146,i?66:136,i?"System":"Welcome",i?-1:KG_ICON_BEAR,active,1);
   if(active)box(10+146*i,info.height-4,i?58:128,DESKTOP_ACTIVE_MARKER_HEIGHT,color(6));
  }
- for(unsigned i=0;i<2;i++)bar_button(222+i*40,36,i?"2":"1",-1,scene.space==i,1);
+ unsigned occupied=0;
+ for(int slot=0;slot<scene.slots;slot++)
+  if(scene.window[slot+2].open)occupied|=1u<<scene.space_of[slot];
+ for(unsigned i=0;i<2;i++){
+  bar_button(222+i*40,36,i?"2":"1",-1,scene.space==i,1);
+  if(occupied&(1u<<i))box(229+i*40,info.height-5,22,DESKTOP_ACTIVE_MARKER_HEIGHT,color(6));
+ }
  int step=scene_task_step(&scene);
  for(int i=0;i<scene.slots;i++)if(scene.window[i+2].open&&scene.space_of[i]==scene.space){
   unsigned group=scene.task_group[i];

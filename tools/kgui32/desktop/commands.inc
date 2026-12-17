@@ -18,6 +18,8 @@ static void launch_app(int act,const char *document){
  const char *path=document?document:app->command;
  for(unsigned i=0;i<128;i++){paths[id][i]=path[i];if(!path[i])break;}
  errors[id]=session_command(id,GS_CREATE,0);scene.action_result=errors[id];
+ resume_slots&=~(1u<<id);
+ if(!errors[id]&&resume_launch)resume_slots|=1u<<id;
  if(!errors[id]){shell_record_launch(&scene,act);scene_focus(&scene,id+2);}
  else {
   scene_damage(&scene,scene.window[0].r);

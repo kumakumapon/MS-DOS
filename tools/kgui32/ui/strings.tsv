@@ -529,6 +529,7 @@ Start: Editor	起動：エディター
 Start: Clock	起動：時計
 Start: Calendar	起動：カレンダー
 Start: Images	起動：画像
+Start: Last session	起動：前回の作業
 Saved successfully.	保存しました。
 Save failed. Check the app.	保存失敗。アプリを確認。
 Copy completed.	コピーしました。
