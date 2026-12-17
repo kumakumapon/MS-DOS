@@ -274,6 +274,24 @@ static void shell_and_layout(void){
  assert(layout_restore(&layout,&pegc,3,"KGCALC.EXE"));
  assert(pegc.window[3].r.x==232&&pegc.window[3].r.y==80);
  assert(!layout_restore(&layout,&pegc,2,"KGCLOCK.EXE"));
+ assert(sizeof layout==624);
+ layout.version=1;
+ assert(layout_validate(&layout)&&layout.version==2);
+ s.space_of[0]=1;
+ assert(layout_remember(&layout,&s,2,"KGCALC.EXE"));
+ unsigned i=layout_index(&layout,"KGCALC.EXE");
+ assert(i<LAYOUT_APPS);
+ layout.apps[i].mode|=LAYOUT_REOPEN;
+ layout.panes|=LAYOUT_CURRENT;
+ assert(layout_validate(&layout)&&(layout.panes&LAYOUT_CURRENT));
+ assert(layout_restore(&layout,&pegc,3,"KGCALC.EXE"));
+ assert(pegc.space_of[1]==1&&!pegc.placement[1]);
+ assert(!layout_remember(&layout,&s,2,"KGCALC.EXE"));
+ assert(layout.apps[i].mode==(LAYOUT_SPACE|LAYOUT_REOPEN));
+ layout.apps[i].mode=32;
+ assert(layout_validate(&layout)&&!layout_restore(&layout,&pegc,3,"KGCALC.EXE"));
+ layout.version=99;
+ assert(!layout_validate(&layout)&&!layout.panes);
 }
 static void document_history(void){
  Scene s;scene_init(&s,640,400);s.shell_page=SHELL_RECENT;

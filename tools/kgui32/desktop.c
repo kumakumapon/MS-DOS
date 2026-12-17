@@ -33,7 +33,8 @@ typedef struct {u32 magic,version,frames,events,mx,my,x0,y0,x1,y1,active,drag,pr
 } GuiState;
 volatile GuiState gui_state __attribute__((used,section(".data.gui_state")))={.magic=0x3147554b,.version=1,.terminal_magic=0x3254474b};
 static GuiInfo info;static Scene scene;static u8 font[95*16];
-static WindowLayout layout;
+static WindowLayout layout,exit_layout;
+static unsigned resume_launch,resume_slots;
 static K32Revision layout_revision;
 static unsigned layout_available,layout_dirty,layout_changed;
 static unsigned preference_revision;
@@ -365,7 +366,12 @@ static void refresh_graphical(unsigned id){
   w->r.x=id?scene.width-w->r.w-16:16;w->r.y=id?scene.height-w->r.h-40:40;
   if(w->r.y<40)w->r.y=40;
   restore_app_layout(id,views[id].program);
-  scene_focus(&scene,id+2);scene_damage(&scene,w->r);
+  scene_focus(&scene,id+2);
+  if(resume_slots&(1u<<id)){
+   resume_slots&=~(1u<<id);
+   scene_space(&scene,!!(layout.panes&LAYOUT_CURRENT),0);
+  }
+  scene_damage(&scene,w->r);
  }
  if(exit_pending&&clients[id].event.key!=client_io.event.key)exit_pending=0;
  if(!client_io.operation&&clients[id].token==client_io.token&&clients[id].generation==client_io.generation&&client_io.token){clients[id].event=client_io.event;return;}
@@ -381,6 +387,53 @@ static void refresh_graphical(unsigned id){
 #include "desktop/windows.inc"
 
 #include "desktop/commands.inc"
+
+/* Never execute a string read from KGUILAY.DAT. Resolve a live registry
+ * entry, excluding shells, settings and command lines with arguments. */
+static int session_action(const char *program){
+ static const unsigned char actions[]={ACT_CALCULATOR,ACT_CLOCK,ACT_FILES,ACT_EDITOR,ACT_IMAGE,ACT_WORDS,ACT_CALENDAR};
+ for(unsigned i=0;i<sizeof actions;i++){
+  const ShellApp *app=shell_app(actions[i]);
+  if(app&&equal(app->command,program))return actions[i];
+ }
+ return 0;
+}
+static void remember_session(void){
+ exit_layout=layout;
+ exit_layout.panes=(layout.panes&3)|(scene.space?LAYOUT_CURRENT:0);
+ for(unsigned i=0;i<LAYOUT_APPS;i++)exit_layout.apps[i].mode&=~LAYOUT_REOPEN;
+ /* Take the snapshot before close negotiation. Frontmost instance wins. */
+ for(int at=scene.slots+1;at>=0;at--){
+  int id=scene.order[at]-2;
+  if(id<0||!scene.window[id+2].open||!clients[id].token||!scene.graphical[id]||
+     !views[id].owned||views[id].state==4||!session_action(views[id].program))continue;
+  const char *name=views[id].program;
+  unsigned i=layout_index(&exit_layout,name);
+  if(i==LAYOUT_APPS){
+   /* Fewer eligible programs than records, so a free victim always exists. */
+   i=exit_layout.next;
+   while(exit_layout.apps[i].mode&LAYOUT_REOPEN)i=(i+1)%LAYOUT_APPS;
+   exit_layout.next=i;
+  }else if(exit_layout.apps[i].mode&LAYOUT_REOPEN)continue;
+  layout_remember(&exit_layout,&scene,id+2,name);
+  exit_layout.apps[i].mode|=LAYOUT_REOPEN;
+ }
+}
+static void resume_session(void){
+ if(!layout_available)return;
+ scene_space(&scene,!!(layout.panes&LAYOUT_CURRENT),0);
+ unsigned started=0;
+ resume_launch=1;
+ for(unsigned i=0;i<LAYOUT_APPS;i++){
+  AppLayout *entry=&layout.apps[i];
+  if(!(entry->mode&LAYOUT_REOPEN))continue;
+  int act=session_action(entry->program);
+  if(!act||(started&(1u<<act)))continue;
+  started|=1u<<act;
+  launch_app(act,0);
+ }
+ resume_launch=0;
+}
 
 static u32 rgb(unsigned r,unsigned g,unsigned b){return info.bpp==1?16+(r+25)/51*36+(g+25)/51*6+(b+25)/51:(r>>3)<<11|(g>>2)<<5|(b>>3);}
 static u32 color(unsigned n){
@@ -965,7 +1018,8 @@ int main(int argc,char **argv){
  if(argc>1&&equal(argv[1],"spin"))for(;;)gui_state.heartbeat++;
  if(argc==1||equal(argv[1],"ja")){
   static const int startup[]={ACT_NONE,ACT_FILES,ACT_EDITOR,ACT_CLOCK,ACT_CALENDAR,ACT_IMAGE};
-  if(preferences.startup)launch_app(startup[preferences.startup],0);
+  if(preferences.startup==KG_APP_SESSION)resume_session();
+  else if(preferences.startup)launch_app(startup[preferences.startup],0);
  }
  for(;;){
   GuiEvent4 event4={0};int got=k32_call(GUI_EVENT,(u32)&event4,sizeof event4);GuiEvent event=event4.base;
@@ -1019,9 +1073,9 @@ int main(int argc,char **argv){
   /* A child may OPEN/SUBSCRIBE between timer events. Route input against
    * its current generation/token, never the ended root's cached canvas. */
   if(event.type==GUI_KEY||event.type==GUI_BUTTON)refresh();
-  Rect prior[K386_SLOT_LIMIT+2];unsigned placement[K386_SLOT_LIMIT];
+  Rect prior[K386_SLOT_LIMIT+2];unsigned placement[K386_SLOT_LIMIT],spaces[K386_SLOT_LIMIT];
   for(int id=0;id<scene.slots+2;id++)prior[id]=scene.window[id].r;
-  for(int id=0;id<scene.slots;id++)placement[id]=scene.placement[id];
+  for(int id=0;id<scene.slots;id++){placement[id]=scene.placement[id];spaces[id]=scene.space_of[id];}
   int act;
   for(unsigned id=0;id<(unsigned)scene.slots;id++){
    scene.shell[id]=views[id].owned&&views[id].kind==1&&equal(views[id].program,"KSH32.EXE");
@@ -1040,7 +1094,7 @@ int main(int argc,char **argv){
    scene.slot=scene.active-2;scene.key=event.key;act=ACT_KEY;
   }else act=scene_event4(&scene,&event4);
   if(layout_available)for(int id=0;id<scene.slots+2;id++)
-   if(!same_rect(prior[id],scene.window[id].r)||(id>=2&&placement[id-2]!=(unsigned)scene.placement[id-2])){
+   if(!same_rect(prior[id],scene.window[id].r)||(id>=2&&(placement[id-2]!=(unsigned)scene.placement[id-2]||spaces[id-2]!=(unsigned)scene.space_of[id-2]))){
     if(layout_remember(&layout,&scene,id,id<2?0:views[id-2].program)){layout_dirty=1;layout_changed=event.ticks;}
    }
   if(event.type==GUI_BUTTON&&!(event.buttons&1)&&!scene.drag&&!scene.resize)layout_save();
@@ -1051,7 +1105,10 @@ int main(int argc,char **argv){
    act=ACT_NOTICE_INPUT;
   }
   if(act==ACT_EXIT||act==ACT_REBOOT){
-   if(!exit_pending){exit_pending=act==ACT_REBOOT?2:1;closing_slot=0;}
+   if(!exit_pending){
+    if(layout_available&&preferences.startup==KG_APP_SESSION)remember_session();
+    exit_pending=act==ACT_REBOOT?2:1;closing_slot=0;
+   }
    act=ACT_NONE;
   }
   int task_end=act==ACT_TASK_END;
@@ -1083,6 +1140,7 @@ int main(int argc,char **argv){
      if(w>=0&&clients[w].token&&(clients[w].event.control&KG_INPUT_CLOSE)){id=w;break;}
     }
     if(id<0){
+     if(layout_available&&preferences.startup==KG_APP_SESSION){layout=exit_layout;layout_dirty=1;}
      layout_save();save_history();
      if(exit_pending==2)k32_call(GUI_REBOOT,0,0);
      return 0;

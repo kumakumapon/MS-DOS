@@ -95,7 +95,7 @@ static void preferences_layout(unsigned w,const KwNode *tree,const char *title){
 static void draw_options(unsigned w){
  static const char *const speed[]={"Mouse: Normal","Mouse: Slow","Mouse: Fast"};
  static const char *const dates[]={"Date: YYYY-MM-DD","Date: YYYY/MM/DD","Date: DD/MM/YYYY"};
- static const char *const apps[]={"Start: Welcome","Start: Files","Start: Editor","Start: Clock","Start: Calendar","Start: Images"};
+ static const char *const apps[]={"Start: Welcome","Start: Files","Start: Editor","Start: Clock","Start: Calendar","Start: Images","Start: Last session"};
  const KwNode wall[]={
   OPTION(S_WALL,KW_RADIO+(next_prefs.wallpaper==KG_WALL_GRADIENT),"Gradient"),
   OPTION(S_SOLID,KW_RADIO+(next_prefs.wallpaper==KG_WALL_SOLID),"Solid"),

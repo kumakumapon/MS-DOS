@@ -9,7 +9,7 @@ NATIVE := $(CFLAGS) -flto -mregparm=3 -m16 -mpreferred-stack-boundary=2 -mincomi
 CFLAGS += -fno-inline-functions-called-once -fomit-frame-pointer -mpreferred-stack-boundary=2 -mincoming-stack-boundary=2
 # Keep client code compact enough for the complete FD. The desktop uses LTO too.
 # Fat objects still support probes built by the plain ELF linker.
-CLIENT_MODULES = desktop registry history center launcher geometry draw-v2 shell-ui terminal-video scene gallery sdk widget-layout widgets widgets-draw picker i18n ime ime-field ime-user ime-store \
+CLIENT_MODULES = desktop layout registry history center launcher geometry draw-v2 shell-ui terminal-video scene gallery sdk widget-layout widgets widgets-draw picker i18n ime ime-field ime-user ime-store \
                 menu menu-draw menu-popup recovery editor-model bitmap preferences boot-settings \
                 calculator-core client-core workspace-policy workspace-services \
                 io.sdk libc.sdk fs.sdk window-ui
