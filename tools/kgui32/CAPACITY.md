@@ -20,7 +20,10 @@ and K32MUX02 still publish at most four entries. For the third pair
 the host reads six private addresses from the capacity reply (views,
 usage records and frames). K32MUX03 publishes each live view as usual.
 For slots beyond the legacy table, usage.reserved is 1 for V86 and
-0 for PM32. 0120h + count retains a prefix of the directory. The host
+0 for PM32. 010Dh releases the idle third V86 pair independently
+of its PM32 entries. The launcher does this before starting a PM32
+application so the unused DOS page tables do not block subsequent
+directory growth in conventional memory. 0120h + count retains a prefix of the directory. The host
 checks every removed slot before freeing any storage.
 Invalid capacities fail 87, insufficient XMS or conventional RAM fail 8, and
 shrinking occupied extra slots fails 5. Standard applications declare a heap budget, so a PM32 owner takes its real

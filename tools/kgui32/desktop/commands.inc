@@ -1,7 +1,16 @@
+static void release_dos_tables(void){
+ if(scene.dynamic!=6)return;
+ for(unsigned i=4;i<6;i++)if(!views[i].kind&&(views[i].state||scene.window[i+2].open))return;
+ if(k32_call(GUI_CAPACITY,5,0))return;
+ scene.dynamic=4;
+ discard_video(4);discard_video(5);
+ k32_free(extra_terminals);extra_terminals=0;terminal_valid[4]=terminal_valid[5]=0;
+}
 static void launch_app(int act,const char *document){
  /* An app can finish between GUI timer events. Decide from the monitor's
   * current state rather than rejecting an available slot from the cache. */
  refresh();
+ release_dos_tables();
  unsigned id=0;
  while(id<(unsigned)scene.slots&&(views[id].state==1||views[id].state==2||views[id].state==3||(views[id].state==4&&!views[id].owned)))id++;
  if(id==(unsigned)scene.slots){
@@ -119,6 +128,7 @@ static void begin_run(unsigned id){
 /* Never evict authoritative frames or live CPU contexts. Closed tail
  * windows can return to the inline table without allocating memory. */
 static void reclaim(void){
+ release_dos_tables();
  while(evict_canvas()){}
  free_video_scratch();
  unsigned i=0;
