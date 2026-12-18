@@ -21,13 +21,22 @@ typedef struct {
 typedef struct {unsigned owner,epoch,cursor;File file[8];Transaction tx;unsigned char drive,hdd,list_kind,list_hdd,dta[43];} Owner;
 #define LOCK_PATH WORK_PATH_BYTES
 enum { IO_OWNER_LIMIT=K386_SLOT_LIMIT+1,IO_RECORD_TASKS=8 };
-static Owner owners[IO_OWNER_LIMIT];static char locks[16][LOCK_PATH];
+#ifdef K32IO_TEST
+static Owner owners[IO_OWNER_LIMIT];
+#else
+/* Dispatch is serialized. Keep only the active record in DGROUP, with
+ * private backing allocated under the broker PSP on first use. */
+static struct {unsigned owner,epoch,segment;} owners[IO_OWNER_LIMIT];
+static Owner active_owner;
+#endif
+static char locks[16][LOCK_PATH];
 static unsigned self,psp,serial,indos_segment,indos_offset;
 static unsigned char buffer[4096];
 volatile unsigned short io_disk_counts[2];
 static void disk_access(unsigned hdd){io_disk_counts[hdd]++;}
-typedef struct {Owner *owner;char source[WORK_PATH_BYTES],target[WORK_PATH_BYTES];unsigned move;} FolderCopy;
+typedef struct {unsigned owner,epoch;char source[WORK_PATH_BYTES],target[WORK_PATH_BYTES];unsigned move;} FolderCopy;
 static FolderCopy tree;
+static int tree_owner(const Owner *o){return tree.owner==o->owner&&tree.epoch==o->epoch;}
 volatile struct {char signature[8];unsigned short version,size,ready,busy;unsigned owner,calls,rejected,stack_ok;struct {unsigned owner,epoch,handles,phase,bytes;} task[IO_RECORD_TASKS];} io_record={.signature={'K','3','2','I','O','V','0','1'},.version=1,.size=sizeof io_record};
 static void copy(void *d,const void *s,unsigned n){unsigned char *a=d;const unsigned char *b=s;for(unsigned i=0;i<n;i++)a[i]=b[i];}
 static int same(const char *a,const char *b){for(unsigned i=0;;i++){if(a[i]!=b[i])return 0;if(!a[i])return 1;}}
@@ -90,7 +99,7 @@ static int abort_tx(Owner *o,int keep){
 }
 static int cleanup(Owner *o){
  int e=abort_tx(o,1);for(unsigned i=0;i<8;i++)if(o->file[i].token&&file_close(o,o->file[i].token))e=-117;
- if(!e){if(tree.owner==o)tree.owner=0;*o=(Owner){0};}
+ if(!e){if(tree_owner(o))tree.owner=0;*o=(Owner){0};}
  return e;
 }
 static int ready(Owner *o){
@@ -218,11 +227,13 @@ void io_dispatch(void){
  io_record.calls++;io_record.busy=1;
  unsigned previous,a=0x6200;__asm__ volatile("int $0x21":"+a"(a),"=b"(previous)::"cc","memory");a=0x5000;__asm__ volatile("int $0x21":"+a"(a):"b"(psp):"cc","memory");
  unsigned old=fd_disk_critical(1,0);Owner *o=0;unsigned slot=0;
- for(unsigned i=0;i<IO_OWNER_LIMIT;i++)if(owners[i].owner==p.owner&&owners[i].epoch==p.epoch){o=&owners[i];slot=i;break;}
+ for(unsigned i=0;i<IO_OWNER_LIMIT;i++)if(owners[i].owner==p.owner&&owners[i].epoch==p.epoch){slot=i;o=&active_owner;mem_copy(self,(unsigned)o,owners[i].segment,0,sizeof *o);break;}
  if(p.operation==2){p.result=o?cleanup(o):0;goto restore;}
  if(p.request>65536-sizeof(K32Io)||p.buffer>65536-sizeof buffer)goto restore;
  if(p.operation==3){K32Io query;char path[24];mem_copy(self,(unsigned)&query,io_sender_segment,p.request,sizeof query);p.result=k32_io_path(query.offset,query.name,1,path);if(!p.result)for(unsigned i=0;i<16;i++)if(locks[i][0]&&same(locks[i],path)){p.result=-16;break;}goto restore;}
- if(!o){for(unsigned i=0;i<IO_OWNER_LIMIT;i++)if(!owners[i].owner){o=&owners[i];slot=i;*o=(Owner){.owner=p.owner,.epoch=p.epoch};for(unsigned drive=0;drive<26;drive++)if(fd_hdd_verified(drive)){o->drive=drive;o->hdd=1;break;}break;}}
+ if(!o){for(unsigned i=0;i<IO_OWNER_LIMIT;i++)if(!owners[i].owner){unsigned seg=mem_alloc(sizeof(Owner));if(!seg){p.result=-8;goto restore;}
+  slot=i;owners[i].owner=p.owner;owners[i].epoch=p.epoch;owners[i].segment=seg;
+  o=&active_owner;*o=(Owner){.owner=p.owner,.epoch=p.epoch};for(unsigned drive=0;drive<26;drive++)if(fd_hdd_verified(drive)){o->drive=drive;o->hdd=1;break;}break;}}
  if(!o){p.result=-24;goto restore;}
  K32Io r;mem_copy(self,(unsigned)&r,io_sender_segment,p.request,sizeof r);
  if((r.operation==K32_IO_WRITE||r.operation==K32_IO_RECOVER||r.operation==K32_IO_FS)&&r.bytes<=4096)mem_copy(self,(unsigned)buffer,io_sender_segment,p.buffer,r.bytes);
@@ -233,6 +244,10 @@ void io_dispatch(void){
  mem_copy(io_sender_segment,p.request,self,(unsigned)&r,sizeof r);
  restore:
  p.handles=o?handles(o):0;if(o&&slot<IO_RECORD_TASKS){io_record.task[slot].owner=o->owner;io_record.task[slot].epoch=o->epoch;io_record.task[slot].handles=p.handles;io_record.task[slot].phase=o->tx.phase;io_record.task[slot].bytes=o->tx.length;}
+ if(o){
+  if(o->owner)mem_copy(owners[slot].segment,0,self,(unsigned)o,sizeof *o);
+  else {mem_free(owners[slot].segment);owners[slot].segment=owners[slot].owner=0;}
+ }
  fd_disk_critical(0,old);a=0x5000;__asm__ volatile("int $0x21":"+a"(a):"b"(previous):"cc","memory");io_record.busy=0;
  done:if(p.result<0&&p.result!=-11)io_record.rejected++;mem_copy(io_sender_segment,io_sender_offset,self,(unsigned)&p,sizeof p);
 }

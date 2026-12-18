@@ -130,6 +130,7 @@ $(BUILD)/host-resources.o: ../k386/resources.c ../k386/resources.h | $(BUILD)
 $(BUILD)/host-report.o: ../k386/report.c ../k386/resources.h | $(BUILD)
 	$(CC) -m16 -mpreferred-stack-boundary=2 -mincoming-stack-boundary=2 $(CFLAGS) -Oz -mregparm=3 -DK32_HOST -c $< -o $@
 $(BUILD)/host.host.o $(BUILD)/manager.host.o: manager.h
+$(BUILD)/host.host.o $(BUILD)/manager.host.o $(BUILD)/host-bank.host.o $(BUILD)/host-resources.o $(BUILD)/host-report.o $(BUILD)/test-resources4: ../k386/extended.h
 $(BUILD)/COUNT32.EXE: $(BUILD)/count.ext.elf package.py
 	python3 package.py $< $@ --abi 257 --features 15
 apps: $(BUILD)/COUNT32.EXE

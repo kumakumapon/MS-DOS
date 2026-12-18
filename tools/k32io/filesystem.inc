@@ -289,7 +289,15 @@ static void prune_trash(char path[DOS_PATH]){
  }
 }
 
-static void expire_lists(void){for(unsigned i=0;i<IO_OWNER_LIMIT;i++)owners[i].cursor=0;}
+static void expire_lists(void){
+#ifdef K32IO_TEST
+ for(unsigned i=0;i<IO_OWNER_LIMIT;i++)owners[i].cursor=0;
+#else
+ active_owner.cursor=0;
+ for(unsigned i=0;i<IO_OWNER_LIMIT;i++)if(owners[i].segment)
+  mem_fill(owners[i].segment,__builtin_offsetof(Owner,cursor),sizeof(unsigned),0);
+#endif
+}
 
 static int folder_copy(Owner *o,K32Fs *r){
  char stage[DOS_PATH];
@@ -308,10 +316,10 @@ static int folder_copy(Owner *o,K32Fs *r){
   for(unsigned i=0;i<16;i++)if(locks[i][0]&&below(tree.source,locks[i]))return -16;
   sibling(tree.target,"TMP",stage);e=change_dir(stage,0);
   if(e)return e;
-  tree.owner=o;tree.move=r->flags;
+  tree.owner=o->owner;tree.epoch=o->epoch;tree.move=r->flags;
   return 0;
  }
- if(tree.owner!=o)return -9;
+ if(!tree_owner(o))return -9;
  sibling(tree.target,"TMP",stage);
  if(r->action==K32_FS_TREE_CANCEL){tree.owner=0;return 0;}
  if(r->action==K32_FS_TREE_PUBLISH){
@@ -386,7 +394,7 @@ static int filesystem(Owner *o,K32Fs *r){
    e=folder_recycle(path,1);if(!e)expire_lists();return e;
   }
  }
- if(tree.owner&&tree.owner!=o&&below(tree.source,path))return -16;
+ if(tree.owner&&!tree_owner(o)&&below(tree.source,path))return -16;
  e=parents(path,trash,0,0);if(e)return e;
  if(r->action==K32_FS_OPEN)return fs_open(o,r,path,0);
  if(r->action==K32_FS_CREATE)return fs_begin(o,r,path,0);
@@ -414,7 +422,7 @@ static int filesystem(Owner *o,K32Fs *r){
  e=pending(path);if(e)return e;
  if(r->action==K32_FS_MOVE){
   e=work_path(o,r->destination,0,0,dest);if(e)return e;
-  if(tree.owner&&tree.owner!=o&&below(tree.source,dest))return -16;
+  if(tree.owner&&!tree_owner(o)&&below(tree.source,dest))return -16;
   if(is_dir){
    unsigned i=0,end=0;
    while(path[i]&&dest[i]&&path[i]==dest[i]){if(path[i]=='\\')end=i;i++;}

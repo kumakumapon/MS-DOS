@@ -14,5 +14,15 @@ int main(void){
  K386Frame f={.cs=0x1b,.eip=0x801234};resource_event(3,K386_EVENT_FAULT,K386_REASON_FAULT,&f,0x10000,14);
  assert(k386_resources.event[0].session==3&&k386_resources.event[0].generation==resource_usage(3)->generation&&resource_usage(3)->last_fault==14);
  assert(resource_usage(0)==&k386_resources.usage[0]&&resource_usage(1)==&k386_resources.usage[1]&&sizeof(K386Resources)==1084);
+ /* The top bit is a runnable owner too. A recycled PID must never
+  * collide with a surviving peer, including slots beyond the old 12. */
+ resource_slots=K386_RESOURCE_SLOTS;
+ for(unsigned i=0;i<resource_slots;i++){
+  resource_begin(i);assert(resource_pick(1u<<i)==(int)i);
+  for(unsigned j=0;j<i;j++)assert(resource_usage(j)->generation!=resource_usage(i)->generation);
+ }
+ k32 last=resource_usage(resource_slots-1)->generation;
+ resource_begin(resource_slots-1);
+ assert(resource_usage(resource_slots-1)->generation!=last);
  return 0;
 }

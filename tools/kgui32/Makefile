@@ -2,7 +2,7 @@ CC ?= gcc
 BUILD ?= build
 K32 = ../k38632
 CFLAGS = -I$(BUILD) -march=i386 -malign-data=abi -Oz -ffreestanding -fno-pie -fno-pic -fno-stack-protector -fno-asynchronous-unwind-tables -fno-builtin -msoft-float -mno-sse -mno-mmx -ffunction-sections -fdata-sections -Wall -Wextra -Werror -MMD -MP
-NATIVE := $(CFLAGS) -flto -mregparm=3 -m16 -mpreferred-stack-boundary=2 -mincoming-stack-boundary=2 -DDOS -DPC98 -DK32_HOST -DK32_GUI
+NATIVE := $(CFLAGS) -fomit-frame-pointer -flto -mregparm=3 -m16 -mpreferred-stack-boundary=2 -mincoming-stack-boundary=2 -DDOS -DPC98 -DK32_HOST -DK32_GUI
 # All PM32 units here are freestanding i386, soft-float and linked without
 # system libraries. Keep 4-byte stack alignment throughout each executable.
 # Avoiding 16-byte call padding leaves room on the full FD for the shared UI.

@@ -12,7 +12,10 @@ PM32 feature 256 and syscall 18 provide the 64-byte version-1 K32Io request.
 This feature is independent of GUI, directory and legacy text-save capabilities.
 K32RUN/HOST check the complete request and each payload's actual page permissions;
 the broker receives only a trusted owner/epoch envelope and conventional buffer.
-Eight owner records hold eight read handles and one replacement transaction each.
+The broker allocates a private DOS record on first use by each owner/epoch
+pair, including the desktop. Each record holds eight read handles and one
+replacement transaction. The serialized dispatcher keeps one working copy.
+The first eight records retain the original diagnostic layout.
 Public tokens are serialised, positive and owner-specific; DOS handles never
 cross the boundary. Live handle counts join the existing resource accounting.
 

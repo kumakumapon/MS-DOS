@@ -413,6 +413,12 @@ static void many_tasks(int width,int height){
  tap_shell(&s,310+4*scene_task_step(&s),height-16);assert(s.active==9);
  tap_shell(&s,310,height-16);assert(s.active==2);
  tap_shell(&s,310,height-16);assert(s.active==4);
+ scene_slots(&s,K386_SLOT_LIMIT);scene_focus(&s,14);scene_focus(&s,2);
+ tap_shell(&s,200,15);
+ key(&s,258);assert(s.shell_top==30);
+ key(&s,259);assert(!s.shell_top);
+ for(unsigned i=1;i<=2;i++){key(&s,259);assert(s.shell_top==i*SHELL_ROWS);}
+ tap_shell(&s,100,109);assert(s.active==14);
 }
 static void task_manager(void){
  Scene s;scene_init(&s,640,400);

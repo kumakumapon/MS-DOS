@@ -229,7 +229,7 @@ int manager_capacity(unsigned key){
  if(key==K386_CAPACITY_DYNAMIC){
   if(k32_directory.capacity)return 0;
   if(host_occupied()&~3u)return 5;
-  unsigned seg=mem_alloc(sizeof(K386SlotRef)*K386_SLOT_LIMIT);
+  unsigned seg=mem_alloc(sizeof(K386SlotRef)*k32_extended.capacity);
   if(!seg)return 8;
   int e=host_bank_start();if(e){mem_free(seg);return e;}
   directory_segment=seg;k32_directory.entries=(u32)seg*16;
@@ -242,8 +242,21 @@ int manager_capacity(unsigned key){
  if(k32_directory.capacity){
   if(key==K386_CAPACITY_GROW){
    unsigned id=k32_directory.capacity;
-   if(id==K386_SLOT_LIMIT)return 8;
-   int e=host_bank_grow(id);if(e)return e;
+   if(id>=k32_directory.limit)return 8;
+   /* At powers of two, stage a larger directory. Never publish a
+    * partially populated table or change a PID on allocation failure. */
+   unsigned seg=0;
+   if(!(id&(id-1))){
+    unsigned bytes=id*sizeof(K386SlotRef);
+    seg=mem_alloc(bytes*2);if(!seg)return 8;
+    mem_copy(seg,0,directory_segment,0,bytes);
+   }
+   int e=host_bank_grow(id);if(e){mem_free(seg);return e;}
+   if(seg){
+    unsigned old=directory_segment;
+    directory_segment=seg;k32_directory.entries=(u32)seg*16;
+    mem_free(old);
+   }
    /* Keep a stable slot and generation for every live owner. */
    *resource_usage(id)=(K386Usage){.priority=K386_NORMAL};
    pointers(id);k32_directory.capacity=resource_slots=id+1;
@@ -251,6 +264,7 @@ int manager_capacity(unsigned key){
   }
   if(key!=2||(host_occupied()&~3u))return 5;
   if(k32_extended.capacity==4&&(manager_v86_active(2)||manager_v86_active(3)))return 5;
+  for(unsigned i=0;i<2;i++)if(host_slots[i].tables==host_dynamic_tables)return 5;
   host_bank_close(k32_directory.capacity);
   mem_free(directory_segment);directory_segment=0;k32_directory.entries=0;
   k32_directory.capacity=k32_extended.directory=0;resource_slots=k32_extended.capacity;

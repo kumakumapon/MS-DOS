@@ -37,7 +37,9 @@ and saved disks are not replaced. PEGC uses 640×400 indexed 256 colours;
 Cirrus uses 800×600 RGB565 (65,536 colours).
 
 Normal boot grows the application table on demand. Tap the slot counter
-on the top bar to manage tasks, then Next page or Left/Right for slots 7–12.
+on the top bar to manage tasks, then Next page or Left/Right to browse six slots per page.
+The process directory grows up to the 32 bits in the scheduler mask, subject
+to conventional and extended memory. Both workspaces share that budget.
 For fixed compatibility profiles, exit to DOS with F10 and use
 `KGUILDR KGUI32.EXE /2` or `/4`. See [execution and memory profiles](CAPACITY.md).
 

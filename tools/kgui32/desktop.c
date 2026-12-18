@@ -134,14 +134,15 @@ static unsigned exit_pending,closing_slot;
 static KgDesktopSharedV2 shared;
 _Static_assert((unsigned)KG_V2_SLOTS==(unsigned)K386_SLOT_LIMIT,"mailboxes cover every owned process");
 
-enum { CHILD_LIMIT=12, CHILD_PER_OWNER=4 };
+enum { CHILD_INITIAL=2, CHILD_PER_OWNER=4 };
 typedef struct {
  u32 id,owner,generation,token,kind,z;
  Rect relative,bounds;
  KgDrawFrame frame;
  char title[32];
 } ChildWindow;
-static ChildWindow children[CHILD_LIMIT];
+static unsigned child_capacity;
+static ChildWindow inline_children[CHILD_INITIAL],*children;
 static char document_titles[K386_SLOT_LIMIT][32];
 static KgDrawFrame primary_frames[K386_SLOT_LIMIT];
 static u32 child_focus[K386_SLOT_LIMIT],child_z;
@@ -153,9 +154,12 @@ enum { CHILD_INPUT=1,CHILD_DRAG,CHILD_RESIZE };
 static unsigned scale_xmap[800];
 static u32 close_generation[K386_SLOT_LIMIT],close_token[K386_SLOT_LIMIT],close_cancel[K386_SLOT_LIMIT];
 static unsigned capture,capture_generation,capture_token;
-enum { CANVAS_CACHE_LIMIT=448*1024, CANVAS_CACHE_COUNT=K386_SLOT_LIMIT+CHILD_LIMIT };
+enum { CANVAS_CACHE_LIMIT=448*1024 };
+#define CANVAS_CACHE_COUNT (K386_SLOT_LIMIT+child_capacity)
 typedef struct {u8 *pixels;unsigned bytes,width,height,last,dirty;} CanvasCache;
-static CanvasCache canvas_cache[CANVAS_CACHE_COUNT];
+static CanvasCache inline_cache[K386_SLOT_LIMIT+CHILD_INITIAL],*canvas_cache;
+typedef struct {Rect opaque;int root;ChildWindow *child;} PaintLayer;
+static PaintLayer inline_layers[K386_SLOT_LIMIT+2+CHILD_INITIAL],*paint_layers;
 static unsigned canvas_used,canvas_clock;
 static void drop_canvas(CanvasCache *c){
  if(!c->pixels)return;
@@ -173,7 +177,7 @@ static int evict_canvas(void){
 static void invalidate_canvases(void){for(unsigned i=0;i<CANVAS_CACHE_COUNT;i++)canvas_cache[i].dirty=1;}
 static void invalidate_owner(unsigned owner){
  canvas_cache[owner].dirty=1;
- for(unsigned i=0;i<CHILD_LIMIT;i++)if(children[i].id&&children[i].owner==owner)canvas_cache[K386_SLOT_LIMIT+i].dirty=1;
+ for(unsigned i=0;i<child_capacity;i++)if(children[i].id&&children[i].owner==owner)canvas_cache[K386_SLOT_LIMIT+i].dirty=1;
 }
 static void *desktop_alloc(unsigned bytes){
  void *p;
@@ -340,7 +344,7 @@ static void refresh_graphical(unsigned id){
   if(e)errors[id]=e;
   else if(client_io.operation!=KG_SURFACE_UPLOAD||(image->valid&&image->uploaded==image->width*image->height*2)){
    invalidate_owner(id);scene_window_damage(&scene,id+2,scene.window[id+2].r);
-   for(unsigned i=0;i<CHILD_LIMIT;i++)if(children[i].id&&children[i].owner==id)scene_damage(&scene,children[i].bounds);
+   for(unsigned i=0;i<child_capacity;i++)if(children[i].id&&children[i].owner==id)scene_damage(&scene,children[i].bounds);
   }
   return;
  }
@@ -982,6 +986,8 @@ static int startup_japanese(int argc,char **argv){
  return desktop_japanese(value,length);
 }
 int main(int argc,char **argv){
+ children=inline_children;child_capacity=CHILD_INITIAL;
+ canvas_cache=inline_cache;paint_layers=inline_layers;
  terminal_phase=1;paint_target=framebuffer;pointer=~0u;
  if((k32_query()&23)!=23)return 1;
  int e=k32_call(GUI_INFO,(u32)&info,sizeof info);if(e)return 2;
@@ -994,7 +1000,7 @@ int main(int argc,char **argv){
  gui_state.surfaces_version=3;gui_state.extra_meta=(u32)extra_images;gui_state.extra_pixels=(u32)extra_pixels;gui_state.extra_stride=sizeof extra_pixels[0];gui_state.surface_budget=k32_info()->heap_limit-k32_info()->heap_base;
  views=initial_views;clients=initial_clients;
  gui_state.layers_magic=0x3257474b;gui_state.layers=(u32)children;gui_state.layers_stride=sizeof(ChildWindow);
- gui_state.cache_magic=0x3143474b;gui_state.layers_capacity=CHILD_LIMIT;gui_state.primary_frames=(u32)primary_frames;
+ gui_state.cache_magic=0x3143474b;gui_state.layers_capacity=child_capacity;gui_state.primary_frames=(u32)primary_frames;
  scene_init(&scene,info.width,info.height);scene_slots(&scene,info.features&GUI_FOUR_SLOTS?4:2);if(info.features&GUI_VARIABLE_SLOTS)scene.dynamic=scene.slots;gui_state.x0=scene.window[0].r.x;gui_state.y0=scene.window[0].r.y;gui_state.x1=scene.window[1].r.x;gui_state.y1=scene.window[1].r.y;
  preferences.language=startup_japanese(argc,argv);
  K32Revision prefs_file;kg_preferences_load(&preferences,&prefs_file);

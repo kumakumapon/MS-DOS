@@ -74,7 +74,7 @@ static void workers(void){
   unsigned counter=manager?k386_counter(id):0,state=manager?k386_word(id,0):0;
   if(id<2){gui_record.worker_generation[id]=generation;gui_record.worker_counter[id]=counter;gui_record.worker_state[id]=state;}
   else if(id<4){gui_record.reserved[id]=generation;gui_record.reserved[2+id]=counter;gui_record.reserved[4+id]=state;}
-  gui_record.owned_workers|=!!owned[id]<<id;gui_record.appmask|=(state!=0)<<id;
+  gui_record.owned_workers|=(unsigned)!!owned[id]<<id;gui_record.appmask|=(unsigned)(state!=0)<<id;
  }
  gui_record.reserved[1]=k386_capacity();
  if(session_focus&&session_focus<=k386_capacity()&&!owned[session_focus-1])session_focus=0;

@@ -38,7 +38,10 @@ static void draw_shell(void){
  unsigned scale=1024;
  if(scene.shell_page==SHELL_TASKS){
   ui_label(20,67,"CPU ms / Memory KiB",ink());
-  if(count>SHELL_ROWS)text(180,67,scene.shell_top?"2/2":"1/2",ink());
+  if(count>SHELL_ROWS){
+   char page[]="1/1";page[0]+=scene.shell_top/SHELL_ROWS;page[2]+=(count-1)/SHELL_ROWS;
+   text(180,67,page,ink());
+  }
   desktop_button((Rect){156,34,132,26},KU(scene.timeline?"Live H":"History H"),DESKTOP_BUTTON_SECONDARY);
   desktop_button((Rect){320,34,110,26},KU("Test CPU"),DESKTOP_BUTTON_SECONDARY);
   desktop_button((Rect){438,34,102,26},KU("Stop test"),DESKTOP_BUTTON_SECONDARY);
@@ -282,7 +285,9 @@ static void draw_taskbar(void){
   if(step<80){
    two_digits(short_name,i+1);
    const char *digits=short_name+(i<9);
-   unsigned n=kt_prefix(name,k32_len(name),(step-8)/8-k32_len(digits));
+   unsigned cols=(step-8)/8,len=k32_len(digits);
+   if(cols<len){box(300+task_position(&scene,i)*step,info.height-28,step-3,24,active?color(6):color(8));continue;}
+   unsigned n=kt_prefix(name,k32_len(name),cols-len);
    unsigned j=0;
    while(*digits)grouped[j++]=*digits++;
    for(unsigned k=0;k<n;k++)grouped[j++]=name[k];
@@ -299,7 +304,7 @@ static void draw_taskbar(void){
    if(app)name=ku_language?app->japanese:app->name;
    unsigned cols=(step-18)/8,n=kt_prefix(name,k32_len(name),cols>4?cols-4:0);
    for(unsigned j=0;j<n;j++)grouped[j]=name[j];
-   grouped[n++]=' ';grouped[n++]='x';if(count>=10)grouped[n++]='1';grouped[n++]='0'+count%10;grouped[n]=0;
+   grouped[n++]=' ';grouped[n++]='x';if(count>=10)grouped[n++]='0'+count/10;grouped[n++]='0'+count%10;grouped[n]=0;
    name=grouped;
   }
   int x=300+task_position(&scene,i)*step;

@@ -214,7 +214,9 @@ int shell_key(Scene *s,const GuiEvent *e){
  if((s->shell_page==SHELL_KUMA||s->shell_page==SHELL_DESKTOP)&&upper(e->key)=='M')return workspace(s,!s->space,1);
  if(s->shell_page==SHELL_TASKS){
   if((e->key==258||e->key==259)&&s->slots>SHELL_ROWS){
-   s->shell_top=s->shell_selected=s->shell_top?0:SHELL_ROWS;
+   unsigned pages=(s->slots+SHELL_ROWS-1)/SHELL_ROWS;
+   unsigned page=(s->shell_top/SHELL_ROWS+(e->key==258?pages-1:1))%pages;
+   s->shell_top=s->shell_selected=page*SHELL_ROWS;
    scene_damage(s,shell_panel(s));return ACT_NOTICE_INPUT;
   }
   if(upper(e->key)=='H')return toggle_timeline(s);

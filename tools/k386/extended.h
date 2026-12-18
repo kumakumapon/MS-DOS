@@ -6,7 +6,8 @@
 #define K386_CAPACITY_DYNAMIC 0x108u
 #define K386_CAPACITY_GROW 0x109u
 #define K386_CAPACITY_AUTO 0x10au
-enum { K386_SLOT_LIMIT=12 };
+/* The scheduler and ownership ABI carry one unsigned ready mask. */
+enum { K386_SLOT_LIMIT=sizeof(unsigned)*8 };
 /* The D392 command mailbox remains the control envelope. D39D also exposes
  * the dynamic directory when a desktop has acquired it. */
 typedef struct { k32 view,usage; } K386SlotRef;
