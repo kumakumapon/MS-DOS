@@ -255,6 +255,15 @@ int manager_capacity(unsigned key){
   return 0;
  }
  if(k32_directory.capacity){
+  if(key==K386_CAPACITY_DOS+2){
+   /* Return DOS tables independently of the PM32 views which share
+    * these indices. Reject even stopped or unreaped DOS sessions. */
+   if(!third[0])return 0;
+   for(unsigned i=4;i<6;i++)if(kind(i)==K32_V86&&viewword(i,0))return 5;
+   int e=release_third();if(e)return e;
+   for(unsigned i=4;i<6;i++){resource_usage(i)->reserved=0;pointers(i);}
+   return 0;
+  }
   if(key==K386_CAPACITY_DOS+1){
    if(third[0])return 0;
    if(k32_extended.capacity!=4||k32_directory.capacity<6)return 50;
