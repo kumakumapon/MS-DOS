@@ -394,6 +394,26 @@ static void registration(void){
 static void tap_shell(Scene *s,int x,int y){
  mouse(s,GUI_BUTTON,x,y,1);mouse(s,GUI_BUTTON,x,y,0);
 }
+static void many_tasks(int width,int height){
+ Scene s;scene_init(&s,width,height);
+ GuiWindow rows[K386_SLOT_LIMIT+2];int order[K386_SLOT_LIMIT+2];
+ scene_window_store(&s,rows,order,K386_SLOT_LIMIT+2);
+ s.dynamic=2;scene_slots(&s,8);
+ for(int i=2;i<10;i++)scene_focus(&s,i);
+ assert(dos_slots(&s)==2&&scene_task_step(&s)==(width-300)/8);
+ tap_shell(&s,200,15);assert(s.shell_page==SHELL_TASKS&&shell_count(&s)==8);
+ key(&s,259);assert(s.shell_top==6);
+ key(&s,258);assert(!s.shell_top);
+ tap_shell(&s,260,74);assert(s.shell_top==6);
+ tap_shell(&s,100,109);assert(s.active==8&&!s.shell_page);
+ scene_close(&s,3);
+ scene_space(&s,1,1);scene_space(&s,0,0);
+ s.task_group[0]=5;s.task_group[2]=1;
+ assert(task_position(&s,7)==4&&task_position(&s,8)==5);
+ tap_shell(&s,310+4*scene_task_step(&s),height-16);assert(s.active==9);
+ tap_shell(&s,310,height-16);assert(s.active==2);
+ tap_shell(&s,310,height-16);assert(s.active==4);
+}
 static void task_manager(void){
  Scene s;scene_init(&s,640,400);
  tap_shell(&s,450,105);
@@ -522,7 +542,7 @@ static void drag_layout(int width,int height){
 }
 int main(void){
  workspaces(640,400);workspaces(800,600);meter_samples();drag_layout(640,400);drag_layout(800,600);
- task_manager();centers();
+ many_tasks(640,400);many_tasks(800,600);task_manager();centers();
  registration();
  desktop_parts();
  occlusion();document_history();shell_and_layout();four(640,400);four(800,600);launcher(640,400);launcher(800,600);notices();check(640,400);check(800,600);sessions(640,400);sessions(800,600);clients(640,400);clients(800,600);return 0;}

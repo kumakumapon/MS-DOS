@@ -118,7 +118,7 @@ static void edit_selected(void){
  if(!bitmap&&d->bytes>65536){message="Editor limit: 64 KiB";return;}
  int e=kg_document_window(d->name,work?0:1,bitmap);
  files_stats.error=e<0?-e:0;
- message=e<0?(e==-16?"Both slots in use: close a task":"Editor request rejected"):0;
+ message=e<0?(e==-16?"No free slot: close a task":"Editor request rejected"):0;
 }
 static void diagnostics(void){
  files_stats.focus=controls.focus-FILTER;files_stats.selected=list.selected;files_stats.entries=count;files_stats.matches=list.count;

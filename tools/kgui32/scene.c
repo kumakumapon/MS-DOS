@@ -128,8 +128,21 @@ void scene_window_store(Scene *s,GuiWindow *window,int *order,unsigned n){
  for(int i=0;i<s->slots+2;i++){window[i]=s->window[i];order[i]=s->order[i];}
  s->window=window;s->order=order;s->reserved_windows=n;
 }
+/* The same mapping drives drawing and hit testing. Skip closed windows,
+ * other desktops and secondary members of an application group. */
+static int task_button(const Scene *s,int i){
+ return s->window[i+2].open&&s->space_of[i]==s->space&&
+        (!s->task_group[i]||(s->task_group[i]&(1u<<i)));
+}
+int task_position(const Scene *s,int slot){
+ if(s->slots==dos_slots(s))return slot;
+ int n=0;
+ for(int i=0;i<slot;i++)n+=task_button(s,i);
+ return n;
+}
 int scene_task_step(const Scene *s){
- return s->dynamic?(s->width-300)/s->slots:s->slots==2?146:(s->width-300)/4;
+ int count=task_position(s,s->slots);
+ return count<=2?146:(s->width-300)/count;
 }
 static void raise_window(Scene *s,int id){
  for(int i=0;i<s->slots+1;i++)if(s->order[i]==id){
@@ -387,7 +400,7 @@ int scene_event(Scene *s,const GuiEvent *e){
  if(!down)return ACT_NONE;
  int exit_width=notice_button(s).x==280?120:72;
  if(inside((Rect){s->width-exit_width-8,3,exit_width,26},s->mx,s->my))return ACT_EXIT;
- int dos=s->dynamic?2:s->slots;
+ int dos=dos_slots(s);
  for(int i=0;i<dos;i++)if(inside((Rect){s->width-(dos==2?312:360)+i*(dos==2?92:56),3,dos==2?84:52,28},s->mx,s->my)){
   s->slot=i;scene_focus(s,i+2);return ACT_NEW;
  }
@@ -395,8 +408,9 @@ int scene_event(Scene *s,const GuiEvent *e){
   if(s->mx<146)scene_focus(s,0);else if(s->mx<220)scene_focus(s,1);
   else if(s->mx<300)scene_space(s,(s->mx-220)/40,0);
   else {
-   int step=scene_task_step(s),i=(s->mx-300)/step;
-   if(s->mx>=300&&i<s->slots&&(s->mx-300)%step<step-10&&s->window[i+2].open&&!(s->window[i+2].hidden&OTHER_SPACE)){
+   int step=scene_task_step(s),at=(s->mx-300)/step;
+   if((s->mx-300)%step>=step-4)return ACT_NONE;
+   for(int i=0;i<s->slots;i++)if(task_button(s,i)&&task_position(s,i)==at){
     unsigned group=s->task_group[i];
     if(!group)scene_focus(s,i+2);
     else if(group&(1u<<i)){
@@ -409,6 +423,7 @@ int scene_event(Scene *s,const GuiEvent *e){
      }
      scene_focus(s,next+2);
     }
+    break;
    }
   }
   return ACT_NONE;

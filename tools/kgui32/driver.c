@@ -261,8 +261,9 @@ static __attribute__((noinline)) int prepare_desktop(unsigned *profile){
  gui_startup_args=&args;
  if(loader_open()||!(loader_plan.features&16))return 4;
  const char *option=loader_args.arg[loader_args.argc-1];
- *profile=4;
+ *profile=K386_CAPACITY_AUTO;
  if(loader_args.argc>1&&option[0]=='/'&&option[1]&&!option[2]){
+  if(option[1]=='2')*profile=2;
   if(option[1]=='4')*profile=K386_CAPACITY_COMPACT4;
   if((option[1]&~32)=='N')*profile=K386_CAPACITY_DYNAMIC;
  }
@@ -294,14 +295,14 @@ int gui_main(void){
  int load=prepare_desktop(&profile);gui_startup_args=0;
  if(load){gui_record.error=load;goto cleanup;}
  manager=k386_probe();
- if(k386_capacity()==2&&(manager||profile!=4)){
+ if(k386_capacity()==2&&(manager||profile!=K386_CAPACITY_AUTO)){
   int error=k386_capacity_request(profile);
   if(!error)expanded_here=1;
-  else if(profile!=4){gui_record.error=error;goto cleanup;}
+  else if(profile!=K386_CAPACITY_AUTO){gui_record.error=error;goto cleanup;}
  }
  gfx_highcolor(1);gfx_start();started=1;
  if(gfx_colors()<256){gui_record.error=11;goto cleanup;}
- info=(GuiInfo){.magic=0x3149474b,.version=1,.size=sizeof info,.width=gfx_width(),.height=gfx_height(),.bpp=gfx_colors()>256?2:1,.features=1|GUI_VIDEO_MODES|(k386_dynamic()?GUI_VARIABLE_SLOTS:k386_capacity()==4?GUI_FOUR_SLOTS:0)};info.pitch=info.width*info.bpp;
+ info=(GuiInfo){.magic=0x3149474b,.version=1,.size=sizeof info,.width=gfx_width(),.height=gfx_height(),.bpp=gfx_colors()>256?2:1,.features=1|GUI_VIDEO_MODES|(k386_dynamic()?GUI_VARIABLE_SLOTS:0)|(k386_capacity()==4?GUI_FOUR_SLOTS:0)};info.pitch=info.width*info.bpp;
  for(unsigned i=0;i<16;i++)info.colors[i]=gfx_rgb(i);
  gui_record.width=info.width;gui_record.height=info.height;gui_record.bpp=info.bpp;gui_record.graphics=1;gui_record.ready=1;gui_performance.ready=1;
  if(kg_clients_start()){gui_record.error=12;goto cleanup;}

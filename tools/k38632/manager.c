@@ -218,17 +218,25 @@ void manager_publish(void){
 /* Capacity changes allocate only control state. Each owner acquires its own
  * XMS and page tables when it starts, based on the executable's resource plan. */
 int manager_capacity(unsigned key){
+ /* Preserve four mixed DOS/PM32 owners on large machines. A failed
+  * directory allocation leaves the original fixed profile usable. */
+ if(key==K386_CAPACITY_AUTO){
+  if(k32_extended.capacity!=2||k32_directory.capacity)return 5;
+  (void)manager_capacity(4);
+  int e=manager_capacity(K386_CAPACITY_DYNAMIC);
+  return k32_extended.capacity==4?0:e;
+ }
  if(key==K386_CAPACITY_DYNAMIC){
   if(k32_directory.capacity)return 0;
-  if(k32_extended.capacity!=2)return 5;
+  if(host_occupied()&~3u)return 5;
   unsigned seg=mem_alloc(sizeof(K386SlotRef)*K386_SLOT_LIMIT);
   if(!seg)return 8;
   int e=host_bank_start();if(e){mem_free(seg);return e;}
   directory_segment=seg;k32_directory.entries=(u32)seg*16;
   k32_directory.legacy=(u32)ds_segment*16+(unsigned)&k32_extended;
-  k32_directory.capacity=2;
+  k32_directory.capacity=k32_extended.capacity;
   k32_extended.directory=(unsigned)&k32_directory;
-  for(unsigned id=0;id<2;id++)pointers(id);
+  for(unsigned id=0;id<k32_directory.capacity;id++)pointers(id);
   return 0;
  }
  if(k32_directory.capacity){
@@ -242,10 +250,10 @@ int manager_capacity(unsigned key){
    return 0;
   }
   if(key!=2||(host_occupied()&~3u))return 5;
+  if(k32_extended.capacity==4&&(manager_v86_active(2)||manager_v86_active(3)))return 5;
   host_bank_close(k32_directory.capacity);
   mem_free(directory_segment);directory_segment=0;k32_directory.entries=0;
-  k32_directory.capacity=k32_extended.directory=0;resource_slots=2;
-  return 0;
+  k32_directory.capacity=k32_extended.directory=0;resource_slots=k32_extended.capacity;
  }
  unsigned compact=key==K386_CAPACITY_COMPACT4,n=compact?4:key;
  if(n==k32_extended.capacity)return 0;

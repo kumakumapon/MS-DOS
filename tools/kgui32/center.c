@@ -19,7 +19,7 @@ void shell_restore_settings(Scene *s,unsigned data){
 }
 
 Rect notice_button(const Scene *s){
- int compact=s->width==640&&!s->dynamic&&s->slots==4;
+ int compact=s->width==640&&dos_slots(s)==4;
  return (Rect){compact?s->width-128:280,2,44,28};
 }
 unsigned shell_unread(const Scene *s){

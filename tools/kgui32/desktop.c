@@ -995,7 +995,7 @@ int main(int argc,char **argv){
  views=initial_views;clients=initial_clients;
  gui_state.layers_magic=0x3257474b;gui_state.layers=(u32)children;gui_state.layers_stride=sizeof(ChildWindow);
  gui_state.cache_magic=0x3143474b;gui_state.layers_capacity=CHILD_LIMIT;gui_state.primary_frames=(u32)primary_frames;
- scene_init(&scene,info.width,info.height);scene.dynamic=!!(info.features&GUI_VARIABLE_SLOTS);scene_slots(&scene,info.features&GUI_FOUR_SLOTS?4:2);gui_state.x0=scene.window[0].r.x;gui_state.y0=scene.window[0].r.y;gui_state.x1=scene.window[1].r.x;gui_state.y1=scene.window[1].r.y;
+ scene_init(&scene,info.width,info.height);scene_slots(&scene,info.features&GUI_FOUR_SLOTS?4:2);if(info.features&GUI_VARIABLE_SLOTS)scene.dynamic=scene.slots;gui_state.x0=scene.window[0].r.x;gui_state.y0=scene.window[0].r.y;gui_state.x1=scene.window[1].r.x;gui_state.y1=scene.window[1].r.y;
  preferences.language=startup_japanese(argc,argv);
  K32Revision prefs_file;kg_preferences_load(&preferences,&prefs_file);
  if(argc>1&&equal(argv[1],"ja"))preferences.language=1;

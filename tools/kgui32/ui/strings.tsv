@@ -111,7 +111,7 @@ Select valid Shift-JIS text	正しいShift-JIS文書を選択
 Editor request pending	起動を待っています
 Editor limit: 64 KiB	文書は64 KiBまでです
 Editor request rejected	起動要求を受け付けません
-Both slots in use: close a task	実行枠が満杯です
+No free slot: close a task	実行枠が満杯です
 Cannot start Editor	エディターを起動できません
 Use 8.3 TXT / workspace unavailable	8.3形式のTXT名／領域を確認
 Workspace unavailable / Esc: cancel	作業用が使えません／Escで取消

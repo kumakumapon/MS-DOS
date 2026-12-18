@@ -135,7 +135,7 @@ static u32 view_address(unsigned id){
 unsigned k386_kind(unsigned id){
     if(!mixed||id>=capacity)return 0;
 #ifdef KGUI32_DYNAMIC_CLIENT
-    if(entries&&id>=2)return 1;
+    if(entries&&id>=word(__builtin_offsetof(K32Manager4,capacity)))return 1;
 #endif
     return word(__builtin_offsetof(K32Manager,kind)+id*2);
 }
