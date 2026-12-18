@@ -15,7 +15,8 @@ static u16 directory_segment,mixed_base;
 static unsigned ds_segment,legacy_segment,legacy_offset,resource_segment,resource_offset;
 static unsigned extension_segment,extension_offset;
 u32 manager_generation(unsigned id){return id<resource_slots?resource_usage(id)->generation:0;}
-static u32 seen_generation[4];
+static u32 seen_generation[6],third[6];
+static unsigned mixed_count(void){return third[0]?6:k32_extended.capacity;}
 static unsigned diagnostic_segment,diagnostic_offset;
 static unsigned preparing=K386_SLOT_LIMIT;
 int manager_staging(unsigned id){return preparing==id;}
@@ -23,8 +24,13 @@ static unsigned word(unsigned seg,unsigned at){return mem_get(seg,at)|(unsigned)
 static u32 longword(unsigned seg,unsigned at){return word(seg,at)|(u32)word(seg,at+2)<<16;}
 static void put(unsigned at,unsigned n){mem_put(legacy_segment,legacy_offset+at,n);mem_put(legacy_segment,legacy_offset+at+1,n>>8);}
 static u32 ticks(void){u8 h,m,l;do{__asm__ volatile("inb $0x5f,%0":"=a"(h));__asm__ volatile("inb $0x5d,%0":"=a"(m));__asm__ volatile("inb $0x5c,%0":"=a"(l));u8 a,b;__asm__ volatile("inb $0x5d,%0":"=a"(a));__asm__ volatile("inb $0x5f,%0":"=a"(b));if(a==m&&b==h)break;}while(1);return (u32)h<<16|(u32)m<<8|l;}
-static u32 view_address(unsigned id){return id<k32_extended.capacity?k32_extended.view[id]:host_task_address(id);}
-static unsigned kind(unsigned id){return id<k32_extended.capacity?k32_extended.kind[id]:K32_PM32;}
+static unsigned kind(unsigned id){
+ return id<k32_extended.capacity?k32_extended.kind[id]:(resource_usage(id)->reserved?K32_V86:K32_PM32);
+}
+static u32 view_address(unsigned id){
+ if(id<k32_extended.capacity)return k32_extended.view[id];
+ return kind(id)==K32_V86?third[id-4]:host_task_address(id);
+}
 static unsigned viewword(unsigned id,unsigned at){u32 p=view_address(id)+at;return word(p>>4,p&15);}
 static u32 viewlong(unsigned id,unsigned at){u32 p=view_address(id)+at;return longword(p>>4,p&15);}
 static int legacy(unsigned cmd,unsigned id,unsigned key,const char *path){
@@ -34,6 +40,7 @@ static int legacy(unsigned cmd,unsigned id,unsigned key,const char *path){
  unsigned a=id>=2||cmd==K386_CAPACITY?0xd38b:0xd386,b=1;__asm__ volatile("int $0x2f":"+a"(a),"+b"(b)::"ecx","edx","esi","edi","cc","memory");return word(legacy_segment,legacy_offset+14);
 }
 static u32 backend_pointer(unsigned field,unsigned id){
+ if(id>=4)return third[id-4+(field-__builtin_offsetof(K386Extended,view))/8];
  if(extension_segment){unsigned at=extension_offset+field+id*4;return longword(extension_segment,at);}
  if(id>=2)return 0;
  if(field==__builtin_offsetof(K386Extended,view))return (u32)legacy_segment*16+legacy_offset+__builtin_offsetof(K386Mailbox,view)+id*sizeof(K386View);
@@ -41,7 +48,7 @@ static u32 backend_pointer(unsigned field,unsigned id){
  return (u32)diagnostic_segment*16+diagnostic_offset+__builtin_offsetof(K386Diagnostics,frame)+id*sizeof(K386Frame);
 }
 int manager_v86_active(unsigned id){
- if(!legacy_segment||id>=k32_extended.capacity)return 0;
+ if(!legacy_segment||id>=mixed_count())return 0;
  u32 p=backend_pointer(__builtin_offsetof(K386Extended,view),id);if(!p)return 0;
  unsigned s=word(p>>4,p&15);return s==K386_RUNNING||s==K386_WAITING||s==K386_STOPPED;
 }
@@ -137,16 +144,18 @@ static int pm_image(const char *command){
 static int create(unsigned id,const char *path){
  if(host_occupied()&(1u<<id))return 5;
  int pm=pm_image(path),e;
- if(id>=k32_extended.capacity&&!pm)return 50;
+ if(id>=mixed_count()&&!pm)return 50;
  if(pm){
   for(unsigned i=0;i<128;i++){host_command[i]=path[i];if(!path[i])break;}host_command[127]=0;
   preparing=id;e=host_operate(id,K32_HOST_CREATE);preparing=K386_SLOT_LIMIT;
-  if(!e&&id<k32_extended.capacity){int old=legacy(K386_END,id,0,0);if(old){host_operate(id,K32_HOST_END);return old;}}
+  if(!e&&id<mixed_count()){int old=legacy(K386_END,id,0,0);if(old){host_operate(id,K32_HOST_END);return old;}}
  }
  else e=legacy(K386_CREATE,id,0,path);
  if(e)return e;
  if(id<k32_extended.capacity)k32_extended.kind[id]=pm?K32_PM32:K32_V86;
- resource_begin(id);pointers(id);usage(id);event(id,K386_EVENT_START,K386_REASON_NONE);return 0;
+ resource_begin(id);
+ if(id>=4)resource_usage(id)->reserved=!pm;
+ pointers(id);usage(id);event(id,K386_EVENT_START,K386_REASON_NONE);return 0;
 }
 static void poll(unsigned id){
  if(viewword(id,0)!=K386_WAITING)return;
@@ -217,6 +226,12 @@ void manager_publish(void){
 }
 /* Capacity changes allocate only control state. Each owner acquires its own
  * XMS and page tables when it starts, based on the executable's resource plan. */
+static int release_third(void){
+ if(manager_v86_active(4)||manager_v86_active(5))return 5;
+ int e=legacy(K386_CAPACITY,0,4,0);
+ if(!e)third[0]=0;
+ return e;
+}
 int manager_capacity(unsigned key){
  /* Preserve four mixed DOS/PM32 owners on large machines. A failed
   * directory allocation leaves the original fixed profile usable. */
@@ -240,6 +255,13 @@ int manager_capacity(unsigned key){
   return 0;
  }
  if(k32_directory.capacity){
+  if(key==K386_CAPACITY_DOS+1){
+   if(third[0])return 0;
+   if(k32_extended.capacity!=4||k32_directory.capacity<6)return 50;
+   int e=legacy(K386_CAPACITY,0,6,0);if(e)return e;
+   mem_copy(ds_segment,(unsigned)third,legacy_segment,legacy_offset+__builtin_offsetof(K386Mailbox,path),sizeof third);
+   return 0;
+  }
   if(key==K386_CAPACITY_DOS){
    if(k32_extended.capacity==4)return 0;
    if(k32_directory.capacity<4||!extension_segment)return 50;
@@ -255,6 +277,7 @@ int manager_capacity(unsigned key){
    if(keep<mixed_base||keep>=count)return 87;
    for(unsigned i=keep;i<count;i++)
     if(viewword(i,0)||(host_occupied()&(1u<<i))||manager_v86_active(i))return 5;
+   if(third[0]&&keep<6&&(keep==5||release_third()))return 5;
    if(keep<k32_extended.capacity){
     if(keep!=2)return 5;
     int e=legacy(K386_CAPACITY,2,2,0);if(e)return e;
@@ -293,6 +316,7 @@ int manager_capacity(unsigned key){
   if(key!=2||(host_occupied()&~3u))return 5;
   if(k32_extended.capacity==4&&(manager_v86_active(2)||manager_v86_active(3)))return 5;
   for(unsigned i=0;i<2;i++)if(host_slots[i].tables==host_dynamic_tables)return 5;
+  if(third[0]&&release_third())return 5;
   host_bank_close(k32_directory.capacity);
   mem_free(directory_segment);directory_segment=0;k32_directory.entries=0;
   k32_directory.capacity=k32_extended.directory=0;resource_slots=k32_extended.capacity;

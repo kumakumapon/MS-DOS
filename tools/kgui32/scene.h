@@ -73,8 +73,8 @@ void scene_init(Scene *,int,int);
 void scene_slots(Scene *,unsigned);
 void scene_trim(Scene *,unsigned);
 void scene_window_store(Scene *,GuiWindow *,int *,unsigned);
-/* dynamic holds the initial mixed DOS/PM32 count, or zero for fixed mode. */
-static inline int dos_slots(const Scene *s){return s->dynamic?(int)s->dynamic:s->slots;}
+/* dynamic tracks mixed slots (zero for fixed mode). The top bar has four shortcuts. */
+static inline int dos_slots(const Scene *s){return s->dynamic>4?4:s->dynamic?(int)s->dynamic:s->slots;}
 int task_position(const Scene *,int);
 int scene_task_step(const Scene *);
 int scene_event4(Scene *,const GuiEvent4 *);

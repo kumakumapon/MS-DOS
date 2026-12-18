@@ -52,6 +52,9 @@ static void draw_shell(void){
   }
   desktop_button((Rect){16,298,120,28},KU("New DOS D"),DESKTOP_BUTTON_SECONDARY);
   desktop_button((Rect){144,298,148,28},KU("Free RAM M"),DESKTOP_BUTTON_SECONDARY);
+  if(!scene.timeline&&desktop_status.free_kib!=~0u){
+   text(328,299,"XMS free (KiB)",ink());number(468,299,desktop_status.free_kib,ink());
+  }
   if(scene.timeline)text(328,299,"20 samples  ->  now",ink());
   text(328,67,"CPU %",ink());text(456,67,"KiB max",ink());number(522,67,scale,ink());
  }
@@ -228,6 +231,8 @@ static void update_status(const GuiEvent *event){
  if(!k32_call(GUI_STATUS,(u32)&next,sizeof next)&&
     (next.minutes!=desktop_status.minutes||next.date!=desktop_status.date||
      next.free_kib!=desktop_status.free_kib||next.volume!=desktop_status.volume)){
+  if(next.free_kib<1024&&desktop_status.free_kib>=1024&&!exit_pending)reclaim();
+  if(scene.shell_page==SHELL_TASKS)scene_damage(&scene,(Rect){320,298,260,28});
   desktop_status=next;scene_damage(&scene,status_rect);
  }
 }

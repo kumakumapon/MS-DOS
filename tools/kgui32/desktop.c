@@ -83,9 +83,10 @@ static GuiTaskSnapshot session_stage;
 static TaskMeter meters[K386_SLOT_LIMIT];
 static u32 task_memory[K386_SLOT_LIMIT],task_refresh;
 static int errors[K386_SLOT_LIMIT],editing[K386_SLOT_LIMIT],lengths[K386_SLOT_LIMIT];
-static GuiTerminalView terminals[4],terminal_stage;
-static KvCanvas *video_cache[4],*video_stage;
-static u32 video_generation[4],video_revision[4],video_valid[4];
+static GuiTerminalView terminals[4],terminal_stage,*extra_terminals;
+static GuiTerminalView *terminal_at(unsigned id){return id<4?terminals+id:extra_terminals+(id-4);}
+static KvCanvas *video_cache[6],*video_stage;
+static u32 video_generation[6],video_revision[6],video_valid[6];
 static u8 *video_pixels;
 static unsigned video_pixel_bytes;
 static u32 video_composed_slot,video_composed_revision,video_composed_generation,video_composed_phase;
@@ -269,15 +270,15 @@ static void refresh(void){
   }
   if(v->owned&&!v->kind&&v->generation!=views[id].generation)restore_app_layout(id,v->program);
   if(v->kind||!v->owned){terminal_valid[id]=0;}
-  else if(!terminal_valid[id]||terminals[id].generation!=v->generation||terminals[id].revision!=v->text_revision||terminals[id].state!=v->state){
+  else if(!terminal_valid[id]||terminal_at(id)->generation!=v->generation||terminal_at(id)->revision!=v->text_revision||terminal_at(id)->state!=v->state){
    terminal_stage=(GuiTerminalView){.version=2,.size=sizeof terminal_stage,.slot=id,.generation=v->generation};
    if(!k32_call(GUI_SNAPSHOT,(u32)&terminal_stage,sizeof terminal_stage)){
-    if(w->open&&!w->hidden)for(unsigned r=0;r<25;r++){int changed=!terminal_valid[id]||terminals[id].generation!=v->generation;
-     for(unsigned c=0;c<80&&!changed;c++){unsigned at=r*80+c;if(terminal_stage.codes[at]!=terminals[id].codes[at]||terminal_stage.attributes[at]!=terminals[id].attributes[at])changed=1;}
+    if(w->open&&!w->hidden)for(unsigned r=0;r<25;r++){int changed=!terminal_valid[id]||terminal_at(id)->generation!=v->generation;
+     for(unsigned c=0;c<80&&!changed;c++){unsigned at=r*80+c;if(terminal_stage.codes[at]!=terminal_at(id)->codes[at]||terminal_stage.attributes[at]!=terminal_at(id)->attributes[at])changed=1;}
      int row=(int)r-scene.scroll_y[id];
      if(changed&&row>=0&&row<(w->r.h-104)/line)scene_window_damage(&scene,id+2,(Rect){w->r.x+8,w->r.y+70+row*line,(w->r.w-16)/cell*cell,line});
     }
-    terminals[id]=terminal_stage;terminal_valid[id]=1;
+    (*terminal_at(id))=terminal_stage;terminal_valid[id]=1;
    }
   }
   if(w->open&&!w->hidden){
@@ -294,7 +295,7 @@ static void refresh(void){
     if(dirty)scene_window_damage(&scene,id+2,(Rect){w->r.x+8,w->r.y+70+row*line,cols*cell,line});
    }
   }
-  if(id<4)refresh_video(id,v);
+  if(id<6)refresh_video(id,v);
   views[id]=*v;refresh_graphical(id);if(following[id]){follow_cursor(id);following[id]--;}
  }
  for(int i=0;i<scene.slots;i++){
@@ -584,7 +585,7 @@ static void terminal(unsigned id,int x,int y,int width,int height){
  GuiSessionView *v=&views[id];
  const char *names[]={"Run","Stop","Resume","End","Again"};
  for(int i=0;i<5;i++)terminal_button(id,i+1,x+8+i*task_step(width),y+36,task_step(width)-4,names[i]);
- KvCanvas *video=id<4&&video_generation[id]==v->generation?video_cache[id]:0;
+ KvCanvas *video=id<6&&video_generation[id]==v->generation?video_cache[id]:0;
  int scale=preferences.large&&(!video||!(video->meta.flags&KV_GRAPH))?2:1;
  int cell=8*scale,line_height=16*scale,cols=(width-16)/cell,rows=(height-104)/line_height;
  box(x+8,y+70,cols*cell,rows*line_height,terminal_valid[id]&&!v->kind?rgb(0,0,0):color(0));
@@ -598,11 +599,11 @@ static void terminal(unsigned id,int x,int y,int width,int height){
  if(video&&clip.w&&clip.h)terminal_video(id,area);
  for(int row=(clip.y-area.y)/line_height;!video&&clip.w&&clip.h&&row<rows&&area.y+row*line_height<clip.y+clip.h;row++){
   int rr=row+scene.scroll_y[id];if(rr>=25)break;
-  if(terminal_valid[id]&&terminals[id].generation==v->generation&&!v->kind){
-   const u16 *codes=terminals[id].codes+rr*80;
+  if(terminal_valid[id]&&terminal_at(id)->generation==v->generation&&!v->kind){
+   const u16 *codes=terminal_at(id)->codes+rr*80;
    u16 row_glyphs[80];u8 row_halves[80];k98_row(codes,row_glyphs,row_halves);
    for(int col=0;col<cols&&col+scene.scroll_x[id]<80;col++){
-    unsigned at=col+scene.scroll_x[id],half=row_halves[at],code=row_glyphs[at],attr=terminals[id].attributes[rr*80+at];
+    unsigned at=col+scene.scroll_x[id],half=row_halves[at],code=row_glyphs[at],attr=terminal_at(id)->attributes[rr*80+at];
     if(code==' '&&!(attr&28))continue;
     const u8 *bitmap=kt_video_gaiji(0,codes[at-half]);
     if(!bitmap)bitmap=code>=32&&code<=126?font+(code-32)*16:glyph(code);
@@ -625,7 +626,7 @@ static void terminal(unsigned id,int x,int y,int width,int height){
   else text(x+8,y+70+row*line_height,line,color(7));
  }
  if(!video&&v->owned&&(v->state==1||v->state==2)&&scene.active==(int)id+2){
-  unsigned half=0,code=32;if(terminal_valid[id]&&v->row<25&&v->column<80)code=k98_glyph(terminals[id].codes+v->row*80,v->column,&half);
+  unsigned half=0,code=32;if(terminal_valid[id]&&v->row<25&&v->column<80)code=k98_glyph(terminal_at(id)->codes+v->row*80,v->column,&half);
   box(x+8+((int)v->column-(int)half-scene.scroll_x[id])*cell,y+70+14*scale+((int)v->row-scene.scroll_y[id])*line_height,code>255?2*cell:cell,2*scale,color(6));
  }
  clip=before;
@@ -1075,7 +1076,7 @@ int main(int argc,char **argv){
       unsigned cursor=(m->text_cursor-m->text_start)&4095,row=cursor/m->text_pitch,col=cursor%m->text_pitch;
       if(row<m->rows&&col<m->columns)scene_window_damage(&scene,id+2,(Rect){r.x+8+(int)(col*dw/m->columns),r.y+70+(int)(row*dh/m->rows),dw/(int)m->columns+2,dh/(int)m->rows+2});
      }
-    }else {unsigned blink=0;for(unsigned i=0;i<2000;i++)if(terminals[id].attributes[i]&2){blink=1;break;}
+    }else {unsigned blink=0;for(unsigned i=0;i<2000;i++)if(terminal_at(id)->attributes[i]&2){blink=1;break;}
      if(blink)scene_window_damage(&scene,id+2,scene.window[id+2].r);
     }
    }
