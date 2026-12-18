@@ -15,7 +15,12 @@ BX=1 dispatches the bounded command. Command 15 accepts 010Ah for automatic grow
 4 for a mixed bank when sufficient XMS is available, 0104h for a fixed
 four-slot bank, 0108h for dynamic mode and 0109h to add a PM32 slot.
 In dynamic mode 010Bh enables V86 on slots 3 and 4 after their PM32
-views exist. 0120h + count retains a prefix of the directory. The host
+views exist. 010Ch adds slots 5 and 6 under the same conditions. D38B
+and K32MUX02 still publish at most four entries. For the third pair
+the host reads six private addresses from the capacity reply (views,
+usage records and frames). K32MUX03 publishes each live view as usual.
+For slots beyond the legacy table, usage.reserved is 1 for V86 and
+0 for PM32. 0120h + count retains a prefix of the directory. The host
 checks every removed slot before freeing any storage.
 Invalid capacities fail 87, insufficient XMS or conventional RAM fail 8, and
 shrinking occupied extra slots fails 5. Standard applications declare a heap budget, so a PM32 owner takes its real
@@ -67,10 +72,14 @@ The default two-slot layout retains its existing coordinates.
 Normal 16 MiB and 32 MiB boots create a directory with two or four mixed
 slots respectively. The launcher, Files and session restoration reuse a
 free slot before growing. In Task manager, New DOS (D) launches KSH in
-the first available mixed slot. At 16 MiB it can enable a second pair on
-demand, subject to conventional RAM and XMS. The first four positions are
+the first available mixed slot. The first six positions can be enabled
+in pairs on demand, subject to conventional RAM and XMS. The first
+four have top bar shortcuts. Use Task manager for slots 5 and 6. All six are
 shared with PM32. A running or suspended owner cannot be displaced.
 
+The live task view reports free XMS and per-task allocations in KiB.
+Crossing below 1024 KiB free triggers a single cleanup. Desktop heap
+allocation failures also evict redraw caches before retrying.
 Free RAM (M) discards redraw caches and video scratch storage, returns
 unused window tables to inline storage when possible and releases empty
 trailing client pages and host views. Closing the last session also

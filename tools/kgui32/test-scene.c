@@ -428,6 +428,10 @@ static void many_tasks(int width,int height){
  assert(seen==1023);
  assert(shell_key(&s,&(GuiEvent){.type=GUI_KEY,.key='D'})==ACT_MORE_DOS&&!s.shell_page);
  scene_slots(&s,13);assert(s.slots==13&&s.order[0]==14);
+ s.dynamic=6;scene_trim(&s,6);
+ assert(s.dynamic==6&&dos_slots(&s)==4);
+ shell_tasks(&s);tap_shell(&s,80,280);assert(s.active==7);
+ scene_close(&s,7);scene_trim(&s,4);assert(s.dynamic==4);
 }
 static void task_manager(void){
  Scene s;scene_init(&s,640,400);

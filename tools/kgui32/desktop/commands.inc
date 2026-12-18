@@ -133,7 +133,7 @@ static void reclaim(void){
  unsigned base=info.features&GUI_FOUR_SLOTS?4:2,keep=scene.slots;
  if(scene.dynamic){
   while(keep>base&&!views[keep-1].state&&!scene.window[keep+1].open&&!clients[keep-1].token)keep--;
-  if(keep==3&&scene.dynamic==4)keep=4;
+  if(keep<scene.dynamic&&keep%2)keep++;
   if(keep<(unsigned)scene.slots&&k32_call(GUI_CAPACITY,3,keep)==(int)keep){
    for(i=keep;i<(unsigned)scene.slots;i++){
     views[i]=(GuiSessionView){0};clients[i]=(KgRequest){0};
@@ -142,6 +142,10 @@ static void reclaim(void){
    }
    scene_trim(&scene,keep);
   }
+ }
+ if(scene.dynamic<6&&extra_terminals){
+  discard_video(4);discard_video(5);
+  k32_free(extra_terminals);extra_terminals=0;terminal_valid[4]=terminal_valid[5]=0;
  }
  if(scene.slots<=4&&scene.window!=scene.inline_window){
   GuiWindow *old=scene.window;
@@ -159,12 +163,15 @@ static void action(int act){
  if(act==ACT_RECLAIM){refresh();reclaim();return;}
  if(act==ACT_MORE_DOS){
   refresh();
-  unsigned n=dos_slots(&scene);
-  for(id=0;id<4;id++)if(id>=(unsigned)scene.slots||(!views[id].state&&!scene.window[id+2].open))break;
-  if(id==4||(id>=n&&!scene.dynamic)){scene_notice_set(&scene,GN_SLOTS_FULL);return;}
-  if(id>=n){
-   if(k32_call(GUI_CAPACITY,2,0)<0){scene_notice_set(&scene,GN_NO_MEMORY);return;}
-   scene.dynamic=4;refresh();scene_damage(&scene,(Rect){0,0,info.width,info.height});
+  unsigned n=scene.dynamic?scene.dynamic:(unsigned)scene.slots;
+  for(id=0;id<6;id++)if(id>=(unsigned)scene.slots||(!views[id].state&&!scene.window[id+2].open&&!clients[id].token))break;
+  if(id==6||(id>=n&&!scene.dynamic)){scene_notice_set(&scene,GN_SLOTS_FULL);return;}
+  while(id>=n){
+   if(n==4&&!extra_terminals)extra_terminals=desktop_alloc(2*sizeof *extra_terminals);
+   if((n==4&&!extra_terminals)||reserve_windows(n+2)||k32_call(GUI_CAPACITY,n==4?4:2,0)<0){
+    reclaim();scene_notice_set(&scene,GN_NO_MEMORY);return;
+   }
+   scene.dynamic=n+=2;refresh();scene_damage(&scene,(Rect){0,0,info.width,info.height});
   }
   scene.slot=id;scene_focus(&scene,id+2);act=ACT_NEW;
  }
