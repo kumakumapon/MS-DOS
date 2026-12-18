@@ -6,14 +6,14 @@ static Rect child_damage(Rect r){
  return r;
 }
 static ChildWindow *find_child(unsigned id,unsigned owner){
- if(id)for(unsigned i=0;i<CHILD_LIMIT;i++)if(children[i].id==id&&children[i].owner==owner)return &children[i];
+ if(id)for(unsigned i=0;i<child_capacity;i++)if(children[i].id==id&&children[i].owner==owner)return &children[i];
  return 0;
 }
 static Rect locate_child(const ChildWindow *w){
  return child_bounds(&scene.window[w->owner+2],w->relative,info.width,info.height);
 }
 static void sync_children(void){
- for(unsigned i=0;i<CHILD_LIMIT;i++)if(children[i].id){
+ for(unsigned i=0;i<child_capacity;i++)if(children[i].id){
   ChildWindow *w=&children[i];
   Rect next=locate_child(w);
   if(!same_rect(w->bounds,next)||layers_active!=scene.active){
@@ -39,7 +39,7 @@ static void destroy_child(ChildWindow *w){
 }
 static void drop_child_owner(unsigned owner){
  document_titles[owner][0]=0;
- for(unsigned i=0;i<CHILD_LIMIT;i++)if(children[i].id&&children[i].owner==owner)destroy_child(&children[i]);
+ for(unsigned i=0;i<child_capacity;i++)if(children[i].id&&children[i].owner==owner)destroy_child(&children[i]);
  drop_canvas(&canvas_cache[owner]);
  drop_frame(&primary_frames[owner]);
 }
@@ -52,19 +52,41 @@ static int window_spec(const KgWindowSpec *spec){
     spec->height<child_min_height(spec->kind)||spec->height>info.height-80-CHILD_TITLE-CHILD_BORDER)return -22;
  return 0;
 }
+/* Grow the child records, caches and paint scratch together. No child
+ * pointer survives a dispatch: capture and focus store window IDs. */
+static ChildWindow *grow_children(void){
+ unsigned n=child_capacity*2;
+ if(n>K386_SLOT_LIMIT*CHILD_PER_OWNER)return 0;
+ ChildWindow *rows=desktop_alloc(n*sizeof *rows+(K386_SLOT_LIMIT+n)*sizeof(CanvasCache)
+                                  +(K386_SLOT_LIMIT+2+n)*sizeof(PaintLayer));
+ if(!rows)return 0;
+ CanvasCache *cache=(CanvasCache *)(rows+n);
+ kg_transport_copy(rows,children,child_capacity*sizeof *rows);
+ kg_transport_copy(cache,canvas_cache,CANVAS_CACHE_COUNT*sizeof *cache);
+ for(unsigned i=child_capacity;i<n;i++){
+  rows[i]=(ChildWindow){0};cache[K386_SLOT_LIMIT+i]=(CanvasCache){0};
+ }
+ ChildWindow *old=children,*first=rows+child_capacity;
+ children=rows;canvas_cache=cache;paint_layers=(PaintLayer *)(cache+K386_SLOT_LIMIT+n);
+ child_capacity=n;
+ gui_state.layers=(u32)rows;gui_state.layers_capacity=n;
+ if(old!=inline_children)k32_free(old);
+ return first;
+}
 static int configure_child(unsigned owner,const KgV2Header *r,const KgWindowSpec *spec){
  int e=window_spec(spec);if(e)return e;
  ChildWindow *w=find_child(r->window,owner);
  if(r->op==KG_WINDOW_CREATE){
   unsigned count=0;ChildWindow *free=0;
-  for(unsigned i=0;i<CHILD_LIMIT;i++){
+  for(unsigned i=0;i<child_capacity;i++){
    ChildWindow *q=&children[i];
    if(!q->id){if(!free)free=q;continue;}
    if(q->owner!=owner)continue;
    count++;
    if(q->kind==spec->kind&&(q->kind==KG_WINDOW_DIALOG||q->kind==KG_WINDOW_POPUP))return -16;
   }
-  if(!free||count>=CHILD_PER_OWNER)return -28;
+  if(count>=CHILD_PER_OWNER)return -28;
+  if(!free&&!(free=grow_children()))return -8;
   w=free;
   if(++scene.window_serial>0x7fffffffu)scene.window_serial=3;
   w->id=scene.window_serial;w->owner=owner;w->generation=views[owner].generation;w->token=clients[owner].token;w->kind=spec->kind;

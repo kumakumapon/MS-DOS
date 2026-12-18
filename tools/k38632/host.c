@@ -37,7 +37,9 @@ static void put(unsigned n,u32 x){*(u32 *)(results+n)=x;}
 static void copy(void *to,const void *from,unsigned n){u8 *d=to;const u8 *s=from;for(unsigned i=0;i<n;i++)d[i]=s[i];}
 static u32 ticks(void){u8 h,m,l,a,b;do{__asm__ volatile("inb $0x5f,%0":"=a"(h));__asm__ volatile("inb $0x5d,%0":"=a"(m));__asm__ volatile("inb $0x5c,%0":"=a"(l));__asm__ volatile("inb $0x5d,%0":"=a"(a));__asm__ volatile("inb $0x5f,%0":"=a"(b));}while(h!=b||m!=a);return (u32)h<<16|(u32)m<<8|l;}
 void host_physical32(u32 at,u32 value){for(unsigned i=0;i<4;i++)mem_put(at>>4,(at&15)+i,value>>(i*8));}
-static int dynamic_slot(unsigned id){return id>=2&&host_dynamic_tables;}
+/* A resident owner may predate the GUI directory. Only restore from
+ * XMS when this owner actually acquired the shared table area. */
+static int dynamic_slot(unsigned id){return host_dynamic_tables&&slots[id].tables==host_dynamic_tables;}
 static u32 table_address(unsigned segment){return ((u32)segment*16+4095)&~4095u;}
 static unsigned xms_state(unsigned function,unsigned d){
  unsigned a=function;
@@ -125,7 +127,9 @@ int host_write(const void *buffer,unsigned n){
 }
 static int create(unsigned id){
  if(slots[id].state||(manager_v86_active(id)&&!manager_staging(id)))return 5;
- unsigned expanded=dynamic_slot(id);
+ /* Four mixed slots reserve a second V86 bank. Stage all new PM32
+  * owners in that profile to leave enough DOS memory for growth. */
+ unsigned expanded=host_dynamic_tables&&(id>=2||k32_extended.capacity==4);
  unsigned snapshot=expanded?xms_state(0x0900,(task_bytes+12288+1023)>>10):mem_alloc(task_bytes);
  unsigned tables=expanded?host_dynamic_tables:mem_alloc(16384);
  if(!snapshot||!tables){if(!expanded){mem_free(snapshot);mem_free(tables);}return 8;}

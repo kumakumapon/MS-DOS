@@ -40,7 +40,7 @@ static void client_mouse(const GuiEvent *e){
 static unsigned child_level(const ChildWindow *w){return w->kind==KG_WINDOW_TOOLTIP?2:w->kind-1;}
 static ChildWindow *top_child(unsigned owner,unsigned kind,int x,int y,int hit){
  ChildWindow *top=0;
- for(unsigned i=0;i<CHILD_LIMIT;i++){
+ for(unsigned i=0;i<child_capacity;i++){
   ChildWindow *w=&children[i];
   if(!w->id||w->owner!=owner||!w->bounds.w||w->kind==KG_WINDOW_TOOLTIP||
      (kind&&w->kind!=kind)||(hit&&!point_in(w->bounds,x,y)))continue;

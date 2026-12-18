@@ -63,7 +63,12 @@ The default two-slot layout retains its existing coordinates.
 
 Normal 16 MiB and 32 MiB boots create a directory with two or four mixed
 slots respectively. The launcher, Files and session restoration reuse a
-free slot before growing to at most 12. Only the initial slots accept DOS.
+free slot before growing. Only the initial slots accept DOS.
+The K32MUX03 reference table starts with the mixed slots and doubles at
+capacity boundaries. Re-read the entries pointer after growth. The generation
+is the process ID for a live owner. Always check it after reusing a slot.
+The current runnable and ownership masks encode 32 positions across both
+workspaces. Available DOS memory, XMS and application heaps can bind earlier.
 The taskbar packs groups on the current workspace when the table grows.
 The top counter opens the task manager across workspaces. The counter
 shows occupied and allocated slots, not a launch limit.
@@ -79,7 +84,7 @@ INT 2Fh/D39Dh (BX=0, AX=39DDh, ES:DI) discovers the 24-byte `K32MUX03`
 directory. It publishes the live count and limit, a pointer to the array of
 view and usage pointers, and a pointer to the `K32MUX02` command mailbox.
 BX=1 dispatches on-demand slots through that mailbox. The previous producers
-still describe the original pairs. Each PM32 slot from the third onward in dynamic mode owns its application
+still describe the original pairs. In dynamic mode each newly created PM32 owner in the four-mixed-slot profile (or from the third slot in the two-mixed-slot profile) owns its application
 XMS block, a saved task context and three pages of saved page tables in XMS.
 The scheduler restores those tables into a shared conventional-memory working
 area before running that task. Only that task's private mapping is active.

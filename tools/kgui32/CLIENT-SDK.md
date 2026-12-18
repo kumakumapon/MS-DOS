@@ -246,8 +246,10 @@ Check `KG_CAP_WINDOWS` and `KG_CAP_DRAW_V2` after `kg_open`. `KgWindowSpec`
 defines the title, client size and position relative to the primary window.
 `kg_window_create` returns a positive window ID. Use that ID with
 `kg_window_set` to update its title and geometry and with `kg_window_destroy`
-to close it. Each app can open four secondary windows. The desktop can hold
-twelve across all running apps.
+to close it. Each app can open four secondary windows. The desktop grows the shared
+child table from two entries on demand, up to four per scheduler position.
+Window IDs, generation and token remain stable when records move. A failed
+allocation returns -8 without discarding the previous table.
 
 Ordinary secondary windows accept focus and can be dragged or resized. A
 dialog blocks input to its owner's other windows. A popup closes on an outside
