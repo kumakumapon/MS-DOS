@@ -112,6 +112,31 @@ int kg_clients_grow(void){
  mem_fill(page,0,4096,0);client_page[id]=page;
  return id+1;
 }
+static int trim_clients(unsigned keep){
+ unsigned count=k386_capacity();
+ if(keep<base_slots||keep>=count)return -22;
+ int e=k386_capacity_request(K386_CAPACITY_TRIM+keep);
+ if(e)return -e;
+ for(unsigned i=keep;i<count;i++){
+  mem_free(client_page[i]);client_page[i]=0;owned[i]=owned_generation[i]=0;
+  client=(KgClient){0};publish(i);
+ }
+ return keep;
+}
+int kg_clients_capacity(unsigned op,unsigned keep){
+ if(!op&&!keep)return k386_capacity();
+ if(!arena||!k386_dynamic())return -16;
+ if(op==3)return trim_clients(keep);
+ if(keep)return -22;
+ if(op==1)return kg_clients_grow();
+ if(op!=2)return -22;
+ unsigned before=k386_capacity();
+ int e=0;
+ while(k386_capacity()<4)if((e=kg_clients_grow())<0)break;
+ if(e>=0)e=-k386_capacity_request(K386_CAPACITY_DOS);
+ if(e<0&&k386_capacity()>before)trim_clients(before);
+ return e;
+}
 void kg_clients_close(void){
  kg_process_tick();
  if(installed){unsigned a=0x252f,d=kg_old_vector&65535,seg=kg_old_vector>>16;

@@ -32,8 +32,11 @@ int host_bank_grow(unsigned id){
  return 0;
 }
 
+void host_bank_trim(unsigned first,unsigned count){
+ for(unsigned id=first;id<count;id++){mem_free(expanded[id-2]);expanded[id-2]=0;}
+}
 void host_bank_close(unsigned count){
- for(unsigned id=2;id<count;id++){mem_free(expanded[id-2]);expanded[id-2]=0;}
+ host_bank_trim(2,count);
  mem_free(host_dynamic_tables);host_dynamic_tables=0;
 }
 

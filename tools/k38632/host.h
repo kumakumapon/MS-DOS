@@ -19,6 +19,7 @@ int host_operate(unsigned,unsigned);
 int host_bank_capacity(unsigned);
 int host_bank_grow(unsigned);
 int host_bank_start(void);
+void host_bank_trim(unsigned,unsigned);
 void host_bank_close(unsigned);
 u32 host_task_address(unsigned);
 void host_task_read(unsigned,unsigned,void *,unsigned);

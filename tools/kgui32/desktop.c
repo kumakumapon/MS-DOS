@@ -179,9 +179,15 @@ static void invalidate_owner(unsigned owner){
  canvas_cache[owner].dirty=1;
  for(unsigned i=0;i<child_capacity;i++)if(children[i].id&&children[i].owner==owner)canvas_cache[K386_SLOT_LIMIT+i].dirty=1;
 }
+static int free_video_scratch(void){
+ if(!video_stage&&!video_pixels)return 0;
+ if(video_stage){k32_free(video_stage);video_stage=0;}
+ if(video_pixels){k32_free(video_pixels);video_pixels=0;video_pixel_bytes=0;video_composed_slot=~0u;}
+ return 1;
+}
 static void *desktop_alloc(unsigned bytes){
  void *p;
- while(!(p=k32_alloc(bytes))&&evict_canvas()){}
+ while(!(p=k32_alloc(bytes))&&(evict_canvas()||free_video_scratch())){}
  return p;
 }
 static int equal(const char *,const char *);
@@ -534,7 +540,7 @@ static void terminal_video(unsigned id,Rect area){
  if(!w||w>640||!h||h>400||!m->columns||!m->rows)return;
  if(video_composed_slot!=id||video_composed_revision!=video_revision[id]||video_composed_generation!=video_generation[id]||video_composed_phase!=terminal_phase){
   if(!video_pixels||video_pixel_bytes<w*h){
-   if(video_pixels)k32_free(video_pixels);
+   if(video_pixels){k32_free(video_pixels);video_pixels=0;}
    video_pixels=desktop_alloc(w*h);video_pixel_bytes=video_pixels?w*h:0;video_composed_slot=~0u;
   }
   if(!video_pixels)return;
@@ -1134,7 +1140,14 @@ int main(int argc,char **argv){
    unsigned id=scene.slot;scene.window[id+2].open=1;scene_focus(&scene,id+2);
    KgEvent q={.type=KG_QUIT,.key=1};if(!client_event(id,&q)){close_generation[id]=views[id].generation;close_token[id]=clients[id].token;close_cancel[id]=clients[id].event.key;}else scene_notice_set(&scene,GN_SESSION_FAILED);act=ACT_NONE;
   }
-  action(act);if(event.type==GUI_TIMER)refresh();
+  action(act);if(event.type==GUI_TIMER){
+   refresh();
+   if(!exit_pending&&scene.dynamic&&scene.slots>(info.features&GUI_FOUR_SLOTS?4:2)){
+    int i=0;
+    while(i<scene.slots&&!views[i].state&&!scene.window[i+2].open)i++;
+    if(i==scene.slots)reclaim();
+   }
+  }
   process_mailboxes();
   update_status(&event);
   if(exit_pending){

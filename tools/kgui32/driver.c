@@ -56,7 +56,7 @@ static u32 last_schedule,last_timer;
 static unsigned expanded_here,alt_f4_down;
 unsigned manager,owned[K386_SLOT_LIMIT],session_focus;u32 owned_generation[K386_SLOT_LIMIT];
 extern int gui_video_read(u32,unsigned);
-extern int gui_session(u32,unsigned),gui_snapshot(u32,unsigned),kg_clients_start(void),kg_clients_grow(void),kg_clients_snapshot(u32,unsigned),kg_clients_event(u32,unsigned);
+extern int gui_session(u32,unsigned),gui_snapshot(u32,unsigned),kg_clients_start(void),kg_clients_capacity(unsigned,unsigned),kg_clients_snapshot(u32,unsigned),kg_clients_event(u32,unsigned);
 extern int kg_clients_surface_ack(u32,unsigned);
 extern void kg_clients_close(void),kg_clients_tick(void),kg_process_tick(void);
 static Mouse previous;
@@ -240,7 +240,7 @@ static int dispatch(void){
   error=(b&65535)>=info.width||(b>>16)>=info.height?-22:0;
   if(!error)gfx_cursor_overlay(b,c);
   break;
- case GUI_CAPACITY:error=b>1||c?-22:b?kg_clients_grow():(int)k386_capacity();break;
+ case GUI_CAPACITY:error=kg_clients_capacity(b,c);break;
  case GUI_DISK_ACTIVITY:{
   unsigned ax=0xd39f,activity=0;
   if(b||c){error=-22;break;}

@@ -4,8 +4,9 @@
 
 KGUI32 is an original PC-98 desktop foundation. Its GUI executes in 32-bit
 protected mode without starting KDESK. KDESK and the original MS-DOS kernel
-remain available. Welcome/System share the desktop with two owned DOS/PM32
-text-session windows. Window composition, focus, resizing, viewport scrolling
+remain available. Welcome/System share the desktop with DOS/PM32
+text-session windows. Tap the top slot counter for New DOS (D) or
+Free RAM (M). See [CAPACITY.md](CAPACITY.md) for mixed slots and reclamation. Window composition, focus, resizing, viewport scrolling
 and input routing execute in the CPL3 GUI. The first graphical-client SDK and separate calculator/clock EXEs are
 available through the Welcome launcher. See [CLIENT-SDK.md](CLIENT-SDK.md)
 and [SESSIONS.md](SESSIONS.md) for the client and text-session contracts.

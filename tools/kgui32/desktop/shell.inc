@@ -50,6 +50,8 @@ static void draw_shell(void){
    if(scene.timeline)for(unsigned k=0;k<meters[j].count;k++)
     if(meters[j].memory[k]>scale)scale=meters[j].memory[k];
   }
+  desktop_button((Rect){16,298,120,28},KU("New DOS D"),DESKTOP_BUTTON_SECONDARY);
+  desktop_button((Rect){144,298,148,28},KU("Free RAM M"),DESKTOP_BUTTON_SECONDARY);
   if(scene.timeline)text(328,299,"20 samples  ->  now",ink());
   text(328,67,"CPU %",ink());text(456,67,"KiB max",ink());number(522,67,scale,ink());
  }

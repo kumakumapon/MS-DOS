@@ -6,7 +6,7 @@ static const char *const menu_items[] = {
 };
 
 Rect shell_button(void){return (Rect){8,3,80,26};}
-Rect shell_panel(const Scene *s){return (Rect){8,34,s->shell_page==SHELL_TASKS?584:312,284};}
+Rect shell_panel(const Scene *s){return (Rect){8,34,s->shell_page==SHELL_TASKS?584:312,s->shell_page==SHELL_TASKS?298:284};}
 Rect shell_close(const Scene *s){
  Rect r=shell_panel(s);return (Rect){r.x+r.w-36,r.y,36,26};
 }
@@ -219,6 +219,8 @@ int shell_key(Scene *s,const GuiEvent *e){
    s->shell_top=s->shell_selected=page*SHELL_ROWS;
    scene_damage(s,shell_panel(s));return ACT_NOTICE_INPUT;
   }
+  if(upper(e->key)=='M')return ACT_RECLAIM;
+  if(upper(e->key)=='D'){open_page(s,SHELL_CLOSED);return ACT_MORE_DOS;}
   if(upper(e->key)=='H')return toggle_timeline(s);
   if(upper(e->key)=='T')return ACT_START;
   if(upper(e->key)=='S')return ACT_STOP;
@@ -272,6 +274,8 @@ int shell_mouse(Scene *s,const GuiEvent *e,int down){
   open_page(s,SHELL_DESKTOP);return ACT_NOTICE_INPUT;
  }
  if(s->shell_page==SHELL_TASKS){
+  if(inside((Rect){16,298,120,28},e->x,e->y)){open_page(s,SHELL_CLOSED);return ACT_MORE_DOS;}
+  if(inside((Rect){144,298,148,28},e->x,e->y))return ACT_RECLAIM;
   if(inside((Rect){156,34,132,26},e->x,e->y))return toggle_timeline(s);
   if(inside((Rect){320,34,110,26},e->x,e->y))return ACT_START;
   if(inside((Rect){438,34,102,26},e->x,e->y))return ACT_STOP;

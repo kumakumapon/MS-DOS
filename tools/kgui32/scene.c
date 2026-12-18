@@ -124,6 +124,18 @@ void scene_slots(Scene *s,unsigned n){
   32+(int)i*8,40+(int)i*8,s->width>688?656:s->width-32,s->height>576?496:s->height-80}};
  s->slots=n;
 }
+/* Only empty trailing slots may leave the directory. Filter Z order
+ * without renumbering any surviving process or window. */
+void scene_trim(Scene *s,unsigned keep){
+ if(!s->dynamic||keep<2||keep>=(unsigned)s->slots)return;
+ unsigned n=0;
+ for(int i=0;i<s->slots+2;i++)if(s->order[i]<(int)keep+2)s->order[n++]=s->order[i];
+ if(s->active>=(int)keep+2)s->active=0;
+ if(s->slot>=(int)keep)s->slot=0;
+ if(s->shell_page==SHELL_TASKS&&s->shell_selected>=keep)s->shell_top=s->shell_selected=0;
+ s->slots=keep;
+ if(s->dynamic>keep)s->dynamic=keep;
+}
 void scene_window_store(Scene *s,GuiWindow *window,int *order,unsigned n){
  for(int i=0;i<s->slots+2;i++){window[i]=s->window[i];order[i]=s->order[i];}
  s->window=window;s->order=order;s->reserved_windows=n;

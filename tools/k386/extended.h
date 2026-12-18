@@ -6,6 +6,8 @@
 #define K386_CAPACITY_DYNAMIC 0x108u
 #define K386_CAPACITY_GROW 0x109u
 #define K386_CAPACITY_AUTO 0x10au
+#define K386_CAPACITY_DOS 0x10bu
+#define K386_CAPACITY_TRIM 0x120u /* add number of slots to retain */
 /* The scheduler and ownership ABI carry one unsigned ready mask. */
 enum { K386_SLOT_LIMIT=sizeof(unsigned)*8 };
 /* The D392 command mailbox remains the control envelope. D39D also exposes
