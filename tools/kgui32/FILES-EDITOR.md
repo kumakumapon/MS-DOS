@@ -15,10 +15,9 @@ The list/preview shows at most 18 rows so all controls fit the 40-command frame.
 
 Editor receives the root/work namespace and filename. Work documents use the
 existing revision-checked save path; root documents require Save As into Work.
-The desktop still has two application slots. If the peer is running, waiting or
-stopped, Files displays “Both slots in use: close a task”. An existing Editor,
-including unsaved text and undo history, is preserved. Close it explicitly or
-save the document and end the task before opening another document from Files.
+Files can request an additional PM32 slot when all existing slots are busy.
+A refused request leaves the other owners, including unsaved text and undo
+history, intact. If the desktop reaches its limit, save the document and end the task before opening another document from Files.
 
 ## Broker contract
 
@@ -52,5 +51,4 @@ queued/duplicate requests, close cancellation, occupied peers and fixed launches
 large/binary rejection, read-only root Save As and FD Work fallback. Exported
 FAT12/FAT16 media are checked independently, including both FAT copies, allocation,
 protected app/root contents, unchanged distribution FD, and full DOS/XMS/bridge
-cleanup. Recovery UI, arbitrary paths, extra slots and Japanese editing remain
-separate stages. Merge the paired native PR before its pinned webnp2 PR.
+cleanup. Merge the paired native PR before its pinned webnp2 PR.

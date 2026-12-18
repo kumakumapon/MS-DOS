@@ -111,7 +111,8 @@ void shell_search(Scene *s){open_page(s,SHELL_SEARCH);}
 static void select_row(Scene *s,int step){
  unsigned n=shell_count(s);if(!n)return;
  s->shell_selected=(s->shell_selected+n+step)%n;
- if(s->shell_selected<s->shell_top)s->shell_top=s->shell_selected;
+ if(s->shell_page==SHELL_TASKS)s->shell_top=s->shell_selected/SHELL_ROWS*SHELL_ROWS;
+ else if(s->shell_selected<s->shell_top)s->shell_top=s->shell_selected;
  if(s->shell_selected>=s->shell_top+SHELL_ROWS)s->shell_top=s->shell_selected-SHELL_ROWS+1;
  scene_damage(s,shell_panel(s));
 }
@@ -212,6 +213,10 @@ int shell_key(Scene *s,const GuiEvent *e){
  if(s->shell_page==SHELL_KUMA&&(e->key=='1'||e->key=='2'))return workspace(s,e->key-'1',0);
  if((s->shell_page==SHELL_KUMA||s->shell_page==SHELL_DESKTOP)&&upper(e->key)=='M')return workspace(s,!s->space,1);
  if(s->shell_page==SHELL_TASKS){
+  if((e->key==258||e->key==259)&&s->slots>SHELL_ROWS){
+   s->shell_top=s->shell_selected=s->shell_top?0:SHELL_ROWS;
+   scene_damage(s,shell_panel(s));return ACT_NOTICE_INPUT;
+  }
   if(upper(e->key)=='H')return toggle_timeline(s);
   if(upper(e->key)=='T')return ACT_START;
   if(upper(e->key)=='S')return ACT_STOP;
@@ -248,6 +253,10 @@ int shell_mouse(Scene *s,const GuiEvent *e,int down){
   return ACT_NOTICE_INPUT;
  }
  if(!down)return s->shell_page?ACT_NOTICE_INPUT:-1;
+ if(inside((Rect){182,0,48,30},e->x,e->y)){
+  open_page(s,s->shell_page==SHELL_TASKS?SHELL_CLOSED:SHELL_TASKS);
+  s->shell_swallow=1;return ACT_NOTICE_INPUT;
+ }
  if(inside(notice_button(s),e->x,e->y)){
   open_page(s,s->shell_page==SHELL_NOTICES?SHELL_CLOSED:SHELL_NOTICES);s->shell_swallow=1;return ACT_NOTICE_INPUT;
  }

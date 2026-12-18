@@ -38,6 +38,7 @@ static void draw_shell(void){
  unsigned scale=1024;
  if(scene.shell_page==SHELL_TASKS){
   ui_label(20,67,"CPU ms / Memory KiB",ink());
+  if(count>SHELL_ROWS)text(180,67,scene.shell_top?"2/2":"1/2",ink());
   desktop_button((Rect){156,34,132,26},KU(scene.timeline?"Live H":"History H"),DESKTOP_BUTTON_SECONDARY);
   desktop_button((Rect){320,34,110,26},KU("Test CPU"),DESKTOP_BUTTON_SECONDARY);
   desktop_button((Rect){438,34,102,26},KU("Stop test"),DESKTOP_BUTTON_SECONDARY);
@@ -242,7 +243,7 @@ static void bar_button(int x,int width,const char *label,int icon,int selected,i
 static void draw_top_bar(void){
   box(0,0,info.width,32,preferences.theme==KG_THEME_CONTRAST?color(0):tone(KG_NIGHT));
   Rect kuma=shell_button();bar_button(kuma.x,kuma.w,"Kuma",KG_ICON_BEAR,1,0);draw_desktop_status();
-  int dos=scene.dynamic?2:scene.slots;
+  int dos=dos_slots(&scene);
   for(int i=0;i<dos;i++){
    char label[]="DOS 1";label[4]+=i;
    if(dos==2)bar_button(info.width-312+i*92,84,i?"New DOS 2":"New DOS 1",-1,0,0);
@@ -278,8 +279,14 @@ static void draw_taskbar(void){
   const char *name=scene.graphical[i]?clients[i].title:label;
   int active=task_active(scene.active,i,group);
   char grouped[40],short_name[]="00";
-  if(scene.dynamic){two_digits(short_name,i+1);
-   name=short_name[0]=='0'?short_name+1:short_name;
+  if(step<80){
+   two_digits(short_name,i+1);
+   const char *digits=short_name+(i<9);
+   unsigned n=kt_prefix(name,k32_len(name),(step-8)/8-k32_len(digits));
+   unsigned j=0;
+   while(*digits)grouped[j++]=*digits++;
+   for(unsigned k=0;k<n;k++)grouped[j++]=name[k];
+   grouped[j]=0;name=grouped;
   }else if(group&(group-1)){
    unsigned count=0;for(int j=0;j<scene.slots;j++)count+=!!(group&(1u<<j));
    const ShellApp *app=0;
@@ -292,12 +299,13 @@ static void draw_taskbar(void){
    if(app)name=ku_language?app->japanese:app->name;
    unsigned cols=(step-18)/8,n=kt_prefix(name,k32_len(name),cols>4?cols-4:0);
    for(unsigned j=0;j<n;j++)grouped[j]=name[j];
-   grouped[n++]=' ';grouped[n++]='x';grouped[n++]='0'+count;grouped[n]=0;
+   grouped[n++]=' ';grouped[n++]='x';if(count>=10)grouped[n++]='1';grouped[n++]='0'+count%10;grouped[n]=0;
    name=grouped;
   }
-  bar_button(300+i*step,step-10,name,-1,active,1);
+  int x=300+task_position(&scene,i)*step;
+  bar_button(x,step-4,name,-1,active,1);
   if(active)
-   box(304+i*step,info.height-5,step-18,DESKTOP_ACTIVE_MARKER_HEIGHT,color(6));
+   box(x+4,info.height-5,step-12,DESKTOP_ACTIVE_MARKER_HEIGHT,color(6));
  }
  }
 }

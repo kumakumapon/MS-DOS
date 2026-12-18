@@ -453,7 +453,7 @@ static void command(unsigned cmd){
   unsigned bitmap=ext&&!k32_strcmp(ext,".BMP");
   if(!bitmap&&(!ext||k32_strcmp(ext,".TXT"))){status="Select a TXT or BMP file";return;}
   int e=kg_document_window(selected,volume,bitmap);
-  status=e<0?(e==-16?"Both slots in use: close a task":"Cannot open this file"):0;
+  status=e<0?(e==-16?"No free slot: close a task":"Cannot open this file"):0;
   return;
  }
  if(cmd==FM_COPY||cmd==FM_MOVE||cmd==FM_RENAME||cmd==FM_DELETE){

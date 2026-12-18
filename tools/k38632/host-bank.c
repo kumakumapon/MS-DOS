@@ -39,7 +39,7 @@ void host_bank_close(unsigned count){
 
 u32 host_task_address(unsigned id){
  if(id<2)return (u32)host_box*16+__builtin_offsetof(K32HostMailbox,task)+id*sizeof(K32HostView);
- if(host_dynamic_tables)return (u32)expanded[id-2]*16;
+ if(host_dynamic_tables&&(!cold||id>=4))return (u32)expanded[id-2]*16;
  return cold?(u32)cold*16+(id-2)*sizeof(K32HostView):0;
 }
 
