@@ -40,7 +40,7 @@ typedef struct {
  u32 counters[4],states[4];int action_result;
  int launcher_focus; /* One-based so zero leaves arrows available for window movement. */
  int slot,key,resize,help,scroll_x[K386_SLOT_LIMIT],scroll_y[K386_SLOT_LIMIT],graphical[K386_SLOT_LIMIT],slots,menu[K386_SLOT_LIMIT],shell[K386_SLOT_LIMIT],command[K386_SLOT_LIMIT],placement[K386_SLOT_LIMIT];
- unsigned task_group[K386_SLOT_LIMIT],task_generation[K386_SLOT_LIMIT],task_target,task_expected;
+ unsigned long long task_group[K386_SLOT_LIMIT];unsigned task_generation[K386_SLOT_LIMIT],task_target,task_expected;
  u32 ticks,notice_started;
  unsigned notice,notice_click;
  unsigned shell_page,shell_selected,shell_top,shell_length,shell_swallow,shell_alt;

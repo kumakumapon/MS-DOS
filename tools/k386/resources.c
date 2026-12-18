@@ -8,6 +8,7 @@
 K386Resources k386_resources __attribute__((aligned(4)))={.signature=RESOURCE_MAGIC,.version=1,.size=sizeof(K386Resources)};
 #ifdef K32_HOST
 unsigned resource_slots=2;
+static unsigned yield_owner;
 static K386Usage extra_usage[K386_RESOURCE_SLOTS-2];
 #endif
 K386Usage *resource_usage(unsigned id){
@@ -24,13 +25,31 @@ void resource_init(void){
         *resource_usage(id)=(K386Usage){.priority=K386_NORMAL};score[id]=0;
     }
     turn=0;next_generation=0;
+#ifdef K32_HOST
+    yield_owner=0;
+#endif
 }
 /* Smooth weighted round robin. Blocked tasks never accumulate credits. */
+#ifdef K32_HOST
+int resource_pick(const k8 *ready){
+    /* An overrun yields one dispatch when another owner is ready.
+     * Never idle a single runnable owner or accumulate blocked credit. */
+    unsigned skip=0;
+    if(yield_owner){
+        for(unsigned i=0;i<resource_slots;i++)if(ready[i]&&i+1!=yield_owner){skip=yield_owner;break;}
+        yield_owner=0;
+    }
+#else
 int resource_pick(unsigned runnable){
+#endif
     int chosen=-1,total=0;
     for(unsigned n=0;n<resource_slots;n++){
         unsigned id=(turn+n)%resource_slots;
+#ifdef K32_HOST
+        if(!ready[id]||skip==id+1){score[id]=0;continue;}
+#else
         if(!(runnable&(1u<<id))){score[id]=0;continue;}
+#endif
         unsigned weight=1u<<resource_usage(id)->priority;
         total+=weight;score[id]+=weight;
         if(chosen<0||score[id]>score[chosen])chosen=id;
@@ -50,6 +69,9 @@ int resource_budget(unsigned id,unsigned milliseconds){
     return 0;
 }
 void resource_begin(unsigned id){
+#ifdef K32_HOST
+    if(yield_owner==id+1)yield_owner=0;
+#endif
     K386Usage *u=resource_usage(id);
     k32 limit=u->limit_ticks;unsigned priority=u->priority;
     int collision;
@@ -60,6 +82,9 @@ void resource_begin(unsigned id){
     score[id]=0;
 }
 void resource_charge(unsigned id,k32 elapsed){
+#ifdef K32_HOST
+    yield_owner=elapsed>=K386_ARTIC_SECOND/100?id+1:0;
+#endif
     K386Usage *u=resource_usage(id);
     if(elapsed>~(k32)0-u->cpu_ticks)u->cpu_ticks=~(k32)0;else u->cpu_ticks+=elapsed;
     if(u->runs!=~(k32)0)u->runs++;

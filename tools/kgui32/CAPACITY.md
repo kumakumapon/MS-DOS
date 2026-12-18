@@ -15,15 +15,17 @@ BX=1 dispatches the bounded command. Command 15 accepts 010Ah for automatic grow
 4 for a mixed bank when sufficient XMS is available, 0104h for a fixed
 four-slot bank, 0108h for dynamic mode and 0109h to add a PM32 slot.
 In dynamic mode 010Bh enables V86 on slots 3 and 4 after their PM32
-views exist. 010Ch adds slots 5 and 6 under the same conditions. D38B
-and K32MUX02 still publish at most four entries. For the third pair
+views exist. 010Ch adds slots 5 and 6, 010Eh adds slots 7 and 8. D38B
+and K32MUX02 still publish at most four entries. For each extra pair
 the host reads six private addresses from the capacity reply (views,
 usage records and frames). K32MUX03 publishes each live view as usual.
 For slots beyond the legacy table, usage.reserved is 1 for V86 and
-0 for PM32. 010Dh releases the idle third V86 pair independently
+0 for PM32. 010Dh releases the last idle V86 pair above four independently
 of its PM32 entries. The launcher does this before starting a PM32
-application so the unused DOS page tables do not block subsequent
-directory growth in conventional memory. 0120h + count retains a prefix of the directory. The host
+application to return conventional memory. Slots 3 through 8 share
+one pair of page tables. Only one V86 context executes at a time.
+Each entry rewrites all guest RAM and graphics mappings before dispatch.
+The backing allocations and saved registers remain private. 0120h + count retains a prefix of the directory. The host
 checks every removed slot before freeing any storage.
 Invalid capacities fail 87, insufficient XMS or conventional RAM fail 8, and
 shrinking occupied extra slots fails 5. Standard applications declare a heap budget, so a PM32 owner takes its real
@@ -75,12 +77,16 @@ The default two-slot layout retains its existing coordinates.
 Normal 16 MiB and 32 MiB boots create a directory with two or four mixed
 slots respectively. The launcher, Files and session restoration reuse a
 free slot before growing. In Task manager, New DOS (D) launches KSH in
-the first available mixed slot. The first six positions can be enabled
+the first available mixed slot. The first eight positions can be enabled
 in pairs on demand, subject to conventional RAM and XMS. The first
-four have top bar shortcuts. Use Task manager for slots 5 and 6. All six are
+four have top bar shortcuts. Use Task manager for slots 5 through 8. All eight are
 shared with PM32. A running or suspended owner cannot be displaced.
 
-The live task view reports free XMS and per-task allocations in KiB.
+Task manager shows the largest contiguous DOS block (INT 21h/48h),
+free XMS and per-task usage in KiB. The estimate counts idle slots and
+allows 8 KiB of DOS memory per new slot, and 96 KiB plus 20 KiB of XMS
+per example process. Fragmentation, executable budgets and other
+allocations can change the result. The actual allocators decide admission.
 Crossing below 1024 KiB free triggers a single cleanup. Desktop heap
 allocation failures also evict redraw caches before retrying.
 Free RAM (M) discards redraw caches and video scratch storage, returns
@@ -92,8 +98,10 @@ directory allocation can outlive the removed views until regrowth or exit.
 The K32MUX03 reference table starts with the mixed slots and doubles at
 capacity boundaries. Re-read the entries pointer after growth. The generation
 is the process ID for a live owner. Always check it after reusing a slot.
-The current runnable and ownership masks encode 32 positions across both
-workspaces. Available DOS memory, XMS and application heaps can bind earlier.
+The scheduler uses one readiness byte per process. The resident
+accounting tables currently support 40 positions across both workspaces.
+D393 retains its original low 32 bits for compatibility. A task using
+at least 10 ms yields the next dispatch to another runnable owner if any. Available DOS memory, XMS and application heaps can bind earlier.
 The taskbar packs groups on the current workspace when the table grows.
 The top counter opens the task manager across workspaces. The counter
 shows occupied and allocated slots, not a launch limit.

@@ -240,7 +240,14 @@ static int dispatch(void){
   error=(b&65535)>=info.width||(b>>16)>=info.height?-22:0;
   if(!error)gfx_cursor_overlay(b,c);
   break;
- case GUI_CAPACITY:error=kg_clients_capacity(b,c);break;
+ case GUI_CAPACITY:
+  if(b==7&&!c){
+   /* DOS 48h with an impossible size returns the largest free block. */
+   unsigned a=0x4800,paragraphs=65535;
+   __asm__ volatile("int $0x21":"+a"(a),"+b"(paragraphs)::"cc","memory");
+   error=(paragraphs&65535)/64;
+  }else error=kg_clients_capacity(b,c);
+  break;
  case GUI_DISK_ACTIVITY:{
   unsigned ax=0xd39f,activity=0;
   if(b||c){error=-22;break;}

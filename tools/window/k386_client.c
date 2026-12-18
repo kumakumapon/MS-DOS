@@ -168,7 +168,7 @@ unsigned k386_tick(void) {
         unsigned flags[CLIENT_SLOTS],states[CLIENT_SLOTS],changed=0;
         for(unsigned i=0;i<capacity;i++){flags[i]=k386_word(i,6);states[i]=k386_word(i,0);}
         if(k386_command(K386_SCHEDULE,0,8,0))return 0;
-        for(unsigned i=0;i<capacity;i++)if(flags[i]!=k386_word(i,6)||states[i]!=k386_word(i,0))changed|=1u<<i;
+        for(unsigned i=0;i<capacity;i++)if(flags[i]!=k386_word(i,6)||states[i]!=k386_word(i,0))changed|=i<32?1u<<i:~0u;
         return changed;
     }
     unsigned id=turn++%capacity;
@@ -176,7 +176,7 @@ unsigned k386_tick(void) {
     if(state!=K386_RUNNING&&state!=K386_WAITING)return 0;
     unsigned before=k386_word(id,6);
     if(k386_command(K386_STEP,id,0,0))return 0;
-    return k386_word(id,6)!=before||k386_word(id,0)!=state?1u<<id:0;
+    return k386_word(id,6)!=before||k386_word(id,0)!=state?(id<32?1u<<id:~0u):0;
 }
 int k386_text(unsigned id,unsigned first,unsigned count,K386TextChunk *out){
  if(id>=capacity||first>=25||!count||count>3||count>25-first||k386_kind(id))return 87;

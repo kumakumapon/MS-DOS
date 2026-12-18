@@ -34,13 +34,15 @@ typedef struct {u32 magic,version,frames,events,mx,my,x0,y0,x1,y1,active,drag,pr
 volatile GuiState gui_state __attribute__((used,section(".data.gui_state")))={.magic=0x3147554b,.version=1,.terminal_magic=0x3254474b};
 static GuiInfo info;static Scene scene;static u8 font[95*16];
 static WindowLayout layout,exit_layout;
-static unsigned resume_launch,resume_slots;
+static unsigned resume_launch;
+static unsigned long long resume_slots;
 static K32Revision layout_revision;
 static unsigned layout_available,layout_dirty,layout_changed;
 static unsigned preference_revision;
 static K32Revision pins_revision,history_revision;
 static unsigned history_available,history_serial;
 static unsigned pins_available;
+static unsigned dos_free_kib;
 static GuiStatus desktop_status;
 static unsigned desktop_slots,desktop_ime,input_pending,input_sample;
 static KgPreferences preferences;
@@ -83,10 +85,10 @@ static GuiTaskSnapshot session_stage;
 static TaskMeter meters[K386_SLOT_LIMIT];
 static u32 task_memory[K386_SLOT_LIMIT],task_refresh;
 static int errors[K386_SLOT_LIMIT],editing[K386_SLOT_LIMIT],lengths[K386_SLOT_LIMIT];
-static GuiTerminalView terminals[4],terminal_stage,*extra_terminals;
-static GuiTerminalView *terminal_at(unsigned id){return id<4?terminals+id:extra_terminals+(id-4);}
-static KvCanvas *video_cache[6],*video_stage;
-static u32 video_generation[6],video_revision[6],video_valid[6];
+static GuiTerminalView terminals[4],terminal_stage,*extra_terminals[2];
+static GuiTerminalView *terminal_at(unsigned id){return id<4?terminals+id:extra_terminals[id/2-2]+(id&1);}
+static KvCanvas *video_cache[8],*video_stage;
+static u32 video_generation[8],video_revision[8],video_valid[8];
 static u8 *video_pixels;
 static unsigned video_pixel_bytes;
 static u32 video_composed_slot,video_composed_revision,video_composed_generation,video_composed_phase;
@@ -132,7 +134,7 @@ static KgRequest initial_clients[4],*clients,client_io;
 static KgImage images[K386_SLOT_LIMIT],extra_images[K386_SLOT_LIMIT];
 static u16 *image_pixels[K386_SLOT_LIMIT][2],*extra_pixels[K386_SLOT_LIMIT][2];
 static unsigned exit_pending,closing_slot;
-static KgDesktopSharedV2 shared;
+static KgDesktopSharedV2 *shared;
 _Static_assert((unsigned)KG_V2_SLOTS==(unsigned)K386_SLOT_LIMIT,"mailboxes cover every owned process");
 
 enum { CHILD_INITIAL=2, CHILD_PER_OWNER=4 };
@@ -295,19 +297,19 @@ static void refresh(void){
     if(dirty)scene_window_damage(&scene,id+2,(Rect){w->r.x+8,w->r.y+70+row*line,cols*cell,line});
    }
   }
-  if(id<6)refresh_video(id,v);
+  if(id<8)refresh_video(id,v);
   views[id]=*v;refresh_graphical(id);if(following[id]){follow_cursor(id);following[id]--;}
  }
  for(int i=0;i<scene.slots;i++){
-  unsigned group=0;
+  unsigned long long group=0;
   if(scene.window[i+2].open&&scene.space_of[i]==scene.space&&scene.graphical[i]&&clients[i].token&&views[i].program[0]){
-   group=1u<<i;
+   group=1ull<<i;
    for(int j=0;j<scene.slots;j++)if(j!=i&&scene.window[j+2].open&&scene.space_of[j]==scene.space&&scene.graphical[j]&&clients[j].token&&equal(views[i].program,views[j].program)){
     if(j<i){group=0;break;}
-    group|=1u<<j;
+    group|=1ull<<j;
    }
    /* A hidden duplicate carries a mask without its own bit. */
-   if(!group)for(int j=0;j<i;j++)if(scene.task_group[j]&(1u<<i)){group=scene.task_group[j]&~(1u<<i);break;}
+   if(!group)for(int j=0;j<i;j++)if(scene.task_group[j]&(1ull<<i)){group=scene.task_group[j]&~(1ull<<i);break;}
   }
   if(group!=scene.task_group[i]){
    scene.task_group[i]=group;scene_damage(&scene,(Rect){300,(int)info.height-32,(int)info.width-300,32});
@@ -378,8 +380,8 @@ static void refresh_graphical(unsigned id){
   if(w->r.y<40)w->r.y=40;
   restore_app_layout(id,views[id].program);
   scene_focus(&scene,id+2);
-  if(resume_slots&(1u<<id)){
-   resume_slots&=~(1u<<id);
+  if(resume_slots&(1ull<<id)){
+   resume_slots&=~(1ull<<id);
    scene_space(&scene,!!(layout.panes&LAYOUT_CURRENT),0);
   }
   scene_damage(&scene,w->r);
@@ -585,7 +587,7 @@ static void terminal(unsigned id,int x,int y,int width,int height){
  GuiSessionView *v=&views[id];
  const char *names[]={"Run","Stop","Resume","End","Again"};
  for(int i=0;i<5;i++)terminal_button(id,i+1,x+8+i*task_step(width),y+36,task_step(width)-4,names[i]);
- KvCanvas *video=id<6&&video_generation[id]==v->generation?video_cache[id]:0;
+ KvCanvas *video=id<8&&video_generation[id]==v->generation?video_cache[id]:0;
  int scale=preferences.large&&(!video||!(video->meta.flags&KV_GRAPH))?2:1;
  int cell=8*scale,line_height=16*scale,cols=(width-16)/cell,rows=(height-104)/line_height;
  box(x+8,y+70,cols*cell,rows*line_height,terminal_valid[id]&&!v->kind?rgb(0,0,0):color(0));
@@ -1002,7 +1004,10 @@ int main(int argc,char **argv){
  for(unsigned i=0;i<32;i++)bitmap_cube5[i]=(i*255/31+25)/51;
  for(unsigned i=0;i<64;i++)bitmap_cube6[i]=(i*255/63+25)/51;
  if(k32_call(GUI_FONT,(u32)font,sizeof font))return 4;
- k32_call(GUI_IMAGE_CLIP,(u32)&shared,sizeof shared);
+ shared=k32_alloc(sizeof *shared);
+ if(!shared)return 5;
+ __builtin_memset(shared,0,sizeof *shared);
+ if(k32_call(GUI_IMAGE_CLIP,(u32)shared,sizeof *shared))return 5;
  gui_state.bitmap_magic=0x3153474b;gui_state.bitmap_meta=(u32)images;gui_state.bitmap_pixels=(u32)image_pixels;gui_state.bitmap_stride=sizeof image_pixels[0];gui_state.bitmap_frames=(u32)clients;
  gui_state.surfaces_version=3;gui_state.extra_meta=(u32)extra_images;gui_state.extra_pixels=(u32)extra_pixels;gui_state.extra_stride=sizeof extra_pixels[0];gui_state.surface_budget=k32_info()->heap_limit-k32_info()->heap_base;
  views=initial_views;clients=initial_clients;

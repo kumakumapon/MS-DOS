@@ -1,10 +1,15 @@
+static void free_terminal_pair(unsigned first){
+ for(unsigned i=first;i<first+2;i++){discard_video(i);terminal_valid[i]=0;}
+ unsigned pair=first/2-2;
+ k32_free(extra_terminals[pair]);extra_terminals[pair]=0;
+}
 static void release_dos_tables(void){
- if(scene.dynamic!=6)return;
- for(unsigned i=4;i<6;i++)if(!views[i].kind&&(views[i].state||scene.window[i+2].open))return;
- if(k32_call(GUI_CAPACITY,5,0))return;
- scene.dynamic=4;
- discard_video(4);discard_video(5);
- k32_free(extra_terminals);extra_terminals=0;terminal_valid[4]=terminal_valid[5]=0;
+ while(scene.dynamic>4){
+  unsigned first=scene.dynamic-2;
+  for(unsigned i=first;i<scene.dynamic;i++)if(!views[i].kind&&(views[i].state||scene.window[i+2].open))return;
+  if(k32_call(GUI_CAPACITY,5,0))return;
+  scene.dynamic=first;free_terminal_pair(first);
+ }
 }
 static void launch_app(int act,const char *document){
  /* An app can finish between GUI timer events. Decide from the monitor's
@@ -27,8 +32,8 @@ static void launch_app(int act,const char *document){
  const char *path=document?document:app->command;
  for(unsigned i=0;i<128;i++){paths[id][i]=path[i];if(!path[i])break;}
  errors[id]=session_command(id,GS_CREATE,0);scene.action_result=errors[id];
- resume_slots&=~(1u<<id);
- if(!errors[id]&&resume_launch)resume_slots|=1u<<id;
+ resume_slots&=~(1ull<<id);
+ if(!errors[id]&&resume_launch)resume_slots|=1ull<<id;
  if(!errors[id]){shell_record_launch(&scene,act);scene_focus(&scene,id+2);}
  else {
   scene_damage(&scene,scene.window[0].r);
@@ -95,7 +100,7 @@ static void save_history(void){
  }else scene_notice_set(&scene,GN_HISTORY_SAVE_FAILED);
 }
 static void collect_history(void){
- const volatile KgRecentDocument *docs=shared.legacy.documents;
+ const volatile KgRecentDocument *docs=shared->legacy.documents;
  for(;;){
   unsigned serial=~0u,index=KG_RECENT_COUNT;
   for(unsigned i=0;i<KG_RECENT_COUNT;i++)if(docs[i].serial>history_serial&&docs[i].serial<serial){
@@ -153,10 +158,7 @@ static void reclaim(void){
    scene_trim(&scene,keep);
   }
  }
- if(scene.dynamic<6&&extra_terminals){
-  discard_video(4);discard_video(5);
-  k32_free(extra_terminals);extra_terminals=0;terminal_valid[4]=terminal_valid[5]=0;
- }
+ for(i=4;i<8;i+=2)if(scene.dynamic<=i&&extra_terminals[i/2-2])free_terminal_pair(i);
  if(scene.slots<=4&&scene.window!=scene.inline_window){
   GuiWindow *old=scene.window;
   kg_transport_copy(initial_views,views,scene.slots*sizeof *views);
@@ -174,11 +176,11 @@ static void action(int act){
  if(act==ACT_MORE_DOS){
   refresh();
   unsigned n=scene.dynamic?scene.dynamic:(unsigned)scene.slots;
-  for(id=0;id<6;id++)if(id>=(unsigned)scene.slots||(!views[id].state&&!scene.window[id+2].open&&!clients[id].token))break;
-  if(id==6||(id>=n&&!scene.dynamic)){scene_notice_set(&scene,GN_SLOTS_FULL);return;}
+  for(id=0;id<8;id++)if(id>=(unsigned)scene.slots||(!views[id].state&&!scene.window[id+2].open&&!clients[id].token))break;
+  if(id==8||(id>=n&&!scene.dynamic)){scene_notice_set(&scene,GN_SLOTS_FULL);return;}
   while(id>=n){
-   if(n==4&&!extra_terminals)extra_terminals=desktop_alloc(2*sizeof *extra_terminals);
-   if((n==4&&!extra_terminals)||reserve_windows(n+2)||k32_call(GUI_CAPACITY,n==4?4:2,0)<0){
+   if(n>=4)extra_terminals[n/2-2]=desktop_alloc(2*sizeof(GuiTerminalView));
+   if((n>=4&&!extra_terminals[n/2-2])||reserve_windows(n+2)||k32_call(GUI_CAPACITY,n,0)<0){
     reclaim();scene_notice_set(&scene,GN_NO_MEMORY);return;
    }
    scene.dynamic=n+=2;refresh();scene_damage(&scene,(Rect){0,0,info.width,info.height});

@@ -53,7 +53,15 @@ static void draw_shell(void){
   desktop_button((Rect){16,298,120,28},KU("New DOS D"),DESKTOP_BUTTON_SECONDARY);
   desktop_button((Rect){144,298,148,28},KU("Free RAM M"),DESKTOP_BUTTON_SECONDARY);
   if(!scene.timeline&&desktop_status.free_kib!=~0u){
-   text(328,299,"XMS free (KiB)",ink());number(468,299,desktop_status.free_kib,ink());
+   text(320,298,"KiB  DOS",ink());number(394,298,dos_free_kib,ink());
+   text(438,298,"XMS",ink());number(478,298,desktop_status.free_kib,ink());
+   unsigned empty=0;
+   for(int i=0;i<scene.slots;i++)empty+=!views[i].state&&!clients[i].token&&!scene.window[i+2].open;
+   unsigned grow=scene.dynamic?K386_SLOT_LIMIT-scene.slots:0;
+   if(grow>dos_free_kib/8)grow=dos_free_kib/8;
+   /* Add up to 20 KiB for the dynamic PM32 snapshot and page tables. */
+   unsigned room=desktop_status.free_kib/116;
+   text(320,314,"96 KiB apps (est.) +",ink());number(496,314,room<empty+grow?room:empty+grow,ink());
   }
   if(scene.timeline)text(328,299,"20 samples  ->  now",ink());
   text(328,67,"CPU %",ink());text(456,67,"KiB max",ink());number(522,67,scale,ink());
@@ -227,6 +235,12 @@ static void update_status(const GuiEvent *event){
  }
  if(((event->ticks-desktop_clock_poll)&0xffffff)<307200)return;
  desktop_clock_poll=event->ticks;
+ if(scene.shell_page==SHELL_TASKS){
+  int free_kib=k32_call(GUI_CAPACITY,7,0);
+  if(free_kib>=0&&(unsigned)free_kib!=dos_free_kib){
+   dos_free_kib=free_kib;scene_damage(&scene,(Rect){316,298,264,32});
+  }
+ }
  GuiStatus next;
  if(!k32_call(GUI_STATUS,(u32)&next,sizeof next)&&
     (next.minutes!=desktop_status.minutes||next.date!=desktop_status.date||
@@ -283,8 +297,8 @@ static void draw_taskbar(void){
  }
  int step=scene_task_step(&scene);
  for(int i=0;i<scene.slots;i++)if(scene.window[i+2].open&&scene.space_of[i]==scene.space){
-  unsigned group=scene.task_group[i];
-  if(group&&!(group&(1u<<i)))continue;
+  unsigned long long group=scene.task_group[i];
+  if(group&&!(group&(1ull<<i)))continue;
   char label[40]="DOS 1";label[4]+=i;
   const char *name=scene.graphical[i]?clients[i].title:label;
   int active=task_active(scene.active,i,group);
@@ -300,7 +314,7 @@ static void draw_taskbar(void){
    for(unsigned k=0;k<n;k++)grouped[j++]=name[k];
    grouped[j]=0;name=grouped;
   }else if(group&(group-1)){
-   unsigned count=0;for(int j=0;j<scene.slots;j++)count+=!!(group&(1u<<j));
+   unsigned count=0;for(int j=0;j<scene.slots;j++)count+=!!(group&(1ull<<j));
    const ShellApp *app=0;
    for(int act=ACT_CALCULATOR;act<ACT_OPEN_WITH;act++){
     const ShellApp *candidate=shell_app(act);

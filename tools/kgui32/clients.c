@@ -27,7 +27,7 @@ void kg_process_tick(void){
  unsigned segment=es,offset=di&65535;a=0xd3a0;b=2;
  __asm__ volatile("pushw %%es; int $0x2f; popw %%es":"+a"(a):"b"(b):"ecx","edx","esi","edi","cc","memory");
  unsigned mask=mem_get(segment,offset+40);
- for(unsigned id=0;id<k386_capacity();id++)if(mask&(1u<<id)){K386Usage u;if(k386_usage(id,&u)){owned[id]=1;owned_generation[id]=u.generation;kg_clients_command(id,"",1);}}
+ for(unsigned id=0;id<8&&id<k386_capacity();id++)if(mask&(1u<<id)){K386Usage u;if(k386_usage(id,&u)){owned[id]=1;owned_generation[id]=u.generation;kg_clients_command(id,"",1);}}
 }
 
 /* The request and client staging record share the loader page. Reload this
@@ -130,12 +130,12 @@ int kg_clients_capacity(unsigned op,unsigned keep){
  if(keep)return -22;
  if(op==1)return kg_clients_grow();
  if(op==5)return -k386_capacity_request(K386_CAPACITY_DOS+2);
- if(op!=2&&op!=4)return -22;
- unsigned target=op==4?6:4;
+ if(op!=2&&op!=4&&op!=6)return -22;
+ unsigned target=op+2;
  unsigned before=k386_capacity();
  int e=0;
  while(k386_capacity()<target)if((e=kg_clients_grow())<0)break;
- if(e>=0)e=-k386_capacity_request(K386_CAPACITY_DOS+(op==4));
+ if(e>=0)e=-k386_capacity_request(K386_CAPACITY_DOS+(op==6?3:op==4));
  if(e<0&&k386_capacity()>before)trim_clients(before);
  return e;
 }

@@ -144,7 +144,7 @@ void scene_window_store(Scene *s,GuiWindow *window,int *order,unsigned n){
  * other desktops and secondary members of an application group. */
 static int task_button(const Scene *s,int i){
  return s->window[i+2].open&&s->space_of[i]==s->space&&
-        (!s->task_group[i]||(s->task_group[i]&(1u<<i)));
+        (!s->task_group[i]||(s->task_group[i]&(1ull<<i)));
 }
 int task_position(const Scene *s,int slot){
  if(s->slots==dos_slots(s))return slot;
@@ -423,14 +423,14 @@ int scene_event(Scene *s,const GuiEvent *e){
    int step=scene_task_step(s),at=(s->mx-300)/step;
    if((s->mx-300)%step>=step-4)return ACT_NONE;
    for(int i=0;i<s->slots;i++)if(task_button(s,i)&&task_position(s,i)==at){
-    unsigned group=s->task_group[i];
+    unsigned long long group=s->task_group[i];
     if(!group)scene_focus(s,i+2);
-    else if(group&(1u<<i)){
+    else if(group&(1ull<<i)){
      int next=i;
-     if(s->active>=2&&(group&(1u<<(s->active-2)))){
+     if(s->active>=2&&(group&(1ull<<(s->active-2)))){
       for(int offset=1;offset<=s->slots;offset++){
        next=(s->active-2+offset)%s->slots;
-       if(group&(1u<<next))break;
+       if(group&(1ull<<next))break;
       }
      }
      scene_focus(s,next+2);

@@ -37,7 +37,11 @@ extern unsigned resource_slots;
 #endif
 K386Usage *resource_usage(unsigned id);
 void resource_init(void);
+#ifdef K32_HOST
+int resource_pick(const k8 *ready);
+#else
 int resource_pick(unsigned runnable);
+#endif
 int resource_priority(unsigned id,unsigned priority);
 int resource_budget(unsigned id,unsigned milliseconds);
 void resource_begin(unsigned id);
