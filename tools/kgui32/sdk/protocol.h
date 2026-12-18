@@ -50,7 +50,7 @@ typedef struct {u32 serial,volume,bitmap;char path[KG_RECENT_PATH],destination[K
 typedef struct {u16 images[2][KG_CLIP_IMAGE_BYTES/2];KgRecentDocument documents[KG_RECENT_COUNT];} KgDesktopShared;
 enum {KG_WINDOW_CREATE=1,KG_WINDOW_DESTROY,KG_WINDOW_SET,KG_DRAW_START,KG_DRAW_PART,KG_DRAW_COMMIT,KG_DRAW_CANCEL,KG_WINDOW_DOCUMENT,KG_WINDOW_TITLE};
 enum {KG_WINDOW_NORMAL=1,KG_WINDOW_DIALOG,KG_WINDOW_POPUP,KG_WINDOW_TOOLTIP};
-enum {KG_V2_PACKET_BYTES=1024,KG_V2_FRAME_BYTES=8192,KG_V2_COMMANDS=256,KG_V2_SLOTS=sizeof(u32)*8};
+enum {KG_V2_PACKET_BYTES=1024,KG_V2_FRAME_BYTES=8192,KG_V2_COMMANDS=256,KG_V2_SLOTS=40};
 typedef struct {u32 op,window,value;} KgV2Header;
 typedef struct {u32 kind;int x,y;u32 width,height;char title[32];} KgWindowSpec;
 typedef struct {u16 op,bytes;short x,y,w,h;u32 color,id;} KgDrawRecord;

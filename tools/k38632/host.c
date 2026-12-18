@@ -14,7 +14,9 @@ extern void host_enter(void),host_drop_xms(void);
 u16 host_box;
 unsigned host_owner,host_key;
 char host_command[128];
-static K32HostView running_view;
+/* The register record lives in results. Do not reserve a second copy. */
+static struct {K386View view;u32 generation;char command[128];} running_view;
+_Static_assert(sizeof running_view==__builtin_offsetof(K32HostView,record),"view prefix");
 extern u16 host_api_kind;
 /* Keep the immutable initial task image outside the near resident segment. */
 static unsigned seed;
@@ -65,18 +67,19 @@ static int release_slot(unsigned id){
 }
 unsigned host_occupied(void){
  unsigned owners=0;
- for(unsigned i=0;i<K386_SLOT_LIMIT;i++)if(slots[i].state)owners|=1u<<i;
+ /* D393 is the legacy 32-bit ownership query. */
+ for(unsigned i=0;i<32;i++)if(slots[i].state)owners|=1u<<i;
  return owners;
 }
 static unsigned state(void){u32 s=get(12);if(get(16))return K386_FAULTED;if(s==3||s==5||s==6)return K386_ENDED;if(s==4)return K386_FAULTED;return s==7?K386_WAITING:K386_RUNNING;}
 static void publish(unsigned id){
- K32HostView *t=&running_view;K386View *v=&t->view;
+ typeof(running_view) *t=&running_view;K386View *v=&t->view;
  unsigned previous=v->state;
  if(v->state!=K386_STOPPED)v->state=state();
  v->exit_code=get(628);if(get(12)==5)v->exit_code=255;
  v->fault=get(16)?0x8000|get(16):get(12)==4?get(68):0;
  v->ticks=get(60);v->cr3=get(24);v->physical=get(28);v->eip=get(376);v->eflags=get(384);v->cr2=get(72);v->counter=get(468);v->keys=get(872);v->psp=host_owner;
- copy(t->record,results,1024);if(previous!=v->state)v->flags++;
+ host_task_write(id,sizeof running_view,results,1024);if(previous!=v->state)v->flags++;
  host_task_write(id,0,t,sizeof *t);
 }
 static int graphics_available(void){
@@ -141,11 +144,11 @@ static int create(unsigned id){
  int e=loader_open();if(e){put(16,20);put(12,6);}
  else {extern K32Plan loader_plan;put(768,loader_plan.abi);if((loader_plan.features&32)&&!graphics_available())e=50;else if(host_acquire())e=get(16)==8?8:11;}
  if(e){
-  services_close();loader_close();host_drop_xms();mem_copy(host_box,BOX(failure),ds_segment,(unsigned)results,sizeof running_view.record);
+  services_close();loader_close();host_drop_xms();mem_copy(host_box,BOX(failure),ds_segment,(unsigned)results,1024);
   if(*(u16 *)(results+40)||get(820)){save(id);running_view.view.state=K386_FAULTED;publish(id);return 5;}
   return release_slot(id)?5:e;
  }
- K32HostView *v=&running_view;for(unsigned i=0;i<sizeof *v;i++)((u8 *)v)[i]=0;
+ typeof(running_view) *v=&running_view;for(unsigned i=0;i<sizeof *v;i++)((u8 *)v)[i]=0;
  for(unsigned i=0;i<2000;i++)v->view.screen[i]=' ';
  v->generation=++slots[id].generation;copy(v->command,host_command,128);
  if(!save(id)){put(16,9);finish(id);return 5;}publish(id);return 0;

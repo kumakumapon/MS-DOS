@@ -415,7 +415,11 @@ static void many_tasks(int width,int height){
  tap_shell(&s,310,height-16);assert(s.active==4);
  scene_slots(&s,K386_SLOT_LIMIT);scene_focus(&s,14);scene_focus(&s,2);
  tap_shell(&s,200,15);
- key(&s,258);assert(s.shell_top==30);
+ key(&s,258);assert(s.shell_top==(K386_SLOT_LIMIT-1)/SHELL_ROWS*SHELL_ROWS);
+ scene_focus(&s,34);scene_focus(&s,2);
+ s.task_group[0]=1ull|(1ull<<32);s.task_group[32]=1;
+ assert(task_position(&s,33)==task_position(&s,32));
+ scene_close(&s,34);s.task_group[0]=0;
  key(&s,259);assert(!s.shell_top);
  for(unsigned i=1;i<=2;i++){key(&s,259);assert(s.shell_top==i*SHELL_ROWS);}
  tap_shell(&s,100,109);assert(s.active==14);
