@@ -164,7 +164,7 @@ static int process_mailboxes(void){
  int processed=0;
  static u32 packet[KG_V2_PACKET_BYTES/4];
  for(unsigned id=0;id<(unsigned)scene.slots;id++){
-  KgV2Channel *c=&shared->channel[id];
+  KgV2Channel *c=&shared.channel[id];
   /* K32HOST publishes the exact byte count last and does not replace a
    * pending request of this owner. A later process may reuse the slot. */
   unsigned bytes=*(volatile u32 *)&c->header.bytes;
