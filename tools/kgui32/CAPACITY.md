@@ -2,7 +2,7 @@
 
 The default 16 MiB webnp2 profile starts two mixed V86/PM32 slots plus the
 independent protected desktop. The 32 MiB profile enables four mixed slots
-automatically. For four slots at 16 MiB, exit to DOS with F10 and run
+automatically. For a fixed four-slot profile at 16 MiB, exit to DOS with F10 and run
 `KGUILDR KGUI32.EXE /4`. The desktop remains a separate context. Existing DOS applications,
 CPL3 virtual addresses (00800000h–00BFFFFFh), per-process 4 MiB PM32 limit,
 and all v1 record sizes and offsets are unchanged.
@@ -14,6 +14,9 @@ usage and CPU frame. These are privileged real-mode records, never user APIs.
 BX=1 dispatches the bounded command. Command 15 accepts 010Ah for automatic growth, 2 for the original pair,
 4 for a mixed bank when sufficient XMS is available, 0104h for a fixed
 four-slot bank, 0108h for dynamic mode and 0109h to add a PM32 slot.
+In dynamic mode 010Bh enables V86 on slots 3 and 4 after their PM32
+views exist. 0120h + count retains a prefix of the directory. The host
+checks every removed slot before freeing any storage.
 Invalid capacities fail 87, insufficient XMS or conventional RAM fail 8, and
 shrinking occupied extra slots fails 5. Standard applications declare a heap budget, so a PM32 owner takes its real
 size (about 0.1 MiB for the Calculator, up to about 2.6 MiB for Files) instead of
@@ -63,7 +66,17 @@ The default two-slot layout retains its existing coordinates.
 
 Normal 16 MiB and 32 MiB boots create a directory with two or four mixed
 slots respectively. The launcher, Files and session restoration reuse a
-free slot before growing. Only the initial slots accept DOS.
+free slot before growing. In Task manager, New DOS (D) launches KSH in
+the first available mixed slot. At 16 MiB it can enable a second pair on
+demand, subject to conventional RAM and XMS. The first four positions are
+shared with PM32. A running or suspended owner cannot be displaced.
+
+Free RAM (M) discards redraw caches and video scratch storage, returns
+unused window tables to inline storage when possible and releases empty
+trailing client pages and host views. Closing the last session also
+triggers cleanup when extra slots exist. An added DOS pair is released
+together. Slots in use retain their indices and generations. The small
+directory allocation can outlive the removed views until regrowth or exit.
 The K32MUX03 reference table starts with the mixed slots and doubles at
 capacity boundaries. Re-read the entries pointer after growth. The generation
 is the process ID for a live owner. Always check it after reusing a slot.

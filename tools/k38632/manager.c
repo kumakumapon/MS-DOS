@@ -11,7 +11,7 @@ void manager_publish(void);
 K32Manager k32_manager={.signature={'K','3','2','M','U','X','0','1'},.version=1,.size=sizeof(K32Manager)};
 K32Manager4 k32_extended={.signature={'K','3','2','M','U','X','0','2'},.version=2,.size=sizeof(K32Manager4),.capacity=2,.profile=16};
 K386Directory k32_directory={.signature={'K','3','2','M','U','X','0','3'},.version=3,.size=sizeof(K386Directory),.limit=K386_SLOT_LIMIT};
-static u16 directory_segment;
+static u16 directory_segment,mixed_base;
 static unsigned ds_segment,legacy_segment,legacy_offset,resource_segment,resource_offset;
 static unsigned extension_segment,extension_offset;
 u32 manager_generation(unsigned id){return id<resource_slots?resource_usage(id)->generation:0;}
@@ -234,12 +234,40 @@ int manager_capacity(unsigned key){
   int e=host_bank_start();if(e){mem_free(seg);return e;}
   directory_segment=seg;k32_directory.entries=(u32)seg*16;
   k32_directory.legacy=(u32)ds_segment*16+(unsigned)&k32_extended;
-  k32_directory.capacity=k32_extended.capacity;
+  k32_directory.capacity=mixed_base=k32_extended.capacity;
   k32_extended.directory=(unsigned)&k32_directory;
   for(unsigned id=0;id<k32_directory.capacity;id++)pointers(id);
   return 0;
  }
  if(k32_directory.capacity){
+  if(key==K386_CAPACITY_DOS){
+   if(k32_extended.capacity==4)return 0;
+   if(k32_directory.capacity<4||!extension_segment)return 50;
+   /* The extra PM32 views stay in their original segments. Only the
+    * legacy V86 bank is added. Never reset a peer's usage or identity. */
+   int e=legacy(K386_CAPACITY,0,4,0);if(e)return e;
+   k32_extended.capacity=4;
+   for(unsigned i=2;i<4;i++){k32_extended.kind[i]=K32_PM32;pointers(i);}
+   return 0;
+  }
+  if(key>=K386_CAPACITY_TRIM){
+   unsigned keep=key-K386_CAPACITY_TRIM,count=k32_directory.capacity;
+   if(keep<mixed_base||keep>=count)return 87;
+   for(unsigned i=keep;i<count;i++)
+    if(viewword(i,0)||(host_occupied()&(1u<<i))||manager_v86_active(i))return 5;
+   if(keep<k32_extended.capacity){
+    if(keep!=2)return 5;
+    int e=legacy(K386_CAPACITY,2,2,0);if(e)return e;
+    k32_extended.capacity=2;
+    for(unsigned i=2;i<4;i++){
+     k32_extended.view[i]=k32_extended.record[i]=k32_extended.usage[i]=k32_extended.frame[i]=0;
+     k32_extended.generation[i]=k32_extended.kind[i]=k32_extended.abi[i]=0;
+    }
+   }
+   k32_directory.capacity=resource_slots=keep;
+   host_bank_trim(keep,count);
+   return 0;
+  }
   if(key==K386_CAPACITY_GROW){
    unsigned id=k32_directory.capacity;
    if(id>=k32_directory.limit)return 8;

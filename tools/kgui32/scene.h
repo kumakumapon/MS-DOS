@@ -53,7 +53,7 @@ typedef struct {
  ShellDocument pending_document;
  int pending_action;
 } Scene;
-enum {ACT_NONE,ACT_EXIT,ACT_START,ACT_STOP,ACT_NEW,ACT_RUN,ACT_KEY,ACT_END,ACT_PAUSE,ACT_RESUME,ACT_RESTART,ACT_SCROLL,ACT_CALCULATOR,ACT_CLOCK,ACT_SHELL,ACT_FILES,ACT_EDITOR,ACT_IMAGE,ACT_WORDS,ACT_SHELL32,ACT_CALENDAR,ACT_SETTINGS,ACT_MEMO,ACT_EXTRA,ACT_OPEN_WITH=ACT_CALCULATOR+SHELL_APP_LIMIT,ACT_NOTICE_INPUT,ACT_REBOOT,ACT_OPEN_RECENT,ACT_PIN_CHANGED,ACT_HISTORY_CHANGED,ACT_TASK_END,ACT_CAPTURE_SCREEN,ACT_CAPTURE_WINDOW};
+enum {ACT_NONE,ACT_EXIT,ACT_START,ACT_STOP,ACT_NEW,ACT_RUN,ACT_KEY,ACT_END,ACT_PAUSE,ACT_RESUME,ACT_RESTART,ACT_SCROLL,ACT_CALCULATOR,ACT_CLOCK,ACT_SHELL,ACT_FILES,ACT_EDITOR,ACT_IMAGE,ACT_WORDS,ACT_SHELL32,ACT_CALENDAR,ACT_SETTINGS,ACT_MEMO,ACT_EXTRA,ACT_OPEN_WITH=ACT_CALCULATOR+SHELL_APP_LIMIT,ACT_NOTICE_INPUT,ACT_REBOOT,ACT_OPEN_RECENT,ACT_PIN_CHANGED,ACT_HISTORY_CHANGED,ACT_TASK_END,ACT_CAPTURE_SCREEN,ACT_CAPTURE_WINDOW,ACT_MORE_DOS,ACT_RECLAIM};
 void place_window(Scene *,int,int);
 void scene_space(Scene *,unsigned,int);
 Rect app_canvas(const Scene *,unsigned);
@@ -71,6 +71,7 @@ void scene_notice_set(Scene *,unsigned kind);
 void scene_notice_tick(Scene *,u32 ticks);
 void scene_init(Scene *,int,int);
 void scene_slots(Scene *,unsigned);
+void scene_trim(Scene *,unsigned);
 void scene_window_store(Scene *,GuiWindow *,int *,unsigned);
 /* dynamic holds the initial mixed DOS/PM32 count, or zero for fixed mode. */
 static inline int dos_slots(const Scene *s){return s->dynamic?(int)s->dynamic:s->slots;}

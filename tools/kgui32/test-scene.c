@@ -419,6 +419,15 @@ static void many_tasks(int width,int height){
  key(&s,259);assert(!s.shell_top);
  for(unsigned i=1;i<=2;i++){key(&s,259);assert(s.shell_top==i*SHELL_ROWS);}
  tap_shell(&s,100,109);assert(s.active==14);
+ tap_shell(&s,200,15);
+ assert(shell_key(&s,&(GuiEvent){.type=GUI_KEY,.key='m'})==ACT_RECLAIM);
+ scene_close(&s,14);scene_trim(&s,8);
+ assert(s.slots==8&&!s.shell_top&&s.shell_selected<8);
+ unsigned seen=0;
+ for(int i=0;i<10;i++){assert((unsigned)s.order[i]<10);seen|=1u<<s.order[i];}
+ assert(seen==1023);
+ assert(shell_key(&s,&(GuiEvent){.type=GUI_KEY,.key='D'})==ACT_MORE_DOS&&!s.shell_page);
+ scene_slots(&s,13);assert(s.slots==13&&s.order[0]==14);
 }
 static void task_manager(void){
  Scene s;scene_init(&s,640,400);
