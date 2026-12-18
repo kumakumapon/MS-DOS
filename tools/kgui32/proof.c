@@ -15,7 +15,11 @@ static u32 dword(unsigned at){return word(at)|(u32)word(at+2)<<16;}
 static unsigned largest(void){unsigned a=0x4800,b=65535;__asm__ volatile("int $0x21":"+a"(a),"+b"(b)::"cc","memory");return b&65535;}
 static void xfree(u32 *total,u32 *block){
  unsigned a=0x4310,b;u16 es;__asm__ volatile("pushw %%es; int $0x2f; movw %%es,%1; popw %%es":"+a"(a),"=c"(es),"=b"(b)::"edx","esi","edi","cc","memory");
- u32 entry=(u32)es<<16|(b&65535),d=0;a=0x800;
+ /* The segment pushes below change ESP before the far call. Keep the
+  * XMS target out of the stack even when GCC omits the frame pointer. */
+ static u32 entry;
+ entry=(u32)es<<16|(b&65535);
+ u32 d=0;a=0x800;
  __asm__ volatile("pushw %%ds; pushw %%es; lcallw *%2; popw %%es; popw %%ds":"+a"(a),"+d"(d):"m"(entry):"ebx","ecx","esi","edi","cc","memory");
  *total=d&65535;*block=a&65535;
 }
