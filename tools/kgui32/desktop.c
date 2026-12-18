@@ -72,7 +72,8 @@ static int same_rect(Rect a,Rect b){
 }
 static struct {u32 code;u8 bitmap[32];} glyph_cache[128];
 static unsigned glyph_slot;
-enum { PAINT_ROWS=128 };
+/* Five bands cover 600 rows. Keep the shared mailboxes off the heap. */
+enum { PAINT_ROWS=120 };
 static u8 framebuffer[800*PAINT_ROWS*2] __attribute__((aligned(2)));
 static u8 *paint_target;
 static u8 bitmap_cube5[32],bitmap_cube6[64];
@@ -134,7 +135,7 @@ static KgRequest initial_clients[4],*clients,client_io;
 static KgImage images[K386_SLOT_LIMIT],extra_images[K386_SLOT_LIMIT];
 static u16 *image_pixels[K386_SLOT_LIMIT][2],*extra_pixels[K386_SLOT_LIMIT][2];
 static unsigned exit_pending,closing_slot;
-static KgDesktopSharedV2 *shared;
+static KgDesktopSharedV2 shared;
 _Static_assert((unsigned)KG_V2_SLOTS==(unsigned)K386_SLOT_LIMIT,"mailboxes cover every owned process");
 
 enum { CHILD_INITIAL=2, CHILD_PER_OWNER=4 };
@@ -1004,10 +1005,7 @@ int main(int argc,char **argv){
  for(unsigned i=0;i<32;i++)bitmap_cube5[i]=(i*255/31+25)/51;
  for(unsigned i=0;i<64;i++)bitmap_cube6[i]=(i*255/63+25)/51;
  if(k32_call(GUI_FONT,(u32)font,sizeof font))return 4;
- shared=k32_alloc(sizeof *shared);
- if(!shared)return 5;
- __builtin_memset(shared,0,sizeof *shared);
- if(k32_call(GUI_IMAGE_CLIP,(u32)shared,sizeof *shared))return 5;
+ if(k32_call(GUI_IMAGE_CLIP,(u32)&shared,sizeof shared))return 5;
  gui_state.bitmap_magic=0x3153474b;gui_state.bitmap_meta=(u32)images;gui_state.bitmap_pixels=(u32)image_pixels;gui_state.bitmap_stride=sizeof image_pixels[0];gui_state.bitmap_frames=(u32)clients;
  gui_state.surfaces_version=3;gui_state.extra_meta=(u32)extra_images;gui_state.extra_pixels=(u32)extra_pixels;gui_state.extra_stride=sizeof extra_pixels[0];gui_state.surface_budget=k32_info()->heap_limit-k32_info()->heap_base;
  views=initial_views;clients=initial_clients;

@@ -100,7 +100,7 @@ static void save_history(void){
  }else scene_notice_set(&scene,GN_HISTORY_SAVE_FAILED);
 }
 static void collect_history(void){
- const volatile KgRecentDocument *docs=shared->legacy.documents;
+ const volatile KgRecentDocument *docs=shared.legacy.documents;
  for(;;){
   unsigned serial=~0u,index=KG_RECENT_COUNT;
   for(unsigned i=0;i<KG_RECENT_COUNT;i++)if(docs[i].serial>history_serial&&docs[i].serial<serial){
