@@ -33,7 +33,7 @@ int layout_restore(const WindowLayout *layout,Scene *s,int id,const char *progra
  unsigned i=layout_index(layout,program);
  if(i<LAYOUT_APPS){
   const AppLayout *a=&layout->apps[i];
-  s->space_of[id-2]=!!(a->mode&LAYOUT_SPACE);
+  s->task[id-2].space_of=!!(a->mode&LAYOUT_SPACE);
   scene_restore_window(s,id,a->rect,a->mode&7);return 1;
  }
  return 0;
@@ -46,9 +46,9 @@ int layout_remember(WindowLayout *layout,const Scene *s,int id,const char *progr
   layout->panes|=bit;layout->pane[id]=r;return 1;
  }
  if(!program||!*program)return 0;
- unsigned mode=s->placement[id-2];
- if(mode)r=s->restored[id-2];
- if(s->space_of[id-2])mode|=LAYOUT_SPACE;
+ unsigned mode=s->task[id-2].placement;
+ if(mode)r=s->task[id-2].restored;
+ if(s->task[id-2].space_of)mode|=LAYOUT_SPACE;
  unsigned index=layout_index(layout,program);
  if(index<LAYOUT_APPS){
   AppLayout *a=&layout->apps[index];

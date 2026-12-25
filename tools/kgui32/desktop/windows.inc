@@ -22,7 +22,7 @@ static void sync_children(void){
   }
  }
  layers_active=scene.active;
- gui_state.layer_focus=scene.active>=2?child_focus[scene.active-2]:0;
+ gui_state.layer_focus=scene.active>=2?tasks[scene.active-2].child_focus:0;
 }
 static void drop_frame(KgDrawFrame *f){
  if(f->front)k32_free(f->front);
@@ -32,9 +32,9 @@ static void drop_frame(KgDrawFrame *f){
 static void destroy_child(ChildWindow *w){
  unsigned owner=w->owner,id=w->id;
  scene_damage(&scene,child_damage(w->bounds));
- if(child_focus[owner]==id)child_focus[owner]=0;
+ if(tasks[owner].child_focus==id)tasks[owner].child_focus=0;
  if(child_capture==id)child_capture=0;
- drop_canvas(&canvas_cache[K386_SLOT_LIMIT+(w-children)]);
+ drop_canvas(&canvas_cache[OWNER_CAPACITY+(w-children)]);
  drop_frame(&w->frame);*w=(ChildWindow){0};
 }
 static void drop_child_owner(unsigned owner){
@@ -57,21 +57,9 @@ static int window_spec(const KgWindowSpec *spec){
 static ChildWindow *grow_children(void){
  unsigned n=child_capacity*2;
  if(n>K386_SLOT_LIMIT*CHILD_PER_OWNER)return 0;
- ChildWindow *rows=desktop_alloc(n*sizeof *rows+(K386_SLOT_LIMIT+n)*sizeof(CanvasCache)
-                                  +(K386_SLOT_LIMIT+2+n)*sizeof(PaintLayer));
- if(!rows)return 0;
- CanvasCache *cache=(CanvasCache *)(rows+n);
- kg_transport_copy(rows,children,child_capacity*sizeof *rows);
- kg_transport_copy(cache,canvas_cache,CANVAS_CACHE_COUNT*sizeof *cache);
- for(unsigned i=child_capacity;i<n;i++){
-  rows[i]=(ChildWindow){0};cache[K386_SLOT_LIMIT+i]=(CanvasCache){0};
- }
- ChildWindow *old=children,*first=rows+child_capacity;
- children=rows;canvas_cache=cache;paint_layers=(PaintLayer *)(cache+K386_SLOT_LIMIT+n);
- child_capacity=n;
- gui_state.layers=(u32)rows;gui_state.layers_capacity=n;
- if(old!=inline_children)k32_free(old);
- return first;
+ unsigned first=child_capacity;
+ if(resize_layers(OWNER_CAPACITY,n))return 0;
+ return children+first;
 }
 static int configure_child(unsigned owner,const KgV2Header *r,const KgWindowSpec *spec){
  int e=window_spec(spec);if(e)return e;
@@ -95,7 +83,7 @@ static int configure_child(unsigned owner,const KgV2Header *r,const KgWindowSpec
  w->relative=(Rect){spec->x,spec->y,(int)spec->width,(int)spec->height};
  w->z=++child_z;
  kg_transport_copy(w->title,spec->title,sizeof w->title);
- if(w->kind!=KG_WINDOW_TOOLTIP)child_focus[owner]=w->id;
+ if(w->kind!=KG_WINDOW_TOOLTIP)tasks[owner].child_focus=w->id;
  scene_damage(&scene,child_damage(w->bounds));
  return r->op==KG_WINDOW_CREATE?(int)w->id:0;
 }
@@ -154,7 +142,7 @@ static int window_request(unsigned owner,const KgV2Header *r,unsigned bytes){
  KgDrawFrame *f=w?&w->frame:&primary_frames[owner];
  int e=frame_request(f,r,data,bytes);
  if(!e&&r->op==KG_DRAW_COMMIT){
-  canvas_cache[w?K386_SLOT_LIMIT+(unsigned)(w-children):owner].dirty=1;
+  canvas_cache[w?OWNER_CAPACITY+(unsigned)(w-children):owner].dirty=1;
   if(w)scene_damage(&scene,child_damage(w->bounds));
   else scene_window_damage(&scene,owner+2,scene.window[owner+2].r);
  }
@@ -164,7 +152,7 @@ static int process_mailboxes(void){
  int processed=0;
  static u32 packet[KG_V2_PACKET_BYTES/4];
  for(unsigned id=0;id<(unsigned)scene.slots;id++){
-  KgV2Channel *c=&shared.channel[id];
+  KgV2Channel *c=(KgV2Channel *)shared.groups[id/KG_CHANNEL_GROUP]+id%KG_CHANNEL_GROUP;
   /* K32HOST publishes the exact byte count last and does not replace a
    * pending request of this owner. A later process may reuse the slot. */
   unsigned bytes=*(volatile u32 *)&c->header.bytes;

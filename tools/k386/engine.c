@@ -86,7 +86,7 @@ static void output(k8 c) {
     k98_output(t,c,&text_surface);v->column=t->column;v->row=t->row;
 }
 void kernel_map(void) {
-    k32 pd=page_directory[selected],physical=runtime[selected].backing.physical;
+    k32 pd=guest_tables[selected],physical=runtime[selected].backing.physical;
     for(k32 i=0;i<0xa4;i++)writen(0x400000+pd+4096+i*4,physical+i*4096+7,4);
     /* Extra banks reuse a pair of page tables. Rewrite every video
        entry, including the supervisor-only fallback, before guest entry. */
@@ -99,12 +99,12 @@ void kernel_map(void) {
     /* COMMAND probes the model byte at FFFF:000Eh. Expose the actual PC-98
        firmware read-only; never map host DOS RAM or writable device apertures. */
     for(k32 i=0xf0;i<0x100;i++)writen(0x400000+pd+4096+i*4,i*4096+5,4);
-    __asm__ volatile("movl %0,%%cr3"::"r"(pd):"memory");
+    __asm__ volatile("movl %0,%%cr3"::"r"(page_directory[selected]):"memory");
 }
 void kernel_unmap(void) {
-    k32 pd=page_directory[selected],first=monitor_base>>12,last=(monitor_base+0xffff)>>12;
+    k32 pd=guest_tables[selected],first=monitor_base>>12,last=(monitor_base+0xffff)>>12;
     for(k32 i=first;i<=last;i++)writen(0x400000+pd+4096+i*4,i*4096+3,4);
-    __asm__ volatile("movl %0,%%cr3"::"r"(pd):"memory");
+    __asm__ volatile("movl %0,%%cr3"::"r"(page_directory[selected]):"memory");
 }
 static int input(void) {
     K386Session *s=&sessions[selected];if(!s->count)return -1;
@@ -348,7 +348,7 @@ void kernel_finish(void) {
      * therefore catches DOS output and arbitrary V86 TVRAM stores, including
      * attribute-only or high-byte-only writes. Keep the full hash off compute
      * and XMS-only quanta; cursor revisions are still checked every return. */
-    k32 table=0x400000+page_directory[selected]+4096;
+    k32 table=0x400000+guest_tables[selected]+4096;
     if(r->backing.pages&0x8000)for(k32 i=0;i<32;i++){k32 page=i<24?0xa8+i:0xe0+i-24;if(readn(table+page*4,4)&64){v->flags++;break;}}
     if(r->backing.pages&0x4000)for(k32 i=0;i<4;i++)if(readn(table+(0xa0+i)*4,4)&64){v->flags++;break;}
     if(!r->text_valid||((readn(table+0xa0*4,4)|readn(table+0xa2*4,4))&64)){

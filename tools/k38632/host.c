@@ -20,8 +20,18 @@ _Static_assert(sizeof running_view==__builtin_offsetof(K32HostView,record),"view
 extern u16 host_api_kind;
 /* Keep the immutable initial task image outside the near resident segment. */
 static unsigned seed;
-K32HostSlot host_slots[K386_SLOT_LIMIT];
-#define slots host_slots
+K32HostSlot host_slots[4];
+static K32HostSlot current_slot;
+unsigned host_has_slot(unsigned id){
+ if(id<4)return host_slots[id].state;
+ if(id>=resource_slots)return 0;
+ /* D393 also runs on the caller's stack (SS may differ from DS). */
+ unsigned seg=host_task_address(id)>>4;
+ return mem_get(seg,HOST_SLOT_OFFSET)|mem_get(seg,HOST_SLOT_OFFSET+1)<<8;
+}
+unsigned host_query(unsigned request){
+ return request>>16==0x4b32?!!host_has_slot(request&65535):host_occupied();
+}
 unsigned host_active;
 #define active host_active
 static unsigned ds_segment,task_bytes,indos_segment,indos_offset;
@@ -41,7 +51,7 @@ static u32 ticks(void){u8 h,m,l,a,b;do{__asm__ volatile("inb $0x5f,%0":"=a"(h));
 void host_physical32(u32 at,u32 value){for(unsigned i=0;i<4;i++)mem_put(at>>4,(at&15)+i,value>>(i*8));}
 /* A resident owner may predate the GUI directory. Only restore from
  * XMS when this owner actually acquired the shared table area. */
-static int dynamic_slot(unsigned id){return host_dynamic_tables&&slots[id].tables==host_dynamic_tables;}
+static int dynamic_slot(void){return host_dynamic_tables&&current_slot.tables==host_dynamic_tables;}
 static u32 table_address(unsigned segment){return ((u32)segment*16+4095)&~4095u;}
 static unsigned xms_state(unsigned function,unsigned d){
  unsigned a=function;
@@ -50,25 +60,25 @@ static unsigned xms_state(unsigned function,unsigned d){
 }
 static int load(unsigned id){
  active=id;
- if(!dynamic_slot(id)){mem_copy(ds_segment,(unsigned)__task_start,slots[id].state,0,task_bytes);return 1;}
- return host_xms_move(slots[id].state,0,0,(u32)ds_segment<<16|(unsigned)__task_start,task_bytes)&&
-        host_xms_move(slots[id].state,task_bytes,0,table_address(host_dynamic_tables)<<12,12288);
+ if(!dynamic_slot()){mem_copy(ds_segment,(unsigned)__task_start,current_slot.state,0,task_bytes);return 1;}
+ return host_xms_move(current_slot.state,0,0,(u32)ds_segment<<16|(unsigned)__task_start,task_bytes)&&
+        host_xms_move(current_slot.state,task_bytes,0,table_address(host_dynamic_tables)<<12,12288);
 }
-static int save(unsigned id){
- if(!dynamic_slot(id)){mem_copy(slots[id].state,0,ds_segment,(unsigned)__task_start,task_bytes);return 1;}
- return host_xms_move(0,(u32)ds_segment<<16|(unsigned)__task_start,slots[id].state,0,task_bytes)&&
-        host_xms_move(0,table_address(host_dynamic_tables)<<12,slots[id].state,task_bytes,12288);
+static int save(void){
+ if(!dynamic_slot()){mem_copy(current_slot.state,0,ds_segment,(unsigned)__task_start,task_bytes);return 1;}
+ return host_xms_move(0,(u32)ds_segment<<16|(unsigned)__task_start,current_slot.state,0,task_bytes)&&
+        host_xms_move(0,table_address(host_dynamic_tables)<<12,current_slot.state,task_bytes,12288);
 }
-static int release_slot(unsigned id){
- if(dynamic_slot(id)){if(!xms_state(0x0a00,slots[id].state))return 5;}
- else {mem_free(slots[id].tables);mem_free(slots[id].state);}
- slots[id].state=slots[id].tables=0;
+static int release_slot(void){
+ if(dynamic_slot()){if(!xms_state(0x0a00,current_slot.state))return 5;}
+ else {mem_free(current_slot.tables);mem_free(current_slot.state);}
+ current_slot.state=current_slot.tables=0;
  return 0;
 }
 unsigned host_occupied(void){
  unsigned owners=0;
  /* D393 is the legacy 32-bit ownership query. */
- for(unsigned i=0;i<32;i++)if(slots[i].state)owners|=1u<<i;
+ for(unsigned i=0;i<32;i++)if(host_has_slot(i))owners|=1u<<i;
  return owners;
 }
 static unsigned state(void){u32 s=get(12);if(get(16))return K386_FAULTED;if(s==3||s==5||s==6)return K386_ENDED;if(s==4)return K386_FAULTED;return s==7?K386_WAITING:K386_RUNNING;}
@@ -98,8 +108,8 @@ static int finish(unsigned id){
  if(initialized){mem_fill(get(24)>>4,0,12288,0);put(464,1);put(948,1);}
  host_drop_xms();
  publish(id);
- if(*(u16 *)(results+40)||*(u16 *)(results+42)||*(u16 *)(results+142)){save(id);return 5;}
- return release_slot(id);
+ if(*(u16 *)(results+40)||*(u16 *)(results+42)||*(u16 *)(results+142)){save();return 5;}
+ return release_slot();
 }
 static void linefeed(K386View *v){
  if(++v->row<25)return;
@@ -129,14 +139,14 @@ int host_write(const void *buffer,unsigned n){
  v->flags++;return (int)n;
 }
 static int create(unsigned id){
- if(slots[id].state||(manager_v86_active(id)&&!manager_staging(id)))return 5;
+ if(current_slot.state||(manager_v86_active(id)&&!manager_staging(id)))return 5;
  /* Four mixed slots reserve a second V86 bank. Stage all new PM32
   * owners in that profile to leave enough DOS memory for growth. */
  unsigned expanded=host_dynamic_tables&&(id>=2||k32_extended.capacity==4);
  unsigned snapshot=expanded?xms_state(0x0900,(task_bytes+12288+1023)>>10):mem_alloc(task_bytes);
  unsigned tables=expanded?host_dynamic_tables:mem_alloc(16384);
  if(!snapshot||!tables){if(!expanded){mem_free(snapshot);mem_free(tables);}return 8;}
- slots[id].state=snapshot;slots[id].tables=tables;
+ current_slot.state=snapshot;current_slot.tables=tables;
  mem_copy(ds_segment,(unsigned)__task_start,seed,0,task_bytes);active=id;
  u32 pd=table_address(tables);
  put(20,(u32)ds_segment*16);put(24,pd);put(44,host_owner);put(56,ticks()|1);put(492,~0u);put(504,(unsigned)results);
@@ -145,25 +155,24 @@ static int create(unsigned id){
  else {extern K32Plan loader_plan;put(768,loader_plan.abi);if((loader_plan.features&32)&&!graphics_available())e=50;else if(host_acquire())e=get(16)==8?8:11;}
  if(e){
   services_close();loader_close();host_drop_xms();mem_copy(host_box,BOX(failure),ds_segment,(unsigned)results,1024);
-  if(*(u16 *)(results+40)||get(820)){save(id);running_view.view.state=K386_FAULTED;publish(id);return 5;}
-  return release_slot(id)?5:e;
+  if(*(u16 *)(results+40)||get(820)){save();running_view.view.state=K386_FAULTED;publish(id);return 5;}
+  return release_slot()?5:e;
  }
  typeof(running_view) *v=&running_view;for(unsigned i=0;i<sizeof *v;i++)((u8 *)v)[i]=0;
  for(unsigned i=0;i<2000;i++)v->view.screen[i]=' ';
- v->generation=++slots[id].generation;copy(v->command,host_command,128);
- if(!save(id)){put(16,9);finish(id);return 5;}publish(id);return 0;
+ v->generation=++current_slot.generation;copy(v->command,host_command,128);
+ if(!save()){put(16,9);finish(id);return 5;}publish(id);return 0;
 }
-int host_operate(unsigned id,unsigned cmd){
- if(id>=K386_SLOT_LIMIT||!host_task_address(id))return 87;
+static int operate(unsigned id,unsigned cmd){
  host_task_read(id,0,&running_view,sizeof running_view);
  K386View *v=&running_view.view;
  if(cmd==K32_HOST_CREATE)return create(id);
- if(!slots[id].state){if(cmd==K32_HOST_END){v->state=K386_ENDED;v->flags++;host_task_write(id,0,v,sizeof *v);return 0;}return 5;}
+ if(!current_slot.state){if(cmd==K32_HOST_END){v->state=K386_ENDED;v->flags++;host_task_write(id,0,v,sizeof *v);return 0;}return 5;}
  if(!load(id))return 5;
  if(cmd==K32_HOST_END){put(12,5);put(68,67);v->state=K386_ENDED;return finish(id);}
- if(cmd==K32_HOST_STOP){if(v->state==K386_WAITING)services_pause();v->state=K386_STOPPED;v->flags++;host_task_write(id,0,v,sizeof *v);return save(id)?0:5;}
- if(cmd==K32_HOST_RESUME){if(v->state==K386_STOPPED){if(get(12)==7)services_resume();v->state=state();}publish(id);save(id);return 0;}
- if(cmd==K32_HOST_KEY){int e=services_key(host_key);if(v->state!=K386_STOPPED&&get(12)==7)services_wait();if(v->state!=K386_STOPPED&&services_cancel())return finish(id);publish(id);return save(id)?e:5;}
+ if(cmd==K32_HOST_STOP){if(v->state==K386_WAITING)services_pause();v->state=K386_STOPPED;v->flags++;host_task_write(id,0,v,sizeof *v);return save()?0:5;}
+ if(cmd==K32_HOST_RESUME){if(v->state==K386_STOPPED){if(get(12)==7)services_resume();v->state=state();}publish(id);save();return 0;}
+ if(cmd==K32_HOST_KEY){int e=services_key(host_key);if(v->state!=K386_STOPPED&&get(12)==7)services_wait();if(v->state!=K386_STOPPED&&services_cancel())return finish(id);publish(id);return save()?e:5;}
  if(cmd!=K32_HOST_STEP&&cmd!=K32_HOST_POLL)return 87;
  if(v->state==K386_STOPPED)return 0;
  if(services_cancel())return finish(id);
@@ -173,7 +182,17 @@ int host_operate(unsigned id,unsigned cmd){
   if(!get(16)&&get(12)==2&&loader_request)context[11]=services_dispatch();
  }
  if(get(16)||get(12)==3||get(12)==4||get(12)==5)return finish(id);
- publish(id);return save(id)?0:5;
+ publish(id);return save()?0:5;
+}
+/* K32HOST serializes dispatch. Load just the active execution record. */
+int host_operate(unsigned id,unsigned cmd){
+ if(id>=resource_slots||!host_task_address(id))return 87;
+ if(id<4)current_slot=host_slots[id];
+ else host_task_read(id,HOST_SLOT_OFFSET,&current_slot,sizeof current_slot);
+ int result=operate(id,cmd);
+ if(id<4)host_slots[id]=current_slot;
+ else host_task_write(id,HOST_SLOT_OFFSET,&current_slot,sizeof current_slot);
+ return result;
 }
 int host_install(void){
  u16 msw;u8 mask;__asm__ volatile("smsw %0; inb $2,%1":"=r"(msw),"=a"(mask));if((msw&1)||!(mask&1))return 1;

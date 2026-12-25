@@ -20,14 +20,16 @@ typedef struct {
 } Transaction;
 typedef struct {unsigned owner,epoch,cursor;File file[8];Transaction tx;unsigned char drive,hdd,list_kind,list_hdd,dta[43];} Owner;
 #define LOCK_PATH WORK_PATH_BYTES
-enum { IO_OWNER_LIMIT=K386_SLOT_LIMIT+1,IO_RECORD_TASKS=8 };
+enum { IO_RECORD_TASKS=8 };
 #ifdef K32IO_TEST
+enum { IO_OWNER_LIMIT=2 };
 static Owner owners[IO_OWNER_LIMIT];
 #else
-/* Dispatch is serialized. Keep only the active record in DGROUP, with
- * private backing allocated under the broker PSP on first use. */
-static struct {unsigned owner,epoch,segment;} owners[IO_OWNER_LIMIT];
-static Owner active_owner;
+/* Serialize through one near copy. Each owner has its own DOS allocation,
+ * linked by segment. Only the diagnostic ABI has a fixed slot count. */
+typedef struct {u16 next,slot;Owner data;} OwnerNode;
+static u16 owner_head;
+static OwnerNode active;
 #endif
 static char locks[16][LOCK_PATH];
 static unsigned self,psp,serial,indos_segment,indos_offset;
@@ -227,14 +229,23 @@ void io_dispatch(void){
  io_record.calls++;io_record.busy=1;
  unsigned previous,a=0x6200;__asm__ volatile("int $0x21":"+a"(a),"=b"(previous)::"cc","memory");a=0x5000;__asm__ volatile("int $0x21":"+a"(a):"b"(psp):"cc","memory");
  unsigned old=fd_disk_critical(1,0);Owner *o=0;unsigned slot=0;
- for(unsigned i=0;i<IO_OWNER_LIMIT;i++)if(owners[i].owner==p.owner&&owners[i].epoch==p.epoch){slot=i;o=&active_owner;mem_copy(self,(unsigned)o,owners[i].segment,0,sizeof *o);break;}
+ unsigned seg=owner_head,prior=0;
+ for(;seg;prior=seg,seg=active.next){
+  mem_copy(self,(unsigned)&active,seg,0,__builtin_offsetof(OwnerNode,data.cursor));
+  if(active.data.owner!=p.owner||active.data.epoch!=p.epoch)continue;
+  mem_copy(self,(unsigned)&active,seg,0,sizeof active);slot=active.slot;o=&active.data;break;
+ }
  if(p.operation==2){p.result=o?cleanup(o):0;goto restore;}
  if(p.request>65536-sizeof(K32Io)||p.buffer>65536-sizeof buffer)goto restore;
  if(p.operation==3){K32Io query;char path[24];mem_copy(self,(unsigned)&query,io_sender_segment,p.request,sizeof query);p.result=k32_io_path(query.offset,query.name,1,path);if(!p.result)for(unsigned i=0;i<16;i++)if(locks[i][0]&&same(locks[i],path)){p.result=-16;break;}goto restore;}
- if(!o){for(unsigned i=0;i<IO_OWNER_LIMIT;i++)if(!owners[i].owner){unsigned seg=mem_alloc(sizeof(Owner));if(!seg){p.result=-8;goto restore;}
-  slot=i;owners[i].owner=p.owner;owners[i].epoch=p.epoch;owners[i].segment=seg;
-  o=&active_owner;*o=(Owner){.owner=p.owner,.epoch=p.epoch};for(unsigned drive=0;drive<26;drive++)if(fd_hdd_verified(drive)){o->drive=drive;o->hdd=1;break;}break;}}
- if(!o){p.result=-24;goto restore;}
+ if(!o){
+  seg=mem_alloc(sizeof active);if(!seg){p.result=-8;goto restore;}
+  while(slot<IO_RECORD_TASKS&&io_record.task[slot].owner)slot++;
+  active=(OwnerNode){.next=owner_head,.slot=slot,.data={.owner=p.owner,.epoch=p.epoch}};
+  /* Publish a valid link before filesystem operations can expire cursors. */
+  mem_copy(seg,0,self,(unsigned)&active.next,sizeof active.next);owner_head=seg;prior=0;
+  o=&active.data;for(unsigned drive=0;drive<26;drive++)if(fd_hdd_verified(drive)){o->drive=drive;o->hdd=1;break;}
+ }
  K32Io r;mem_copy(self,(unsigned)&r,io_sender_segment,p.request,sizeof r);
  if((r.operation==K32_IO_WRITE||r.operation==K32_IO_RECOVER||r.operation==K32_IO_FS)&&r.bytes<=4096)mem_copy(self,(unsigned)buffer,io_sender_segment,p.buffer,r.bytes);
  if((r.operation==K32_IO_OPEN||r.operation==K32_IO_BEGIN)&&(same(r.name,KG_LAYOUT_FILE)||same(r.name,KG_HISTORY_FILE))&&!fd_hdd_verified(o->drive))p.result=-13;
@@ -245,8 +256,12 @@ void io_dispatch(void){
  restore:
  p.handles=o?handles(o):0;if(o&&slot<IO_RECORD_TASKS){io_record.task[slot].owner=o->owner;io_record.task[slot].epoch=o->epoch;io_record.task[slot].handles=p.handles;io_record.task[slot].phase=o->tx.phase;io_record.task[slot].bytes=o->tx.length;}
  if(o){
-  if(o->owner)mem_copy(owners[slot].segment,0,self,(unsigned)o,sizeof *o);
-  else {mem_free(owners[slot].segment);owners[slot].segment=owners[slot].owner=0;}
+  if(o->owner)mem_copy(seg,0,self,(unsigned)&active,sizeof active);
+  else{
+   if(prior)mem_copy(prior,0,self,(unsigned)&active.next,sizeof active.next);
+   else owner_head=active.next;
+   mem_free(seg);
+  }
  }
  fd_disk_critical(0,old);a=0x5000;__asm__ volatile("int $0x21":"+a"(a):"b"(previous):"cc","memory");io_record.busy=0;
  done:if(p.result<0&&p.result!=-11)io_record.rejected++;mem_copy(io_sender_segment,io_sender_offset,self,(unsigned)&p,sizeof p);

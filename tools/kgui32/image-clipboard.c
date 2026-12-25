@@ -8,21 +8,30 @@ extern int gui_copy(u32,void *,unsigned,int);
 extern u8 loader_map[1024];
 
 static u32 storage,serial,writer,writing_generation,document_serial;
-static u32 channels;
+static u32 channels,groups;
 static unsigned front,width,height,next_width,next_height,offset,total;
 
 int kg_image_clip_register(u32 base,unsigned bytes){
- if((bytes!=sizeof(KgDesktopShared)&&bytes!=sizeof(KgDesktopSharedV2))||!k32_user_access(loader_map,base,bytes,1))return -14;
+ if((bytes!=sizeof(KgDesktopShared)&&bytes!=sizeof(KgDesktopSharedV2)&&bytes!=sizeof(KgDesktopSharedV3))||!k32_user_access(loader_map,base,bytes,1))return -14;
  storage=base;serial=writer=offset=total=document_serial=0;
  channels=bytes==sizeof(KgDesktopSharedV2)?base+sizeof(KgDesktopShared):0;
+ groups=bytes==sizeof(KgDesktopSharedV3)?base+sizeof(KgDesktopShared):0;
  return 0;
 }
 
 int kg_v2_transport(KgRequest *r,unsigned slot,u32 generation,int caps){
- if(r->operation==KG_CAPABILITIES)return caps|(channels?(int)(KG_CAP_WINDOWS|KG_CAP_DRAW_V2|KG_CAP_CHROME_INPUT):0);
- if(!channels)return -38;
+ if(r->operation==KG_CAPABILITIES)return caps|((channels||groups)?(int)(KG_CAP_WINDOWS|KG_CAP_DRAW_V2|KG_CAP_CHROME_INPUT):0);
  if(!r->width)return -22;
- u32 at=channels+slot*sizeof(KgV2Channel);
+ u32 at=channels;
+ if(groups){
+  if(slot>=KG_CHANNEL_GROUPS*KG_CHANNEL_GROUP)return -22;
+  int e=gui_copy(groups+slot/KG_CHANNEL_GROUP*sizeof at,&at,sizeof at,0);
+  if(e)return e;
+  if(!at)return -11;
+  if(!k32_user_access(loader_map,at,KG_CHANNEL_GROUP*sizeof(KgV2Channel),1))return -14;
+  slot%=KG_CHANNEL_GROUP;
+ }else if(!at||slot>=KG_V2_SLOTS)return -38;
+ at+=slot*sizeof(KgV2Channel);
  KgV2Mailbox m;
  int e=gui_copy(at,&m,sizeof m,0);if(e)return e;
  unsigned same=m.generation==generation&&m.token==r->token;

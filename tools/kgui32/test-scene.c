@@ -144,7 +144,7 @@ static void sessions(int width,int height){
  e.key=5;assert(scene_event(&s,&e)==ACT_END);
  e.key=9;e.buttons=KG_MOD_CTRL;assert(scene_event(&s,&e)==ACT_NONE&&s.terminal_focus==1);
  e.buttons=KG_MOD_SHIFT;assert(scene_event(&s,&e)==ACT_NONE&&s.terminal_focus==9);
- e.key=13;e.buttons=0;assert(scene_event(&s,&e)==ACT_SCROLL&&s.scroll_y[0]==4&&!s.terminal_focus);
+ e.key=13;e.buttons=0;assert(scene_event(&s,&e)==ACT_SCROLL&&s.task[0].scroll_y==4&&!s.terminal_focus);
  e.key=9;e.buttons=KG_MOD_CTRL;assert(scene_event(&s,&e)==ACT_NONE&&s.terminal_focus==1);
  e.key=27;e.buttons=0;assert(scene_event(&s,&e)==ACT_NONE&&!s.terminal_focus);
  scene_focus(&s,3);assert(s.order[3]==3&&s.order[2]==2);
@@ -163,12 +163,12 @@ static void sessions(int width,int height){
  assert(s.states[0]==2&&s.states[1]==3&&s.active==2);
 }
 static void clients(int width,int height){
- Scene s;scene_init(&s,width,height);scene_focus(&s,2);s.graphical[0]=1;
+ Scene s;scene_init(&s,width,height);scene_focus(&s,2);s.task[0].graphical=1;
  /* App letters are delivered to the app; launcher shortcuts are consumed
   * even when both app windows are open and the launcher is minimized. */
  GuiEvent e={.type=GUI_KEY,.key='t'};
  assert(scene_event(&s,&e)==ACT_KEY&&s.slot==0&&s.key=='t');
- s.menu[0]=1;scene_focus(&s,2);
+ s.task[0].menu=1;scene_focus(&s,2);
  e=(GuiEvent){.type=GUI_BUTTON,.x=s.window[2].r.x+20,.y=s.window[2].r.y+16,.buttons=1};
  assert(scene_event(&s,&e)==ACT_KEY&&s.key==KG_MENU_KEY&&!s.drag&&s.slot==0);
  e.buttons=0;scene_event(&s,&e);e.type=GUI_KEY;
@@ -190,7 +190,7 @@ static void clients(int width,int height){
  mouse(&s,GUI_BUTTON,original.x+original.w-70,original.y+12,1);
  mouse(&s,GUI_BUTTON,original.x+original.w-70,original.y+12,0);
  Rect maximized=s.window[2].r;
- assert(maximized.w==width-16&&maximized.h<=520&&s.restored[0].w==original.w);
+ assert(maximized.w==width-16&&maximized.h<=520&&s.task[0].restored.w==original.w);
  mouse(&s,GUI_BUTTON,maximized.x+maximized.w-70,maximized.y+12,1);
  mouse(&s,GUI_BUTTON,maximized.x+maximized.w-70,maximized.y+12,0);
  r=s.window[2].r;assert(r.x==original.x&&r.y==original.y&&r.w==original.w&&r.h==original.h);
@@ -199,13 +199,13 @@ static void clients(int width,int height){
   scene_event(&s,&menu);key(&s,'d');assert(s.shell_page==SHELL_DESKTOP);
   key(&s,'0'+mode);
   Rect q=s.window[2].r;
-  assert(s.placement[0]==mode&&q.w==(width-24)/2);
+  assert(s.task[0].placement==mode&&q.w==(width-24)/2);
   assert(q.h==(mode<4?height-80:(height-88)/2));
   assert(q.x==((mode&1)?width-8-q.w:8)&&q.y==(mode>=6?height-40-q.h:40));
   WindowLayout saved={0};layout_validate(&saved);
   assert(layout_remember(&saved,&s,2,"TEST.EXE")&&layout_validate(&saved));
   place_window(&s,2,0);
-  assert(layout_restore(&saved,&s,2,"TEST.EXE")&&s.placement[0]==mode);
+  assert(layout_restore(&saved,&s,2,"TEST.EXE")&&s.task[0].placement==mode);
   place_window(&s,2,0);
   assert(!memcmp(&original,&s.window[2].r,sizeof original));
  }
@@ -213,17 +213,17 @@ static void clients(int width,int height){
   Rect frame=s.window[2].r;
   mouse(&s,GUI_BUTTON,frame.x+frame.w-106,frame.y+12,1);
   mouse(&s,GUI_BUTTON,frame.x+frame.w-106,frame.y+12,0);
-  if(!transition)assert(s.placement[0]==2&&s.window[2].r.x==8);
-  else if(transition==1)assert(s.placement[0]==3&&s.window[2].r.x+s.window[2].r.w==width-8);
-  else assert(s.placement[0]==0&&s.window[2].r.x==original.x);
+  if(!transition)assert(s.task[0].placement==2&&s.window[2].r.x==8);
+  else if(transition==1)assert(s.task[0].placement==3&&s.window[2].r.x+s.window[2].r.w==width-8);
+  else assert(s.task[0].placement==0&&s.window[2].r.x==original.x);
  }
- s.shell[0]=1;
+ s.task[0].shell=1;
  e=(GuiEvent){.type=GUI_BUTTON,.x=r.x+230,.y=r.y+r.h-16,.buttons=1};
  assert(scene_event(&s,&e)==ACT_KEY&&s.key==3);
  e.buttons=0;scene_event(&s,&e);
- s.command[0]=1;e.x=r.x+292;e.buttons=1;
+ s.task[0].command=1;e.x=r.x+292;e.buttons=1;
  assert(scene_event(&s,&e)==ACT_KEY&&s.key==27);
- e.buttons=0;scene_event(&s,&e);s.command[0]=s.shell[0]=0;
+ e.buttons=0;scene_event(&s,&e);s.task[0].command=s.task[0].shell=0;
  /* Client controls remain usable at the minimum size. Text windows keep
   * their previous smaller minimum, including a final motion on release. */
  scene_focus(&s,2);r=s.window[2].r;
@@ -264,8 +264,8 @@ static void shell_and_layout(void){
  assert(scene_event(&s,&keys)==ACT_NOTICE_INPUT&&s.shell_page==SHELL_KUMA);
  key(&s,27);
  keys.key=258;keys.buttons=KG_MOD_ALT;scene_event(&s,&keys);
- assert(s.placement[0]==2&&s.window[2].r.x==8);
- keys.key=257;scene_event(&s,&keys);assert(!s.placement[0]);
+ assert(s.task[0].placement==2&&s.window[2].r.x==8);
+ keys.key=257;scene_event(&s,&keys);assert(!s.task[0].placement);
  s.window[2].r=(Rect){385,120,400,280};
  WindowLayout layout={0};layout_validate(&layout);
  assert(layout_remember(&layout,&s,2,"KGCALC.EXE"));
@@ -277,7 +277,7 @@ static void shell_and_layout(void){
  assert(sizeof layout==624);
  layout.version=1;
  assert(layout_validate(&layout)&&layout.version==2);
- s.space_of[0]=1;
+ s.task[0].space_of=1;
  assert(layout_remember(&layout,&s,2,"KGCALC.EXE"));
  unsigned i=layout_index(&layout,"KGCALC.EXE");
  assert(i<LAYOUT_APPS);
@@ -285,7 +285,7 @@ static void shell_and_layout(void){
  layout.panes|=LAYOUT_CURRENT;
  assert(layout_validate(&layout)&&(layout.panes&LAYOUT_CURRENT));
  assert(layout_restore(&layout,&pegc,3,"KGCALC.EXE"));
- assert(pegc.space_of[1]==1&&!pegc.placement[1]);
+ assert(pegc.task[1].space_of==1&&!pegc.task[1].placement);
  assert(!layout_remember(&layout,&s,2,"KGCALC.EXE"));
  assert(layout.apps[i].mode==(LAYOUT_SPACE|LAYOUT_REOPEN));
  layout.apps[i].mode=32;
@@ -341,7 +341,9 @@ static void desktop_parts(void){
  assert(!intersect(r,(Rect){11,5,3,3}).w);
  assert(point_in(r,5,5)&&!point_in(r,11,5)&&!point_in(r,9,9));
  assert(limit(1,8,50)==8&&limit(72,8,50)==50);
- assert(task_active(2,0,0)&&task_active(4,0,5)&&!task_active(1,0,5)&&!task_active(3,0,5));
+ char label[8];
+ task_ratio(label,3,10);assert(!strcmp(label,"3/10"));
+ task_ratio(label,144,256);assert(!strcmp(label,"144/256"));
 
  Rect parts[VISIBLE_PARTS],next[VISIBLE_PARTS];
  for(unsigned i=0;i<VISIBLE_PARTS;i++)parts[i]=(Rect){0,0,100,100};
@@ -397,7 +399,8 @@ static void tap_shell(Scene *s,int x,int y){
 static void many_tasks(int width,int height){
  Scene s;scene_init(&s,width,height);
  GuiWindow rows[K386_SLOT_LIMIT+2];int order[K386_SLOT_LIMIT+2];
- scene_window_store(&s,rows,order,K386_SLOT_LIMIT+2);
+ SceneSlot task[K386_SLOT_LIMIT];
+ scene_window_store(&s,rows,order,task,K386_SLOT_LIMIT+2);
  s.dynamic=2;scene_slots(&s,8);
  for(int i=2;i<10;i++)scene_focus(&s,i);
  assert(dos_slots(&s)==2&&scene_task_step(&s)==(width-300)/8);
@@ -408,7 +411,7 @@ static void many_tasks(int width,int height){
  tap_shell(&s,100,109);assert(s.active==8&&!s.shell_page);
  scene_close(&s,3);
  scene_space(&s,1,1);scene_space(&s,0,0);
- s.task_group[0]=5;s.task_group[2]=1;
+ s.task[0].task_group=s.task[2].task_group=1;
  assert(task_position(&s,7)==4&&task_position(&s,8)==5);
  tap_shell(&s,310+4*scene_task_step(&s),height-16);assert(s.active==9);
  tap_shell(&s,310,height-16);assert(s.active==2);
@@ -417,15 +420,21 @@ static void many_tasks(int width,int height){
  tap_shell(&s,200,15);
  key(&s,258);assert(s.shell_top==(K386_SLOT_LIMIT-1)/SHELL_ROWS*SHELL_ROWS);
  scene_focus(&s,34);scene_focus(&s,2);
- s.task_group[0]=1ull|(1ull<<32);s.task_group[32]=1;
+ s.task[0].task_group=s.task[32].task_group=1;
  assert(task_position(&s,33)==task_position(&s,32));
- scene_close(&s,34);s.task_group[0]=0;
+ scene_close(&s,34);s.task[32].task_group=0;
+ scene_focus(&s,92);s.task[90].task_group=1;
+ assert(task_active(&s,0)&&!task_active(&s,2)&&task_position(&s,91)==task_position(&s,90));
+ scene_close(&s,92);s.task[90].task_group=s.task[0].task_group=0;
  key(&s,259);assert(!s.shell_top);
  for(unsigned i=1;i<=2;i++){key(&s,259);assert(s.shell_top==i*SHELL_ROWS);}
  tap_shell(&s,100,109);assert(s.active==14);
  tap_shell(&s,200,15);
  assert(shell_key(&s,&(GuiEvent){.type=GUI_KEY,.key='m'})==ACT_RECLAIM);
- scene_close(&s,14);scene_trim(&s,8);
+ scene_close(&s,14);
+ s.last_focus[1]=92;s.drag=93;s.task_menu=93;s.task_target=90;s.shell_page=SHELL_END;
+ scene_trim(&s,8);
+ assert(s.last_focus[1]==-1&&!s.drag&&!s.task_menu&&s.shell_page==SHELL_TASKS);
  assert(s.slots==8&&!s.shell_top&&s.shell_selected<8);
  unsigned seen=0;
  for(int i=0;i<10;i++){assert((unsigned)s.order[i]<10);seen|=1u<<s.order[i];}
@@ -442,11 +451,11 @@ static void task_manager(void){
  tap_shell(&s,450,105);
  assert(s.shell_page==SHELL_TASKS&&shell_count(&s)==2);
  tap_shell(&s,270,144);assert(s.shell_page==SHELL_TASKS);
- s.task_generation[1]=5;tap_shell(&s,270,144);
+ s.task[1].task_generation=5;tap_shell(&s,270,144);
  assert(s.shell_page==SHELL_END&&s.task_expected==5&&s.shell_selected==1);
  tap_shell(&s,270,108);assert(s.shell_page==SHELL_END&&s.shell_selected==1);
  key(&s,13);assert(s.shell_page==SHELL_TASKS);
- key(&s,257);key(&s,'e');s.task_generation[1]=6;
+ key(&s,257);key(&s,'e');s.task[1].task_generation=6;
  key(&s,256);key(&s,13);assert(s.shell_page==SHELL_TASKS);
  tap_shell(&s,270,144);key(&s,256);
  assert(shell_key(&s,&(GuiEvent){.type=GUI_KEY,.key=13})==ACT_TASK_END);
@@ -495,7 +504,7 @@ static void centers(void){
 }
 static void workspaces(int width,int height){
  Scene s;scene_init(&s,width,height);
- scene_focus(&s,2);s.graphical[0]=1;
+ scene_focus(&s,2);s.task[0].graphical=1;
  tap_shell(&s,s.window[1].r.x+25,100);
  assert(s.active==2&&!s.shell_page);
  scene_focus(&s,3);
@@ -517,7 +526,7 @@ static void workspaces(int width,int height){
  tap_shell(&s,200,46);assert(!s.timeline);
  tap_shell(&s,80,108);assert(!s.space&&s.active==2);
  scene_close(&s,3);scene_focus(&s,3);
- assert(!s.space&&!s.space_of[1]&&!s.window[3].hidden);
+ assert(!s.space&&!s.task[1].space_of&&!s.window[3].hidden);
 }
 static void meter_samples(void){
  TaskMeter m={0};
@@ -539,16 +548,16 @@ static void meter_samples(void){
 }
 static void drag_layout(int width,int height){
  Scene s;scene_init(&s,width,height);scene_focus(&s,2);
- s.graphical[0]=1;
+ s.task[0].graphical=1;
  Rect original=s.window[2].r;
  mouse(&s,GUI_BUTTON,original.x+96,original.y+12,1);
  mouse(&s,GUI_MOTION,14,height/2,1);
  assert(s.preview.w==(width-24)/2&&s.preview.h==height-80);
  mouse(&s,GUI_BUTTON,14,height/2,0);
- assert(s.placement[0]==2&&!s.preview.w&&!s.drag);
+ assert(s.task[0].placement==2&&!s.preview.w&&!s.drag);
  mouse(&s,GUI_BUTTON,104,52,1);
  mouse(&s,GUI_BUTTON,width-12,height-16,0);
- assert(s.placement[0]==7);
+ assert(s.task[0].placement==7);
  Rect r=s.window[2].r,c=app_canvas(&s,0);
  assert(c.w==(width==640?344:372)&&c.h==(width==640?168:192));
  assert(pan_available(&s,0,1)==(width==640)&&pan_available(&s,0,3)==(width==640));
@@ -559,9 +568,9 @@ static void drag_layout(int width,int height){
  assert(!pan_available(&s,0,3)&&pan_available(&s,0,2)==(width==640));
  mouse(&s,GUI_BUTTON,r.x+96,r.y+12,1);
  mouse(&s,GUI_BUTTON,r.x+96,r.y+12,0);
- assert(s.placement[0]==7);
+ assert(s.task[0].placement==7);
  place_window(&s,2,0);
- assert(!memcmp(&s.window[2].r,&original,sizeof original)&&!s.pan_y[0]);
+ assert(!memcmp(&s.window[2].r,&original,sizeof original)&&!s.task[0].pan_y);
 }
 int main(void){
  workspaces(640,400);workspaces(800,600);meter_samples();drag_layout(640,400);drag_layout(800,600);

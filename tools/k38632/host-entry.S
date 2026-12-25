@@ -115,8 +115,9 @@ host_occupancy_query:
     push ebp
     mov ax,cs
     mov ds,ax
-    call host_occupied
-    mov bx,ax
+    mov eax,ebx
+    call host_query
+    mov ebx,eax
     pop ebp
     pop edi
     pop esi

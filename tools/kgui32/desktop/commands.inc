@@ -1,7 +1,6 @@
 static void free_terminal_pair(unsigned first){
- for(unsigned i=first;i<first+2;i++){discard_video(i);terminal_valid[i]=0;}
- unsigned pair=first/2-2;
- k32_free(extra_terminals[pair]);extra_terminals[pair]=0;
+ for(unsigned i=first;i<first+2;i++){discard_video(i);tasks[i].terminal_valid=0;}
+ k32_free(tasks[first].terminal_pair);tasks[first].terminal_pair=0;
 }
 static void release_dos_tables(void){
  while(scene.dynamic>4){
@@ -32,8 +31,7 @@ static void launch_app(int act,const char *document){
  const char *path=document?document:app->command;
  for(unsigned i=0;i<128;i++){tasks[id].path[i]=path[i];if(!path[i])break;}
  tasks[id].error=session_command(id,GS_CREATE,0);scene.action_result=tasks[id].error;
- resume_slots&=~(1ull<<id);
- if(!tasks[id].error&&resume_launch)resume_slots|=1ull<<id;
+ tasks[id].resume=!tasks[id].error&&resume_launch;
  if(!tasks[id].error){shell_record_launch(&scene,act);scene_focus(&scene,id+2);}
  else {
   scene_damage(&scene,scene.window[0].r);
@@ -119,12 +117,12 @@ static void collect_history(void){
 static void follow_cursor(unsigned id){
  int cell=preferences.large?16:8;
  GuiWindow *w=&scene.window[id+2];int cols=(w->r.w-16)/cell,rows=(w->r.h-104)/(cell*2);
- int x=scene.scroll_x[id],y=scene.scroll_y[id];
+ int x=scene.task[id].scroll_x,y=scene.task[id].scroll_y;
  if((int)views[id].column<x)x=views[id].column;
  if((int)views[id].column>=x+cols)x=(int)views[id].column-cols+1;
  if((int)views[id].row<y)y=views[id].row;
  if((int)views[id].row>=y+rows)y=(int)views[id].row-rows+1;
- if(x!=scene.scroll_x[id]||y!=scene.scroll_y[id]){scene.scroll_x[id]=x;scene.scroll_y[id]=y;scene_damage(&scene,w->r);}
+ if(x!=scene.task[id].scroll_x||y!=scene.task[id].scroll_y){scene.task[id].scroll_x=x;scene.task[id].scroll_y=y;scene_damage(&scene,w->r);}
 }
 static void begin_run(unsigned id){
  tasks[id].editing=1;tasks[id].length=0;tasks[id].path[0]=0;
@@ -138,27 +136,28 @@ static void reclaim(void){
  free_video_scratch();
  unsigned i=0;
  while(i<child_capacity&&!children[i].id)i++;
- if(i==child_capacity&&children!=inline_children){
-  k32_free(children);children=inline_children;child_capacity=CHILD_INITIAL;
-  canvas_cache=inline_cache;paint_layers=inline_layers;
-  for(i=0;i<CHILD_INITIAL;i++)children[i]=(ChildWindow){0};
-  for(i=0;i<CANVAS_CACHE_COUNT;i++)canvas_cache[i]=(CanvasCache){0};
-  gui_state.layers=(u32)children;gui_state.layers_capacity=child_capacity;
- }
+ if(i==child_capacity&&child_capacity>CHILD_INITIAL)(void)resize_layers(OWNER_CAPACITY,CHILD_INITIAL);
  unsigned base=info.features&GUI_FOUR_SLOTS?4:2,keep=scene.slots;
  if(scene.dynamic){
   while(keep>base&&!views[keep-1].state&&!scene.window[keep+1].open&&!clients[keep-1].token)keep--;
   if(keep<scene.dynamic&&keep%2)keep++;
   if(keep<(unsigned)scene.slots&&k32_call(GUI_CAPACITY,3,keep)==(int)keep){
+   for(i=keep;i<scene.dynamic;i+=2)if(i>=4)free_terminal_pair(i);
+   if(capture>keep)capture=0;
+   if(closing_slot>keep)closing_slot=0;
    for(i=keep;i<(unsigned)scene.slots;i++){
+    /* A disappearing owner may have published a surface before the first
+     * complete frame. Never lose its allocations when moving the table. */
+    drop_child_owner(i);discard_video(i);
+    discard_pixels(image_pixels[i]);discard_pixels(extra_pixels[i]);
+    images[i]=extra_images[i]=(KgImage){0};
     views[i]=(GuiSessionView){0};clients[i]=(KgRequest){0};
     tasks[i]=(TaskState){0};
-    scene.task_group[i]=scene.space_of[i]=scene.placement[i]=0;
+    scene.task[i].task_group=scene.task[i].space_of=scene.task[i].placement=0;
    }
    scene_trim(&scene,keep);
   }
  }
- for(i=4;i<K386_DOS_LIMIT;i+=2)if(scene.dynamic<=i&&extra_terminals[i/2-2])free_terminal_pair(i);
  /* Shrink after a large release without invalidating a live view on failure. */
  unsigned target=scene.slots<=4?4:(unsigned)scene.slots;
  if(scene.window!=scene.inline_window&&(target==4||target*2<=scene.reserved_windows-2))
@@ -176,10 +175,13 @@ static void action(int act){
   for(id=0;id<K386_DOS_LIMIT;id++)if(id>=(unsigned)scene.slots||(!views[id].state&&!scene.window[id+2].open&&!clients[id].token))break;
   if(id==K386_DOS_LIMIT||(id>=n&&!scene.dynamic)){scene_notice_set(&scene,GN_SLOTS_FULL);return;}
   while(id>=n){
-   if(n>=4)extra_terminals[n/2-2]=desktop_alloc(2*sizeof(GuiTerminalView));
-   if((n>=4&&!extra_terminals[n/2-2])||reserve_windows(n+2)||k32_call(GUI_CAPACITY,n,0)<0){
+   GuiTerminalView *pair=n>=4?desktop_alloc(2*sizeof *pair):0;
+   if((n>=4&&!pair)||reserve_windows(n+2)||k32_call(GUI_CAPACITY,n,0)<0){
+    if(pair)k32_free(pair);
     reclaim();scene_notice_set(&scene,GN_NO_MEMORY);return;
    }
+   sync_windows();
+   if(pair)tasks[n].terminal_pair=pair;
    scene.dynamic=n+=2;refresh();scene_damage(&scene,(Rect){0,0,info.width,info.height});
   }
   scene.slot=id;scene_focus(&scene,id+2);act=ACT_NEW;
@@ -221,16 +223,16 @@ static void action(int act){
   }
  }else {
   unsigned op=act==ACT_KEY?GS_KEY:act==ACT_END?GS_END:act==ACT_PAUSE?GS_PAUSE:act==ACT_RESUME?GS_RESUME:GS_RESTART;
-  if(act==ACT_KEY&&scene.graphical[id]){
+  if(act==ACT_KEY&&scene.task[id].graphical){
    if(clients[id].token){KgEvent event={.type=KG_KEY,.key=scene.key,.control=scene.key==KG_MENU_KEY?0:key_modifiers};tasks[id].error=client_event(id,&event);}
   }else tasks[id].error=session_command(id,op,scene.key);
-  if(act==ACT_KEY&&!scene.graphical[id])tasks[id].following=3;
-  if(act==ACT_RESTART&&!tasks[id].error)scene.scroll_x[id]=scene.scroll_y[id]=0;
+  if(act==ACT_KEY&&!scene.task[id].graphical)tasks[id].following=3;
+  if(act==ACT_RESTART&&!tasks[id].error)scene.task[id].scroll_x=scene.task[id].scroll_y=0;
  }
  /* Enter in the desktop Run field is not a keystroke to the child. If a fast
   * child already printed, following its cursor here would scroll the newly
   * opened terminal away from its initial viewport. */
- refresh();if(act==ACT_KEY&&!was_editing&&!tasks[id].editing&&!scene.graphical[id])follow_cursor(id);
+ refresh();if(act==ACT_KEY&&!was_editing&&!tasks[id].editing&&!scene.task[id].graphical)follow_cursor(id);
  GuiWindow *w=&scene.window[id+2];
  if(act==ACT_KEY&&!was_editing&&!tasks[id].editing){
   if(old_error!=tasks[id].error)scene_damage(&scene,(Rect){w->r.x,w->r.y+w->r.h-32,w->r.w,32});

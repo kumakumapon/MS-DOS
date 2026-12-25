@@ -5,7 +5,8 @@
 #include "../window/hardware.h"
 #include "../window/k386_client.h"
 extern u8 loader_buffer[4096];
-extern unsigned owned[];extern u32 owned_generation[];
+#include "ownership.h"
+
 extern int gui_copy(u32,void *,unsigned,int);
 extern void kg_gate(void);
 extern u32 kg_old_vector;extern u16 kg_sender_segment,kg_sender_offset;
@@ -27,7 +28,7 @@ void kg_process_tick(void){
  unsigned segment=es,offset=di&65535;a=0xd3a0;b=2;
  __asm__ volatile("pushw %%es; int $0x2f; popw %%es":"+a"(a):"b"(b):"ecx","edx","esi","edi","cc","memory");
  unsigned mask=mem_get(segment,offset+40);
- for(unsigned id=0;id<8&&id<k386_capacity();id++)if(mask&(1u<<id)){K386Usage u;if(k386_usage(id,&u)){owned[id]=1;owned_generation[id]=u.generation;kg_clients_command(id,"",1);}}
+ for(unsigned id=0;id<8&&id<k386_capacity();id++)if(mask&(1u<<id)){K386Usage u;if(k386_usage(id,&u)){kg_claim(id,1,u.generation);kg_clients_command(id,"",1);}}
 }
 
 /* The request and client staging record share the loader page. Reload this
@@ -35,6 +36,21 @@ void kg_process_tick(void){
 #define client (*(KgClient *)(loader_buffer+KG_CLIENT_META))
 static unsigned arena,self,host_segment,installed,base_slots;
 static u16 client_page[K386_SLOT_LIMIT];
+/* Private space between the ABI request and its event state travels with
+ * the owner. The request copy never overwrites the ownership check. */
+typedef struct {unsigned owner;u32 generation;} Claim;
+_Static_assert(sizeof(KgRequest)+sizeof(Claim)<=KG_CLIENT_META,"owner metadata");
+static Claim claim(unsigned id){
+ Claim c={0};
+ if(client_page[id])mem_copy(self,(unsigned)&c,client_page[id],sizeof(KgRequest),sizeof c);
+ return c;
+}
+unsigned kg_owned(unsigned id){return claim(id).owner;}
+u32 kg_generation(unsigned id){return claim(id).generation;}
+void kg_claim(unsigned id,unsigned owner,u32 generation){
+ Claim c={owner,generation};
+ if(client_page[id])mem_copy(client_page[id],sizeof(KgRequest),self,(unsigned)&c,sizeof c);
+}
 #define META KG_CLIENT_META
 _Static_assert(sizeof(KgRequest)<=META&&sizeof(KgClient)<=4096-META,"private per-slot far metadata");
 static void load(unsigned id){if(client_page[id])mem_copy(self,(unsigned)&client,client_page[id],META,sizeof client);else client=(KgClient){0};}
@@ -74,7 +90,7 @@ void kg_clients_tick(void){
  /* This tick is outside INT 2F: DOS/EXEC are allowed only at this boundary. */
  for(unsigned id=0;id<k386_capacity();id++){load(id);if(!client.edit_pending)continue;
   client.edit_pending=0;u32 generation=client.generation,token=client.token;save(id);
-  int result=!token||!owned[id]||owned_generation[id]!=generation?-116:gui_open_document(id,generation,client.edit_namespace,client.edit_name);
+  int result=!token||!kg_owned(id)||kg_generation(id)!=generation?-116:gui_open_document(id,generation,client.edit_namespace,client.edit_name);
   /* DOS/EXEC can reenter the client bridge while replacing another slot. */
   load(id);if(client.generation==generation&&client.token==token){client.edit_result=result;save(id);}
  }
@@ -118,7 +134,7 @@ static int trim_clients(unsigned keep){
  int e=k386_capacity_request(K386_CAPACITY_TRIM+keep);
  if(e)return -e;
  for(unsigned i=keep;i<count;i++){
-  mem_free(client_page[i]);client_page[i]=0;owned[i]=owned_generation[i]=0;
+  kg_claim(i,0,0);mem_free(client_page[i]);client_page[i]=0;
   client=(KgClient){0};publish(i);
  }
  return keep;
@@ -135,7 +151,7 @@ int kg_clients_capacity(unsigned op,unsigned keep){
  unsigned before=k386_capacity();
  int e=0;
  while(k386_capacity()<target)if((e=kg_clients_grow())<0)break;
- if(e>=0)e=-k386_capacity_request(K386_CAPACITY_DOS+(op==2?0:op-3));
+ if(e>=0)e=-k386_capacity_request(target>10?K386_CAPACITY_PAIR+target:K386_CAPACITY_DOS+(op==2?0:op-3));
  if(e<0&&k386_capacity()>before)trim_clients(before);
  return e;
 }
@@ -160,7 +176,7 @@ void kg_dispatch(void){
  id=p.slot;load(id);
  if(!p.operation){kg_image_clip_drop(id+1,p.generation);if(client.generation==p.generation){client.surface=client.extra_surface=(KgSurface){0};client.edit_pending=0;client.token=0;client.input_flags=0;client.revision++;client.head=client.count=0;}p.result=0;goto done;}
  if(p.operation!=1||p.bytes!=sizeof(KgRequest)||p.request>65536-sizeof(KgRequest))goto done;
- if(!owned[id]||owned_generation[id]!=p.generation){p.result=-1;goto done;}
+ if(!kg_owned(id)||kg_generation(id)!=p.generation){p.result=-1;goto done;}
  KgRequest *r=(KgRequest *)loader_buffer;
  mem_copy(self,(unsigned)r,host_segment,p.request,KG_REQUEST_HEADER);
  unsigned input=kg_input_bytes(r);if(input>KG_REQUEST_HEADER)mem_copy(self,(unsigned)r+KG_REQUEST_HEADER,host_segment,p.request+KG_REQUEST_HEADER,input-KG_REQUEST_HEADER);
@@ -207,9 +223,9 @@ int kg_clients_snapshot(u32 pointer,unsigned bytes){
  u32 h[4];int e=gui_copy(pointer,h,sizeof h,0);if(e)return e;
  if(h[0]!=1||h[1]!=bytes||h[3]>=k386_capacity())return -22;
  unsigned id=h[3];load(id);KgClient *c=&client;KgRequest *r=(KgRequest *)loader_buffer;
- if(client_page[id]&&c->token&&owned[id]&&owned_generation[id]==c->generation)mem_copy(self,(unsigned)r,client_page[id],0,sizeof *r);
+ if(client_page[id]&&c->token&&kg_owned(id)&&kg_generation(id)==c->generation)mem_copy(self,(unsigned)r,client_page[id],0,sizeof *r);
  else {*r=(KgRequest){0};}
- r->version=1;r->size=sizeof *r;r->slot=id;r->generation=c->generation;r->token=owned[id]&&owned_generation[id]==c->generation?c->token:0;
+ r->version=1;r->size=sizeof *r;r->slot=id;r->generation=c->generation;r->token=kg_owned(id)&&kg_generation(id)==c->generation?c->token:0;
  r->revision=c->revision;r->width=c->width;r->height=c->height;r->event.control=c->input_flags;r->event.key=c->cancelled;r->event.x=r->token?c->ime:0;
  if(kg_surface_operation(r->operation)){
   KgSurface *s=kg_surface_word(r,16)?&c->extra_surface:&c->surface;
@@ -223,7 +239,7 @@ int kg_clients_event(u32 pointer,unsigned bytes){
  KgRequest *r=(KgRequest *)loader_buffer;int e=gui_copy(pointer,r,sizeof *r,0);if(e)return e;
  if(r->version!=1||r->size!=sizeof *r||r->slot>=k386_capacity())return -22;
  unsigned id=r->slot;load(id);KgClient *c=&client;
- if(!owned[id]||owned_generation[id]!=r->generation)return -1;
+ if(!kg_owned(id)||kg_generation(id)!=r->generation)return -1;
  if(c->generation!=r->generation||!c->token||c->token!=r->token)return -116;
  KgEvent v=r->event;
  if(v.type<KG_KEY||v.type>KG_CONTEXT)return -22;
@@ -241,7 +257,7 @@ int kg_clients_surface_ack(u32 pointer,unsigned bytes){
  int e=gui_copy(pointer,&r,sizeof r,0);if(e)return e;
  if(r.version!=1||r.size!=sizeof r||r.slot>=k386_capacity())return -22;
  unsigned id=r.slot;load(id);KgClient *c=&client;
- if(!owned[id]||owned_generation[id]!=r.generation)return -1;
+ if(!kg_owned(id)||kg_generation(id)!=r.generation)return -1;
  if(!c->token||c->token!=r.token||c->generation!=r.generation)return -116;
  /* The trusted desktop acknowledges only an accepted complete transport. */
  KgRequest *stored=(KgRequest *)loader_buffer;mem_copy(self,(unsigned)stored,client_page[id],0,sizeof *stored);

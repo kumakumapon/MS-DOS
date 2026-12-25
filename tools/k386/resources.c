@@ -1,6 +1,8 @@
-/* Pure policy and bounded accounting; no host services or guest-writable state. */
+/* Accounting lives in host-owned memory. The two original ABI records
+ * stay resident while extended PM32 records follow their task views. */
 #include "resources.h"
 #ifdef K32_HOST
+#include "../k38632/host.h"
 #define RESOURCE_MAGIC {'K','3','2','S','Y','S','0','1'}
 #else
 #define RESOURCE_MAGIC {'K','3','8','6','S','Y','S','1'}
@@ -9,21 +11,40 @@ K386Resources k386_resources __attribute__((aligned(4)))={.signature=RESOURCE_MA
 #ifdef K32_HOST
 unsigned resource_slots=2;
 static unsigned yield_owner;
-static K386Usage extra_usage[K386_RESOURCE_SLOTS-2];
+static K386Usage extra_usage[2];
+static int credits[4];
+static K386ResourceSlot stage;
+static int *credit(unsigned id){return id<4?&credits[id]:&stage.score;}
+void resource_store(unsigned id){
+    if(id>=4)host_task_write(id,sizeof(K32HostView),&stage,sizeof stage);
+}
+#else
+static int score[K386_RESOURCE_SLOTS];
 #endif
 K386Usage *resource_usage(unsigned id){
 #ifdef K32_HOST
+ if(id>=4){host_task_read(id,sizeof(K32HostView),&stage,sizeof stage);return &stage.usage;}
  if(id>=2)return &extra_usage[id-2];
 #endif
  return &k386_resources.usage[id];
 }
-static int score[K386_RESOURCE_SLOTS];
 static unsigned turn;
 static k32 next_generation;
+#ifdef K32_HOST
+void resource_reset(unsigned id){
+    if(id>=4)stage=(K386ResourceSlot){.usage.priority=K386_NORMAL};
+    else{*resource_usage(id)=(K386Usage){.priority=K386_NORMAL};credits[id]=0;}
+    resource_store(id);
+}
+#endif
 void resource_init(void){
+#ifdef K32_HOST
+    for(unsigned id=0;id<4;id++)resource_reset(id);
+#else
     for(unsigned id=0;id<K386_RESOURCE_SLOTS;id++){
         *resource_usage(id)=(K386Usage){.priority=K386_NORMAL};score[id]=0;
     }
+#endif
     turn=0;next_generation=0;
 #ifdef K32_HOST
     yield_owner=0;
@@ -34,7 +55,7 @@ void resource_init(void){
 int resource_pick(const k8 *ready){
     /* An overrun yields one dispatch when another owner is ready.
      * Never idle a single runnable owner or accumulate blocked credit. */
-    unsigned skip=0;
+    int best=0;unsigned skip=0;
     if(yield_owner){
         for(unsigned i=0;i<resource_slots;i++)if(ready[i]&&i+1!=yield_owner){skip=yield_owner;break;}
         yield_owner=0;
@@ -46,26 +67,52 @@ int resource_pick(unsigned runnable){
     for(unsigned n=0;n<resource_slots;n++){
         unsigned id=(turn+n)%resource_slots;
 #ifdef K32_HOST
-        if(!ready[id]||skip==id+1){score[id]=0;continue;}
+        K386Usage *u=resource_usage(id);
+        int *current=credit(id);
+        if(!ready[id]||skip==id+1){
+            if(*current){*current=0;resource_store(id);}
+            continue;
+        }
+        unsigned weight=1u<<u->priority;
+        total+=weight;*current+=weight;
+        if(chosen<0||*current>best){chosen=id;best=*current;}
+        resource_store(id);
 #else
         if(!(runnable&(1u<<id))){score[id]=0;continue;}
-#endif
         unsigned weight=1u<<resource_usage(id)->priority;
         total+=weight;score[id]+=weight;
         if(chosen<0||score[id]>score[chosen])chosen=id;
+#endif
     }
-    if(chosen>=0){score[chosen]-=total;turn=(chosen+1)%resource_slots;}
+    if(chosen>=0){
+#ifdef K32_HOST
+        resource_usage(chosen);*credit(chosen)=best-total;resource_store(chosen);
+#else
+        score[chosen]-=total;
+#endif
+        turn=(chosen+1)%resource_slots;
+    }
     return chosen;
 }
 int resource_priority(unsigned id,unsigned priority){
     if(id>=resource_slots||priority>K386_HIGH)return 87;
     resource_usage(id)->priority=priority;
+#ifdef K32_HOST
+    resource_store(id);
+    for(unsigned i=0;i<resource_slots;i++){
+        resource_usage(i);*credit(i)=0;resource_store(i);
+    }
+#else
     for(unsigned i=0;i<K386_RESOURCE_SLOTS;i++)score[i]=0;
+#endif
     return 0;
 }
 int resource_budget(unsigned id,unsigned milliseconds){
     if(id>=resource_slots||milliseconds>60000)return 87;
     resource_usage(id)->limit_ticks=(k32)milliseconds*3072/10;
+#ifdef K32_HOST
+    resource_store(id);
+#endif
     return 0;
 }
 void resource_begin(unsigned id){
@@ -78,8 +125,15 @@ void resource_begin(unsigned id){
     do{if(++next_generation==0)next_generation=1;collision=0;
        for(unsigned i=0;i<resource_slots;i++)if(resource_usage(i)->generation==next_generation)collision=1;
     }while(collision);
+#ifdef K32_HOST
+    u=resource_usage(id);
+#endif
     *u=(K386Usage){.generation=next_generation,.limit_ticks=limit,.priority=priority};
+#ifdef K32_HOST
+    *credit(id)=0;resource_store(id);
+#else
     score[id]=0;
+#endif
 }
 void resource_charge(unsigned id,k32 elapsed){
 #ifdef K32_HOST
@@ -88,6 +142,9 @@ void resource_charge(unsigned id,k32 elapsed){
     K386Usage *u=resource_usage(id);
     if(elapsed>~(k32)0-u->cpu_ticks)u->cpu_ticks=~(k32)0;else u->cpu_ticks+=elapsed;
     if(u->runs!=~(k32)0)u->runs++;
+#ifdef K32_HOST
+    resource_store(id);
+#endif
 }
 int resource_exhausted(unsigned id){K386Usage *u=resource_usage(id);return u->limit_ticks&&u->cpu_ticks>=u->limit_ticks;}
 void resource_event(unsigned id,unsigned type,unsigned reason,const K386Frame *f,k32 cr2,unsigned fault){
@@ -99,6 +156,9 @@ void resource_event(unsigned id,unsigned type,unsigned reason,const K386Frame *f
         .psp=u->psp,.cs=f?f->cs:0};
     r->next=(r->next+1)%K386_EVENTS;if(r->count<K386_EVENTS)r->count++;
     if(reason){u->reason=reason;u->last_eip=e->eip;u->last_cr2=cr2;u->last_fault=fault;u->last_cs=e->cs;}
+#ifdef K32_HOST
+    if(reason)resource_store(id);
+#endif
 }
 _Static_assert(sizeof(K386Usage)==60,"resource usage ABI");
 _Static_assert(sizeof(K386Event)==32,"resource journal ABI");

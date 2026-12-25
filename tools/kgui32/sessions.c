@@ -6,8 +6,8 @@
 #include "../window/k386_client.h"
 extern int gui_copy(u32,void *,unsigned,int);
 extern int gui_output_range(u32,unsigned);
-extern unsigned owned[],manager,session_focus;
-extern u32 owned_generation[];
+#include "ownership.h"
+extern unsigned manager,session_focus;
 extern int kg_clients_command(unsigned,char *,unsigned);
 extern int kg_clients_grow(void);
 extern void kg_process_tick(void);
@@ -19,17 +19,17 @@ static unsigned live(unsigned s){return s==1||s==2||s==3;}
 static int launch(unsigned id,const char *path){
  int e=k386_command(K386_CREATE,id,0,path);if(e)return -e;
  K386Usage u;if(!k386_usage(id,&u)){k386_command(K386_END,id,0,0);return -5;}
- owned[id]=1;owned_generation[id]=u.generation;
- int saved=kg_clients_command(id,(char *)path,1);if(saved){k386_command(K386_END,id,0,0);owned[id]=0;return saved;}
+ kg_claim(id,1,u.generation);
+ int saved=kg_clients_command(id,(char *)path,1);if(saved){k386_command(K386_END,id,0,0);kg_claim(id,0,0);return saved;}
  return 0;
 }
 int gui_open_document(unsigned requestor,u32 generation,unsigned work,const char *name){
  char command[64];int e=kg_document_command(work,name,command);if(e)return e;
- if(!manager||requestor>=k386_capacity()||!owned[requestor]||owned_generation[requestor]!=generation)return -116;
+ if(!manager||requestor>=k386_capacity()||!kg_owned(requestor)||kg_generation(requestor)!=generation)return -116;
  K386Usage owner;if(!k386_usage(requestor,&owner)||owner.generation!=generation||!live(k386_word(requestor,0)))return -116;
  for(unsigned id=0;id<k386_capacity();id++)if(id!=requestor){
   unsigned state=k386_word(id,0);K386Usage u;if(!k386_usage(id,&u))return -5;
-  if(live(state)||(state==4&&(!owned[id]||owned_generation[id]!=u.generation)))continue;
+  if(live(state)||(state==4&&(!kg_owned(id)||kg_generation(id)!=u.generation)))continue;
   return launch(id,command);
  }
  int count=kg_clients_grow();
@@ -48,17 +48,17 @@ int gui_session(u32 pointer,unsigned bytes){
  if(r.operation==GS_CREATE||r.operation==GS_RESTART)kg_process_tick();
  unsigned id=r.slot,s=k386_word(id,0);K386Usage u;
  if(!k386_usage(id,&u))return -5;
- if(owned[id]&&owned_generation[id]!=u.generation)owned[id]=0;
+ if(kg_owned(id)&&kg_generation(id)!=u.generation)kg_claim(id,0,0);
  if(r.operation==GS_CREATE){
   if(r.generation)return -116;
   unsigned n=0;for(;n<128&&r.path[n];n++)if((u8)r.path[n]<32||(u8)r.path[n]>126)return -22;
   if(!n||n==128)return -22;
   if(live(s))return -16;
-  if(s==4&&!owned[id])return -1;
+  if(s==4&&!kg_owned(id))return -1;
   return launch(id,r.path);
  }
  if(r.generation!=u.generation)return -116;
- if(!owned[id]||owned_generation[id]!=r.generation)return -1;
+ if(!kg_owned(id)||kg_generation(id)!=r.generation)return -1;
  unsigned command;
  switch(r.operation){
  case GS_END:command=K386_END;break;
@@ -88,7 +88,7 @@ int gui_snapshot(u32 pointer,unsigned bytes){
   unsigned id=header[2];K386Usage u;
   if(!k386_usage(id,&u))return -5;
   if(header[3]!=u.generation)return -116;
-  if(!owned[id]||owned_generation[id]!=u.generation)return -1;
+  if(!kg_owned(id)||kg_generation(id)!=u.generation)return -1;
   if(k386_kind(id))return -38;
   u32 out[8]={2,bytes,id,u.generation,k386_word(id,6),k386_word(id,0),k386_word(id,36),k386_word(id,38)};
   /* No worker is scheduled while this synchronous read is assembled. Never
@@ -115,7 +115,7 @@ int gui_snapshot(u32 pointer,unsigned bytes){
   view.column=k386_word(id,36);view.row=k386_word(id,38);view.keys=k386_word(id,40);
   view.text_revision=k386_word(id,6);
   task->memory_kb=u.memory_kb;view.cpu_ticks=u.cpu_ticks;view.runs=u.runs;
-  view.owned=owned[id]&&owned_generation[id]==u.generation;
+  view.owned=kg_owned(id)&&kg_generation(id)==u.generation;
   for(unsigned i=0;i<16;i++)view.program[i]=u.program[i];
   view.program[15]=0;
   k386_screen(id,view.screen);
@@ -134,7 +134,7 @@ int gui_video_read(u32 pointer,unsigned bytes){
  K386Usage u;unsigned id=r.slot;
  if(!k386_usage(id,&u))return -5;
  if(r.generation!=u.generation||r.revision!=k386_word(id,6))return -116;
- if(!owned[id]||owned_generation[id]!=r.generation)return -1;
+ if(!kg_owned(id)||kg_generation(id)!=r.generation)return -1;
  if(k386_kind(id))return -38;
  KvRead *chunk=(KvRead *)loader_buffer;
  if(k386_video(id,r.region,r.offset,r.bytes,chunk))return -38;

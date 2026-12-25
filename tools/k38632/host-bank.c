@@ -1,9 +1,13 @@
 #include "host.h"
 #include "../k386/extended.h"
+#include "../k386/resources.h"
 #include "../window/hardware.h"
 
 u16 host_dynamic_tables;
-static u16 cold,expanded[K386_SLOT_LIMIT-2];
+static u16 cold,index_segment;
+static void set_segment(unsigned id,unsigned seg){
+ mem_put(index_segment,2*id,seg);mem_put(index_segment,2*id+1,seg>>8);
+}
 
 int host_bank_capacity(unsigned n){
  if(n==4){
@@ -20,20 +24,27 @@ int host_bank_capacity(unsigned n){
 
 int host_bank_start(void){
  host_dynamic_tables=mem_alloc(16384);
- return host_dynamic_tables?0:8;
+ if(!host_dynamic_tables)return 8;
+ /* Three page-aligned pages within four leave at least 2 KiB on one
+  * side, even when the DOS block is unaligned. Use that slack for IDs. */
+ _Static_assert(2*K386_SLOT_LIMIT<=2048,"slot segment index");
+ index_segment=host_dynamic_tables+((host_dynamic_tables&255)>0&&(host_dynamic_tables&255)<=128?0:896);
+ mem_fill(index_segment,0,K386_SLOT_LIMIT*2,0);
+ return 0;
 }
 
 int host_bank_grow(unsigned id){
- unsigned seg=mem_alloc(sizeof(K32HostView));
+ unsigned bytes=HOST_PAIR_OFFSET+((id&1)?0:6*sizeof(u32));
+ unsigned seg=mem_alloc(bytes);
  if(!seg)return 8;
- mem_fill(seg,0,sizeof(K32HostView),0);
- expanded[id-2]=seg;
- host_slots[id]=(K32HostSlot){0};
+ mem_fill(seg,0,bytes,0);
+ set_segment(id,seg);
+ if(id<4)host_slots[id]=(K32HostSlot){0};
  return 0;
 }
 
 void host_bank_trim(unsigned first,unsigned count){
- for(unsigned id=first;id<count;id++){mem_free(expanded[id-2]);expanded[id-2]=0;}
+ for(unsigned id=first;id<count;id++){if(cold&&id<4)continue;mem_free(host_task_address(id)>>4);set_segment(id,0);}
 }
 void host_bank_close(unsigned count){
  host_bank_trim(2,count);
@@ -42,18 +53,18 @@ void host_bank_close(unsigned count){
 
 u32 host_task_address(unsigned id){
  if(id<2)return (u32)host_box*16+__builtin_offsetof(K32HostMailbox,task)+id*sizeof(K32HostView);
- if(host_dynamic_tables&&(!cold||id>=4))return (u32)expanded[id-2]*16;
+ if(host_dynamic_tables&&(!cold||id>=4))return (mem_get(index_segment,id*2)|(u32)mem_get(index_segment,id*2+1)<<8)*16;
  return cold?(u32)cold*16+(id-2)*sizeof(K32HostView):0;
 }
 
 void host_task_read(unsigned id,unsigned offset,void *out,unsigned n){
  u32 p=host_task_address(id)+offset;u16 ds;
  __asm__ volatile("movw %%ds,%0":"=r"(ds));
- mem_copy(ds,(unsigned)out,p>>4,p&15,n);
+ mem_copy(ds,(unsigned long)out,p>>4,p&15,n);
 }
 
 void host_task_write(unsigned id,unsigned offset,const void *data,unsigned n){
  u32 p=host_task_address(id)+offset;u16 ds;
  __asm__ volatile("movw %%ds,%0":"=r"(ds));
- mem_copy(p>>4,p&15,ds,(unsigned)data,n);
+ mem_copy(p>>4,p&15,ds,(unsigned long)data,n);
 }

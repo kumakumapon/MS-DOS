@@ -68,6 +68,19 @@ identity table provides linear aliases at 00400000h..007FFFFFh. The monitor's
 pages are replaced by user mappings to the selected XMS backing. PD/PT storage,
 the real DOS kernel and the other VM remain inaccessible to V86 code.
 
+D38B grows the V86 pool in pairs. Each extra conventional-memory bank
+owns its link to the preceding pair and its saved contexts. Capacity grows
+only after all allocations succeed. An idle trailing pair may be released.
+The last release also returns the shared swap buffer and two extension page
+directories to DOS. The original D38B view layout still exposes four slots.
+
+The first four slots retain distinct CR3 values. Every extension reuses the
+two extension page directories and points them at the original pair's low
+and supervisor alias tables, saving 16 KiB of conventional memory. V86 runs
+one guest at a time. Entry rewrites conventional and video mappings for the
+selected guest and reloads CR3 before dispatch. Exit samples dirty bits and
+restores the low transition mappings before returning to real mode.
+
 Actual PC-98 firmware F0000h..FFFFFh is mapped read-only. This allows the
 original COMMAND's model-byte probe without exposing host DOS RAM. Other
 hardware apertures stay supervisor-only. Port I/O is trapped; outside accesses

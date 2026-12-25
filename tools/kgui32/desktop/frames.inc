@@ -1,6 +1,6 @@
 static void child_window(ChildWindow *w){
  Rect r=w->bounds;if(!r.w||!in_clip(child_damage(r)))return;
- int active=scene.active==(int)w->owner+2&&child_focus[w->owner]==w->id;
+ int active=scene.active==(int)w->owner+2&&tasks[w->owner].child_focus==w->id;
  const KgChromeTheme *t=&kg_chrome_themes[preferences.theme];
  u32 border=style_color(t->edge),shadow=style_color(t->shadow);
  box(r.x+5,r.y+5,r.w,r.h,shadow);
@@ -14,7 +14,7 @@ static void child_window(ChildWindow *w){
  if(w->kind!=KG_WINDOW_TOOLTIP){
   chrome_control((Rect){r.x+r.w-26,r.y+4,22,22},KG_ICON_CLOSE);
  }
- client_canvas(w->owner,child_content(w),&w->frame,w->id,&canvas_cache[K386_SLOT_LIMIT+(w-children)]);
+ client_canvas(w->owner,child_content(w),&w->frame,w->id,&canvas_cache[OWNER_CAPACITY+(w-children)]);
  if(w->kind==KG_WINDOW_NORMAL||w->kind==KG_WINDOW_DIALOG)text(r.x+r.w-11,r.y+r.h-14,"/",color(10));
 }
 static unsigned paint_layer_count;
@@ -42,17 +42,16 @@ static void window(int id){
  box(x+width,y+5,5,height-5,shadow);box(x+5,y+height,width,5,shadow);
  box(x,y,width,1,border);box(x,y+height-1,width,1,border);
  box(x,y+1,1,height-2,border);box(x+width-1,y+1,1,height-2,border);
- box(x+1,y+1,width-2,height-2,id<2?panel():scene.graphical[id-2]?style_color(t->face):color(2));
+ box(x+1,y+1,width-2,height-2,id<2?panel():scene.task[id-2].graphical?style_color(t->face):color(2));
  u32 title=scene.active==id?t->active:t->inactive;
  box(x+1,y+1,width-2,DESKTOP_TITLE_HEIGHT,preferences.theme==KG_THEME_CLASSIC?
   tone(scene.active==id?KG_BLUE:KG_RULE):style_color(title));
- char label[7]="DOS 1";
+ char label[8]="DOS 1";
  if(id>=2){
-  if(scene.graphical[id-2]){label[0]='A';label[1]='p';label[2]='p';}
-  if(id-1>=10){label[4]='0'+(id-1)/10;label[5]='0'+(id-1)%10;}
-  else label[4]='0'+id-1;
+  if(scene.task[id-2].graphical){label[0]='A';label[1]='p';label[2]='p';}
+  task_digits(label+4,id-1);
  }
- if(id>=2&&scene.menu[id-2]){box(x+8,y+3,56,26,color(3));ui_label(x+12,y+9,"Menu",color(0));}
+ if(id>=2&&scene.task[id-2].menu){box(x+8,y+3,56,26,color(3));ui_label(x+12,y+9,"Menu",color(0));}
  else {
   u32 fg=style_color(scene.active==id?t->active_ink:t->idle_ink);
   if(id<2)chrome_icon(x+10,y+7,id?KG_ICON_TILE:KG_ICON_BEAR,16,fg);
@@ -64,11 +63,11 @@ static void window(int id){
   Rect saved=clip;
   int title_right=x+width-126;
   if(clip.x+clip.w>title_right)clip.w=title_right>clip.x?title_right-clip.x:0;
-  ui_label(x+72,y+9,scene.graphical[id-2]?(tasks[id-2].title[0]?tasks[id-2].title:clients[id-2].title):views[id-2].program,style_color(scene.active==id?t->active_ink:t->idle_ink));
+  ui_label(x+72,y+9,scene.task[id-2].graphical?(tasks[id-2].title[0]?tasks[id-2].title:clients[id-2].title):views[id-2].program,style_color(scene.active==id?t->active_ink:t->idle_ink));
   clip=saved;
   chrome_control((Rect){x+width-120,y+2,32,26},KG_ICON_TILE);
-  chrome_control((Rect){x+width-84,y+2,32,26},scene.placement[id-2]==1?KG_ICON_RESTORE:KG_ICON_MAXIMIZE);
-  if(scene.graphical[id-2])graphical(id-2,x,y,width,height);else terminal(id-2,x,y,width,height);
+  chrome_control((Rect){x+width-84,y+2,32,26},scene.task[id-2].placement==1?KG_ICON_RESTORE:KG_ICON_MAXIMIZE);
+  if(scene.task[id-2].graphical)graphical(id-2,x,y,width,height);else terminal(id-2,x,y,width,height);
  }else if(!id)welcome(x,y);
  else system_monitor(x,y);
 }

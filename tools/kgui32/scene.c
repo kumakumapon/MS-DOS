@@ -109,7 +109,7 @@ static int launch(Scene *s,int item){
 }
 void scene_init(Scene *s,int width,int height){
  *s=(Scene){.width=width,.height=height,.mx=320,.my=200,.active=0,.inline_order={3,2,1,0},.slots=2,.reserved_windows=6,.window_serial=2};
- s->window=s->inline_window;s->order=s->inline_order;
+ s->window=s->inline_window;s->order=s->inline_order;s->task=s->inline_task;
  s->window[0]=(GuiWindow){.r={48,64,332,280},.open=1,.id=1};
  s->window[1]=(GuiWindow){.r={width-252,64,244,224},.open=1,.id=2};
  for(int i=0;i<2;i++)s->window[i+2].r=(Rect){16+i*8,40+i*8,width>688?656:width-32,height>576?496:height-80};
@@ -120,8 +120,9 @@ void scene_slots(Scene *s,unsigned n){
  if(n<old||n+2>s->reserved_windows||(!s->dynamic&&n!=2&&n!=4))return;
  for(unsigned i=old+2;i;i--)s->order[i-1+n-old]=s->order[i-1];
  for(unsigned i=0;i<n-old;i++)s->order[i]=n+1-i;
+ for(unsigned i=old;i<n;i++)s->task[i]=(SceneSlot){0};
  for(unsigned i=old;i<n;i++)s->window[i+2]=(GuiWindow){.r={
-  32+(int)i*8,40+(int)i*8,s->width>688?656:s->width-32,s->height>576?496:s->height-80}};
+  32+(int)(i%16)*8,40+(int)(i%16)*8,s->width>688?656:s->width-32,s->height>576?496:s->height-80}};
  s->slots=n;
 }
 /* Only empty trailing slots may leave the directory. Filter Z order
@@ -132,19 +133,26 @@ void scene_trim(Scene *s,unsigned keep){
  for(int i=0;i<s->slots+2;i++)if(s->order[i]<(int)keep+2)s->order[n++]=s->order[i];
  if(s->active>=(int)keep+2)s->active=0;
  if(s->slot>=(int)keep)s->slot=0;
+ for(unsigned i=0;i<2;i++)if(s->last_focus[i]>=(int)keep+2)s->last_focus[i]=-1;
+ if(s->resize>(int)keep+2)s->resize=0;
+ if(s->drag>(int)keep+2){s->drag=s->dragging=0;s->preview=(Rect){0};}
+ if(s->task_menu>keep+2)s->task_menu=0;
+ if(s->shell_page==SHELL_END&&s->task_target>=keep)shell_tasks(s);
  if(s->shell_page==SHELL_TASKS&&s->shell_selected>=keep)s->shell_top=s->shell_selected=0;
  s->slots=keep;
  if(s->dynamic>keep)s->dynamic=keep;
 }
-void scene_window_store(Scene *s,GuiWindow *window,int *order,unsigned n){
+void scene_window_store(Scene *s,GuiWindow *window,int *order,SceneSlot *task,unsigned n){
+ for(int i=0;i<s->slots;i++)task[i]=s->task[i];
+ s->task=task;
  for(int i=0;i<s->slots+2;i++){window[i]=s->window[i];order[i]=s->order[i];}
  s->window=window;s->order=order;s->reserved_windows=n;
 }
 /* The same mapping drives drawing and hit testing. Skip closed windows,
  * other desktops and secondary members of an application group. */
 static int task_button(const Scene *s,int i){
- return s->window[i+2].open&&s->space_of[i]==s->space&&
-        (!s->task_group[i]||(s->task_group[i]&(1ull<<i)));
+ return s->window[i+2].open&&s->task[i].space_of==s->space&&
+        (!s->task[i].task_group||s->task[i].task_group==(unsigned)i+1);
 }
 int task_position(const Scene *s,int slot){
  if(s->slots==dos_slots(s))return slot;
@@ -170,14 +178,14 @@ void scene_space(Scene *s,unsigned space,int move_active){
  int old=s->active;
  if(move_active){
   if(old<2||!s->window[old].open||s->window[old].hidden)return;
-  s->space_of[old-2]=space;
+  s->task[old-2].space_of=space;
  }
  s->last_focus[s->space]=move_active?-1:old;
  s->space=space;
  for(int i=0;i<s->slots;i++){
   GuiWindow *w=&s->window[i+2];
-  w->hidden=(w->hidden&1)|(w->open&&s->space_of[i]!=space?OTHER_SPACE:0);
-  s->task_group[i]=0;
+  w->hidden=(w->hidden&1)|(w->open&&s->task[i].space_of!=space?OTHER_SPACE:0);
+  s->task[i].task_group=0;
  }
  s->task_menu=s->terminal_focus=s->launcher_focus=0;
  int target=move_active?old:s->last_focus[space];
@@ -193,10 +201,10 @@ void scene_space(Scene *s,unsigned space,int move_active){
 }
 void scene_focus(Scene *s,int id){
  if(id>=2){
-  if(!s->window[id].open)s->space_of[id-2]=s->space;
-  else if(s->space_of[id-2]!=s->space){
-   scene_space(s,s->space_of[id-2],0);
-   if(s->space_of[id-2]!=s->space)return;
+  if(!s->window[id].open)s->task[id-2].space_of=s->space;
+  else if(s->task[id-2].space_of!=s->space){
+   scene_space(s,s->task[id-2].space_of,0);
+   if(s->task[id-2].space_of!=s->space)return;
   }
  }
  if(s->active==id&&s->window[id].open&&!s->window[id].hidden)return;
@@ -214,10 +222,10 @@ static void next_visible(Scene *s){
 void scene_close(Scene *s,int id){GuiWindow *w=&s->window[id];w->open=0;scene_damage(s,covered(w));if(s->active==id)next_visible(s);}
 static int terminal_scroll(Scene *s,int button){
  int id=s->slot;
- if(button==0)s->scroll_x[id]=clamp(s->scroll_x[id]-8,0,79);
- if(button==1)s->scroll_x[id]=clamp(s->scroll_x[id]+8,0,79);
- if(button==2)s->scroll_y[id]=clamp(s->scroll_y[id]-4,0,24);
- if(button==3)s->scroll_y[id]=clamp(s->scroll_y[id]+4,0,24);
+ if(button==0)s->task[id].scroll_x=clamp(s->task[id].scroll_x-8,0,79);
+ if(button==1)s->task[id].scroll_x=clamp(s->task[id].scroll_x+8,0,79);
+ if(button==2)s->task[id].scroll_y=clamp(s->task[id].scroll_y-4,0,24);
+ if(button==3)s->task[id].scroll_y=clamp(s->task[id].scroll_y+4,0,24);
  scene_damage(s,s->window[id+2].r);return ACT_SCROLL;
 }
 static void move(Scene *s,int id,int x,int y){
@@ -235,7 +243,7 @@ static Rect placement_rect(const Scene *s,int mode){
 }
 void place_window(Scene *s,int id,int mode){
  GuiWindow *w=&s->window[id];
- Rect *restored=&s->restored[id-2];
+ Rect *restored=&s->task[id-2].restored;
  scene_damage(s,covered(w));
  if(!mode){
   if(restored->w)w->r=*restored;
@@ -244,19 +252,19 @@ void place_window(Scene *s,int id,int mode){
   if(!restored->w)*restored=w->r;
   w->r=placement_rect(s,mode);
  }
- s->pan_x[id-2]=s->pan_y[id-2]=0;
- s->placement[id-2]=mode;
+ s->task[id-2].pan_x=s->task[id-2].pan_y=0;
+ s->task[id-2].placement=mode;
  scene_damage(s,covered(w));
 }
 /* A tiled client keeps readable text and scrolls within the frame. */
 Rect app_canvas(const Scene *s,unsigned id){
  Rect r=s->window[id+2].r;
  r.x+=8;r.y+=KG_CLIENT_TOP;r.w-=16;r.h-=KG_CLIENT_TRIM;
- if(s->placement[id]>=4){
+ if(s->task[id].placement>=4){
   /* Match free resize limits so clients reflow before scrolling. */
   if(r.w<344)r.w=344;
   if(r.h<168)r.h=168;
-  r.x-=s->pan_x[id];r.y-=s->pan_y[id];
+  r.x-=s->task[id].pan_x;r.y-=s->task[id].pan_y;
  }
  return r;
 }
@@ -265,13 +273,13 @@ static int pan_limit(const Scene *s,unsigned id,int vertical){
  return vertical?canvas.h-(view.h-KG_CLIENT_TRIM):canvas.w-(view.w-16);
 }
 int pan_available(const Scene *s,unsigned id,int dir){
- int offset=dir<2?s->pan_x[id]:s->pan_y[id];
+ int offset=dir<2?s->task[id].pan_x:s->task[id].pan_y;
  return dir&1?offset<pan_limit(s,id,dir>=2):offset>0;
 }
 static void pan(Scene *s,unsigned id,int dir){
  Rect r=s->window[id+2].r;
  int step=dir<2?r.w-40:r.h-KG_CLIENT_TRIM-20;
- unsigned *offset=dir<2?&s->pan_x[id]:&s->pan_y[id];
+ unsigned *offset=dir<2?&s->task[id].pan_x:&s->task[id].pan_y;
  *offset=clamp((int)*offset+(dir&1?step:-step),0,pan_limit(s,id,dir>=2));
  scene_damage(s,r);
 }
@@ -290,7 +298,7 @@ static void drag_window(Scene *s){
    s->window[id].r=origin;
    place_window(s,id,mode);
   }else{
-   if(s->placement[id-2]&&release){
+   if(s->task[id-2].placement&&release){
     place_window(s,id,0);
     x=s->mx-s->dx*s->window[id].r.w/origin.w;
    }
@@ -304,7 +312,7 @@ void scene_restore_window(Scene *s,int id,Rect r,unsigned mode){
  GuiWindow *w=&s->window[id];scene_damage(s,covered(w));
  if(id>=2){
   r.w=clamp(r.w,176,s->width-16);r.h=clamp(r.h,184,s->height-80);
-  s->restored[id-2]=(Rect){0};s->placement[id-2]=0;
+  s->task[id-2].restored=(Rect){0};s->task[id-2].placement=0;
  }
  r.x=clamp(r.x,8,s->width-r.w-8);r.y=clamp(r.y,40,s->height-40-r.h);w->r=r;
  if(id>=2&&mode)place_window(s,id,mode);
@@ -345,7 +353,7 @@ int scene_event(Scene *s,const GuiEvent *e){
     s->launcher_focus=i+1;scene_damage(s,s->window[0].r);return ACT_NONE;
    }
   }
-  if(s->active>=2&&!s->graphical[s->active-2]&&!s->command[s->active-2]){
+  if(s->active>=2&&!s->task[s->active-2].graphical&&!s->task[s->active-2].command){
    int toggle=e->key==9&&(e->buttons&KG_MOD_CTRL);
    if(toggle||s->terminal_focus){
     s->slot=s->active-2;
@@ -395,7 +403,7 @@ int scene_event(Scene *s,const GuiEvent *e){
  if(s->resize){
   GuiWindow *w=&s->window[s->resize-1];scene_damage(s,covered(w));
   w->r.w=clamp(s->mx-w->r.x+s->dx,360,s->width-w->r.x-8);
-  w->r.h=clamp(s->my-w->r.y+s->dy,s->resize>=3&&s->graphical[s->resize-3]?232:208,s->height-40-w->r.y);
+  w->r.h=clamp(s->my-w->r.y+s->dy,s->resize>=3&&s->task[s->resize-3].graphical?232:208,s->height-40-w->r.y);
   scene_damage(s,covered(w));if(!(s->buttons&1))s->resize=0;return ACT_NONE;
  }
  if(s->drag){drag_window(s);return ACT_NOTICE_INPUT;}
@@ -421,16 +429,16 @@ int scene_event(Scene *s,const GuiEvent *e){
   else if(s->mx<300)scene_space(s,(s->mx-220)/40,0);
   else {
    int step=scene_task_step(s),at=(s->mx-300)/step;
-   if((s->mx-300)%step>=step-4)return ACT_NONE;
+   if(step>8&&(s->mx-300)%step>=step-4)return ACT_NONE;
    for(int i=0;i<s->slots;i++)if(task_button(s,i)&&task_position(s,i)==at){
-    unsigned long long group=s->task_group[i];
+    unsigned group=s->task[i].task_group;
     if(!group)scene_focus(s,i+2);
-    else if(group&(1ull<<i)){
+    else if(group==(unsigned)i+1){
      int next=i;
-     if(s->active>=2&&(group&(1ull<<(s->active-2)))){
+     if(s->active>=2&&group==s->task[s->active-2].task_group){
       for(int offset=1;offset<=s->slots;offset++){
        next=(s->active-2+offset)%s->slots;
-       if(group&(1ull<<next))break;
+       if(s->task[next].task_group==group)break;
       }
      }
      scene_focus(s,next+2);
@@ -450,30 +458,30 @@ int scene_event(Scene *s,const GuiEvent *e){
   if(id>=2){
    s->slot=id-2;
    if(inside((Rect){w->r.x+w->r.w-84,w->r.y+2,32,26},s->mx,s->my)){
-    place_window(s,id,s->placement[id-2]==1?0:1);return ACT_NONE;
+    place_window(s,id,s->task[id-2].placement==1?0:1);return ACT_NONE;
    }
    if(inside((Rect){w->r.x+w->r.w-120,w->r.y+2,32,26},s->mx,s->my)){
-    int mode=s->placement[id-2];
+    int mode=s->task[id-2].placement;
     place_window(s,id,mode==3?0:mode==2?3:2);return ACT_NONE;
    }
-   if((s->command[id-2]||s->shell[id-2])&&s->my>=w->r.y+w->r.h-30){
+   if((s->task[id-2].command||s->task[id-2].shell)&&s->my>=w->r.y+w->r.h-30){
     int offset=s->mx-w->r.x-command_start(w->r.w);
-    if(offset>=0&&offset<60){s->key=s->command[id-2]?13:3;return ACT_KEY;}
-    if(offset>=64&&offset<124){s->key=s->command[id-2]?27:4;return ACT_KEY;}
+    if(offset>=0&&offset<60){s->key=s->task[id-2].command?13:3;return ACT_KEY;}
+    if(offset>=64&&offset<124){s->key=s->task[id-2].command?27:4;return ACT_KEY;}
    }
-   if(s->menu[id-2]&&inside((Rect){w->r.x+8,w->r.y+3,56,26},s->mx,s->my)){s->key=KG_MENU_KEY;return ACT_KEY;}
-   if(!s->restored[id-2].w&&inside((Rect){w->r.x+w->r.w-18,w->r.y+w->r.h-18,18,18},s->mx,s->my)){
+   if(s->task[id-2].menu&&inside((Rect){w->r.x+8,w->r.y+3,56,26},s->mx,s->my)){s->key=KG_MENU_KEY;return ACT_KEY;}
+   if(!s->task[id-2].restored.w&&inside((Rect){w->r.x+w->r.w-18,w->r.y+w->r.h-18,18,18},s->mx,s->my)){
     s->resize=id+1;s->dx=w->r.x+w->r.w-s->mx;s->dy=w->r.y+w->r.h-s->my;return ACT_NONE;
    }
-   if(!s->graphical[id-2]&&inside((Rect){w->r.x+8,w->r.y+36,w->r.w-16,28},s->mx,s->my)){
+   if(!s->task[id-2].graphical&&inside((Rect){w->r.x+8,w->r.y+36,w->r.w-16,28},s->mx,s->my)){
     int b=(s->mx-w->r.x-8)/task_step(w->r.w);
     return b==0?ACT_RUN:b==1?ACT_PAUSE:b==2?ACT_RESUME:b==3?ACT_END:b==4?ACT_RESTART:ACT_NONE;
    }
-   if(s->graphical[id-2]){
+   if(s->task[id-2].graphical){
     if(inside((Rect){w->r.x+8,w->r.y+w->r.h-32,72,28},s->mx,s->my)){
      s->task_menu=s->task_menu==(unsigned)id+1?0:(unsigned)id+1;scene_damage(s,w->r);return ACT_NOTICE_INPUT;
     }
-    if(s->placement[id-2]>=4&&!s->faulted[id-2]&&inside((Rect){w->r.x+86,w->r.y+w->r.h-32,200,28},s->mx,s->my)){
+    if(s->task[id-2].placement>=4&&!s->task[id-2].faulted&&inside((Rect){w->r.x+86,w->r.y+w->r.h-32,200,28},s->mx,s->my)){
      pan(s,id-2,(s->mx-w->r.x-86)/50);return ACT_NOTICE_INPUT;
     }
     if(s->task_menu==(unsigned)id+1){
@@ -484,9 +492,9 @@ int scene_event(Scene *s,const GuiEvent *e){
      }
     }
    }
-   if(s->graphical[id-2]&&s->faulted[id-2]&&
+   if(s->task[id-2].graphical&&s->task[id-2].faulted&&
       inside((Rect){w->r.x+w->r.w-108,w->r.y+w->r.h-32,80,28},s->mx,s->my))return ACT_RESTART;
-   if(!s->graphical[id-2]&&s->my>=w->r.y+w->r.h-30){
+   if(!s->task[id-2].graphical&&s->my>=w->r.y+w->r.h-30){
     int b=(s->mx-w->r.x-8)/(w->r.w<336?42:48);
     return terminal_scroll(s,b);
    }

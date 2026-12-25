@@ -39,7 +39,7 @@ static void draw_shell(void){
  if(scene.shell_page==SHELL_TASKS){
   ui_label(20,67,"CPU ms / Memory KiB",ink());
   if(count>SHELL_ROWS){
-   char page[]="1/1";page[0]+=scene.shell_top/SHELL_ROWS;page[2]+=(count-1)/SHELL_ROWS;
+   char page[8];task_ratio(page,1+scene.shell_top/SHELL_ROWS,1+(count-1)/SHELL_ROWS);
    text(180,67,page,ink());
   }
   desktop_button((Rect){156,34,132,26},KU(scene.timeline?"Live H":"History H"),DESKTOP_BUTTON_SECONDARY);
@@ -69,7 +69,7 @@ static void draw_shell(void){
  if(scene.shell_page==SHELL_END){
   unsigned id=scene.task_target;
   number(20,67,id+1,ink());
-  text(48,67,scene.task_generation[id]==scene.task_expected?views[id].program:KU("Ended"),ink());
+  text(48,67,scene.task[id].task_generation==scene.task_expected?views[id].program:KU("Ended"),ink());
  }
  if(scene.shell_page==SHELL_KUMA){button(16,62,92,"Recent");button(112,62,120,"Restart");button(236,62,76,"Manage");}
  if(scene.shell_page>=SHELL_APPS){
@@ -99,7 +99,7 @@ static void draw_shell(void){
    number(20,row.y,at+1,fg);
    text(43,row.y,v->state?v->program:KU("Free"),fg);
    if(v->state){
-    if(scene.window[at+2].open)text(145,row.y,scene.space_of[at]?"D2":"D1",fg);
+    if(scene.window[at+2].open)text(145,row.y,scene.task[at].space_of?"D2":"D1",fg);
     ui_label(169,row.y,v->state==1?"Running":v->state==2?"Waiting":v->state==3?"Stopped":"Faulted",fg);
     if(!scene.window[at+2].open&&v->counter){
      text(20,row.y+16,"#",fg);number(34,row.y+16,v->counter,fg);
@@ -128,7 +128,7 @@ static void draw_shell(void){
     text(121,row.y+16,"KiB",fg);
     number(151,row.y+16,tasks[at].memory,fg);
    }
-   if(scene.task_generation[at])button(246,row.y+2,64,"End");
+   if(scene.task[at].task_generation)button(246,row.y+2,64,"End");
    continue;
   }
   if(scene.shell_page==SHELL_NOTICES){
@@ -146,7 +146,7 @@ static void draw_shell(void){
    continue;
   }
   if(scene.shell_page==SHELL_SWITCH){
-   label=item==0?"Welcome":item==1?"System":scene.graphical[item-2]?clients[item-2].title:views[item-2].program;
+   label=item==0?"Welcome":item==1?"System":scene.task[item-2].graphical?clients[item-2].title:views[item-2].program;
    if(!*label)label="DOS Shell";
   }else if(scene.shell_page==SHELL_APPS||scene.shell_page==SHELL_SEARCH||(scene.shell_page==SHELL_RECENT&&shell_document(&scene,item))){
    button(246,row.y+2,64,shell_pinned(&scene,item)?"Unpin":"Pin");row.w=222;
@@ -178,9 +178,7 @@ static void draw_desktop_status(void){
  char suffix[2]={0};
  if(preferences.time){suffix[0]=hour>=12?'P':'A';hour=hour%12;if(!hour)hour=12;}
  two_digits(clock,hour);two_digits(clock+3,min);
- char slots[]="00/00";
- two_digits(slots,desktop_slots);two_digits(slots+3,scene.slots);
- if(scene.slots<10){slots[3]=slots[4];slots[4]=0;}
+ char slots[8];task_ratio(slots,desktop_slots,scene.slots);
  text(96,0,clock,color(7));text(136,0,suffix,color(7));
  char ime[5]="IME-";
  if((desktop_ime&3)==KG_IME_ROMAJI){ime[0]='R';ime[1]='O';ime[2]='M';}
@@ -188,7 +186,7 @@ static void draw_desktop_status(void){
  if(desktop_ime==KG_IME_OFF){ime[0]='O';ime[1]='F';ime[2]='F';}
  if(desktop_ime&KG_IME_COMPOSING)ime[3]='*';
  else if(desktop_ime&KG_IME_CANDIDATES)ime[3]='+';
- text(148,0,ime,color(9));text(185,0,slots+(desktop_slots<10),color(7));
+ text(148,0,ime,color(9));text(185,0,slots,color(7));
  unsigned date=desktop_status.date,year=date>>16,month=date>>8&255,day=date&255;
  char label[16]="----/--/--";
  if(date){
@@ -290,22 +288,25 @@ static void draw_taskbar(void){
  }
  unsigned occupied=0;
  for(int slot=0;slot<scene.slots;slot++)
-  if(scene.window[slot+2].open)occupied|=1u<<scene.space_of[slot];
+  if(scene.window[slot+2].open)occupied|=1u<<scene.task[slot].space_of;
  for(unsigned i=0;i<2;i++){
   bar_button(222+i*40,36,i?"2":"1",-1,scene.space==i,1);
   if(occupied&(1u<<i))box(229+i*40,info.height-5,22,DESKTOP_ACTIVE_MARKER_HEIGHT,color(6));
  }
  int step=scene_task_step(&scene);
- for(int i=0;i<scene.slots;i++)if(scene.window[i+2].open&&scene.space_of[i]==scene.space){
-  unsigned long long group=scene.task_group[i];
-  if(group&&!(group&(1ull<<i)))continue;
-  char label[40]="DOS 1";label[4]+=i;
-  const char *name=scene.graphical[i]?clients[i].title:label;
-  int active=task_active(scene.active,i,group);
-  char grouped[40],short_name[]="00";
+ for(int i=0;i<scene.slots;i++)if(scene.window[i+2].open&&scene.task[i].space_of==scene.space){
+  unsigned group=scene.task[i].task_group;
+  if(group&&group!=(unsigned)i+1)continue;
+  char label[8]="DOS ";task_digits(label+4,i+1);
+  const char *name=scene.task[i].graphical?clients[i].title:label;
+  int active=task_active(&scene,i);
+  if(step<=8){
+   box(300+task_position(&scene,i)*step,info.height-28,step,24,active?color(6):color(8));continue;
+  }
+  char grouped[40],short_name[4];
   if(step<80){
-   two_digits(short_name,i+1);
-   const char *digits=short_name+(i<9);
+   task_digits(short_name,i+1);
+   const char *digits=short_name;
    unsigned cols=(step-8)/8,len=k32_len(digits);
    if(cols<len){box(300+task_position(&scene,i)*step,info.height-28,step-3,24,active?color(6):color(8));continue;}
    unsigned n=kt_prefix(name,k32_len(name),cols-len);
@@ -313,20 +314,22 @@ static void draw_taskbar(void){
    while(*digits)grouped[j++]=*digits++;
    for(unsigned k=0;k<n;k++)grouped[j++]=name[k];
    grouped[j]=0;name=grouped;
-  }else if(group&(group-1)){
-   unsigned count=0;for(int j=0;j<scene.slots;j++)count+=!!(group&(1ull<<j));
-   const ShellApp *app=0;
-   for(int act=ACT_CALCULATOR;act<ACT_OPEN_WITH;act++){
-    const ShellApp *candidate=shell_app(act);
-    if(!candidate)continue;
-    unsigned n=0;while(views[i].program[n]&&views[i].program[n]==candidate->command[n])n++;
-    if(!views[i].program[n]&&(!candidate->command[n]||candidate->command[n]==' ')){app=candidate;break;}
+  }else if(group){
+   unsigned count=0;for(int j=0;j<scene.slots;j++)count+=group==scene.task[j].task_group;
+   if(count>1){
+    const ShellApp *app=0;
+    for(int act=ACT_CALCULATOR;act<ACT_OPEN_WITH;act++){
+     const ShellApp *candidate=shell_app(act);
+     if(!candidate)continue;
+     unsigned n=0;while(views[i].program[n]&&views[i].program[n]==candidate->command[n])n++;
+     if(!views[i].program[n]&&(!candidate->command[n]||candidate->command[n]==' ')){app=candidate;break;}
+    }
+    if(app)name=ku_language?app->japanese:app->name;
+    unsigned cols=(step-18)/8,n=kt_prefix(name,k32_len(name),cols>4?cols-4:0);
+    for(unsigned j=0;j<n;j++)grouped[j]=name[j];
+    grouped[n++]=' ';grouped[n++]='x';task_digits(grouped+n,count);
+    name=grouped;
    }
-   if(app)name=ku_language?app->japanese:app->name;
-   unsigned cols=(step-18)/8,n=kt_prefix(name,k32_len(name),cols>4?cols-4:0);
-   for(unsigned j=0;j<n;j++)grouped[j]=name[j];
-   grouped[n++]=' ';grouped[n++]='x';if(count>=10)grouped[n++]='0'+count/10;grouped[n++]='0'+count%10;grouped[n]=0;
-   name=grouped;
   }
   int x=300+task_position(&scene,i)*step;
   bar_button(x,step-4,name,-1,active,1);
