@@ -14,11 +14,11 @@ static void send_mouse(unsigned owner,unsigned window,const GuiEvent *e,KgEvent 
 static void client_mouse(const GuiEvent *e){
  if(e->type!=GUI_BUTTON&&e->type!=GUI_MOTION)return;
  if(capture){unsigned id=capture-1;GuiWindow *w=&scene.window[id+2];
-  if(scene.active!=(int)id+2||!w->open||w->hidden||editing[id]||scene.drag||scene.resize||clients[id].token!=capture_token||views[id].generation!=capture_generation)capture=0;
+  if(scene.active!=(int)id+2||!w->open||w->hidden||tasks[id].editing||scene.drag||scene.resize||clients[id].token!=capture_token||views[id].generation!=capture_generation)capture=0;
  }
  if(scene.active<2||scene.drag||scene.resize)return;
  unsigned id=capture?capture-1:(unsigned)scene.active-2;
- if(!scene.graphical[id]||!clients[id].token||editing[id])return;
+ if(!scene.graphical[id]||!clients[id].token||tasks[id].editing)return;
  GuiWindow *w=&scene.window[id+2];int x=(int)e->x-w->r.x-8,y=(int)e->y-w->r.y-KG_CLIENT_TOP;
  if(!w->open||w->hidden||(!capture&&(x<0||y<0||x>=w->r.w-16||y>=w->r.h-KG_CLIENT_TRIM)))return;
  Rect canvas=app_canvas(&scene,id);

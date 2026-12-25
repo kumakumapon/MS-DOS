@@ -58,6 +58,15 @@ class Services(unittest.TestCase):
    self.assertEqual(L.k32_filename(s,len(s),out),1);self.assertEqual(out.value,b'A:\\'+s.upper())
   for s in [b'',b'.',b'..',b'../X',b'A:FILE',b'\\FILE',b'CON',b'con.txt',b'COM1.X',b'LPT9',b'CLOCK$',b'A..B',b'A.',b'ABCDEFGHI',b'A.ABCD',b'A\x00X',b'A*',b'A B']:
    self.assertEqual(L.k32_filename(s,len(s),out),0,s)
+ def test_preserve_large_hole(self):
+  h=Heap();L.k32_heap_init(c.byref(h),0x802000,0x80c000)
+  # Two holes of six and two pages, with out-of-order live records.
+  h.block[0]=Block(11,1);h.block[1]=Block(8,1)
+  for n,expected in [(2,9),(6,2)]:
+   slot,at,pages=U(),U(),U()
+   self.assertEqual(L.k32_heap_find(c.byref(h),n*4096,c.byref(slot),c.byref(at),c.byref(pages)),0)
+   self.assertEqual(at.value,0x800000+expected*4096)
+   h.block[slot.value]=Block(expected,n)
  def test_fragmented_heap(self):
   h=Heap();L.k32_heap_init(c.byref(h),0x802000,0xbfd000);rng=random.Random(386)
   for _ in range(2000):

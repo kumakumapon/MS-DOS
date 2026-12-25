@@ -64,7 +64,7 @@ static void window(int id){
   Rect saved=clip;
   int title_right=x+width-126;
   if(clip.x+clip.w>title_right)clip.w=title_right>clip.x?title_right-clip.x:0;
-  ui_label(x+72,y+9,scene.graphical[id-2]?(document_titles[id-2][0]?document_titles[id-2]:clients[id-2].title):views[id-2].program,style_color(scene.active==id?t->active_ink:t->idle_ink));
+  ui_label(x+72,y+9,scene.graphical[id-2]?(tasks[id-2].title[0]?tasks[id-2].title:clients[id-2].title):views[id-2].program,style_color(scene.active==id?t->active_ink:t->idle_ink));
   clip=saved;
   chrome_control((Rect){x+width-120,y+2,32,26},KG_ICON_TILE);
   chrome_control((Rect){x+width-84,y+2,32,26},scene.placement[id-2]==1?KG_ICON_RESTORE:KG_ICON_MAXIMIZE);

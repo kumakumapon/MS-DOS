@@ -15,14 +15,15 @@ BX=1 dispatches the bounded command. Command 15 accepts 010Ah for automatic grow
 4 for a mixed bank when sufficient XMS is available, 0104h for a fixed
 four-slot bank, 0108h for dynamic mode and 0109h to add a PM32 slot.
 In dynamic mode 010Bh enables V86 on slots 3 and 4 after their PM32
-views exist. 010Ch adds slots 5 and 6, 010Eh adds slots 7 and 8. D38B
+views exist. 010Ch adds slots 5 and 6, 010Eh adds slots 7 and 8 and
+0110h adds slots 9 and 10. D38B
 and K32MUX02 still publish at most four entries. For each extra pair
 the host reads six private addresses from the capacity reply (views,
 usage records and frames). K32MUX03 publishes each live view as usual.
 For slots beyond the legacy table, usage.reserved is 1 for V86 and
 0 for PM32. 010Dh releases the last idle V86 pair above four independently
 of its PM32 entries. The launcher does this before starting a PM32
-application to return conventional memory. Slots 3 through 8 share
+application to return conventional memory. Slots 3 through 10 share
 one pair of page tables. Only one V86 context executes at a time.
 Each entry rewrites all guest RAM and graphics mappings before dispatch.
 The backing allocations and saved registers remain private. 0120h + count retains a prefix of the directory. The host
@@ -77,10 +78,17 @@ The default two-slot layout retains its existing coordinates.
 Normal 16 MiB and 32 MiB boots create a directory with two or four mixed
 slots respectively. The launcher, Files and session restoration reuse a
 free slot before growing. In Task manager, New DOS (D) launches KSH in
-the first available mixed slot. The first eight positions can be enabled
+the first available mixed slot. The first ten positions can be enabled
 in pairs on demand, subject to conventional RAM and XMS. The first
-four have top bar shortcuts. Use Task manager for slots 5 through 8. All eight are
+four have top bar shortcuts. Use Task manager for slots 5 through 10. All ten are
 shared with PM32. A running or suspended owner cannot be displaced.
+
+The desktop keeps four task records inline. Command lines, document titles
+and usage history grow with the window table. If geometric growth fails,
+the desktop retries with just the requested count. Reclaiming trailing
+slots can shrink the table and eventually restore inline storage.
+The application heap chooses the smallest adequate gap to preserve
+larger contiguous regions for later allocations.
 
 Task manager shows the largest contiguous DOS block (INT 21h/48h),
 free XMS and per-task usage in KiB. The estimate counts idle slots and

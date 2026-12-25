@@ -15,8 +15,12 @@ static u16 directory_segment,mixed_base;
 static unsigned ds_segment,legacy_segment,legacy_offset,resource_segment,resource_offset;
 static unsigned extension_segment,extension_offset;
 u32 manager_generation(unsigned id){return id<resource_slots?resource_usage(id)->generation:0;}
-static u32 seen_generation[8],pairs[2][6];
-static unsigned mixed_count(void){return pairs[1][0]?8:pairs[0][0]?6:k32_extended.capacity;}
+static u32 seen_generation[K386_DOS_LIMIT],pairs[K386_DOS_LIMIT/2-2][6];
+static unsigned mixed_count(void){
+ unsigned n=k32_extended.capacity;
+ while(n>=4&&n<K386_DOS_LIMIT&&pairs[n/2-2][0])n+=2;
+ return n;
+}
 static unsigned diagnostic_segment,diagnostic_offset;
 static unsigned preparing=K386_SLOT_LIMIT;
 int manager_staging(unsigned id){return preparing==id;}
@@ -265,8 +269,8 @@ int manager_capacity(unsigned key){
    for(unsigned i=n-2;i<n;i++){resource_usage(i)->reserved=0;pointers(i);}
    return 0;
   }
-  if(key==K386_CAPACITY_DOS+1||key==K386_CAPACITY_DOS+3){
-   unsigned n=key==K386_CAPACITY_DOS+1?6:8;
+  if(key>K386_CAPACITY_DOS&&key<=K386_CAPACITY_DOS+K386_DOS_LIMIT-5&&((key-K386_CAPACITY_DOS)&1)){
+   unsigned n=key-K386_CAPACITY_DOS+5;
    if(mixed_count()>=n)return 0;
    if(mixed_count()!=n-2||k32_directory.capacity<n)return 50;
    int e=legacy(K386_CAPACITY,0,n,0);if(e)return e;

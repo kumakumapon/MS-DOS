@@ -16,7 +16,7 @@ typedef struct {
 } Bank;
 #define SPAN(field,local) {local,__builtin_offsetof(Bank,field),sizeof(((Bank *)0)->field)}
 static const KBankSpan spans[] __attribute__((aligned(4)))={SPAN(view,k386_mailbox.view),SPAN(session,sessions),SPAN(runtime,runtime),SPAN(pd,page_directory),SPAN(usage,k386_resources.usage),SPAN(counts,k386_diagnostics.count),SPAN(calls,k386_diagnostics.calls),SPAN(frame,k386_diagnostics.frame),SPAN(memory,k386_diagnostics.memory),SPAN(pending,k386_xmem.pending),SPAN(blocks,k386_xmem.blocks)};
-static unsigned spare,count=2,segments[4],tables;
+static unsigned spare,count=2,segments[K386_DOS_LIMIT/2],tables;
 #define cold segments[1]
 static void copy(unsigned segment,int save){kbank_copy(segment,spans,sizeof spans/sizeof spans[0],save);}
 static void publish(void){
@@ -33,7 +33,7 @@ static void publish(void){
 int k386_bank_capacity(unsigned n){
  publish();
  if(n==count)return 0;
- if(n==count+2&&n<=8){
+ if(n==count+2&&n<=K386_DOS_LIMIT){
   unsigned a=mem_alloc(sizeof(Bank)),b=spare?spare:mem_alloc(sizeof(Bank)),t=tables?tables:mem_alloc(28672);
   if(!a||!b||!t){mem_free(a);if(!spare)mem_free(b);if(!tables)mem_free(t);return 8;}
   spare=b;copy(spare,1);
