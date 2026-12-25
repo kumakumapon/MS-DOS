@@ -9,7 +9,7 @@
 #define K386_CAPACITY_DOS 0x10bu
 #define K386_CAPACITY_TRIM 0x120u /* add number of slots to retain */
 /* Resident accounting bound. The scheduler tracks readiness per owner. */
-enum { K386_SLOT_LIMIT=40 };
+enum { K386_SLOT_LIMIT=40, K386_DOS_LIMIT=10 };
 /* The D392 command mailbox remains the control envelope. D39D also exposes
  * the dynamic directory when a desktop has acquired it. */
 typedef struct { k32 view,usage; } K386SlotRef;

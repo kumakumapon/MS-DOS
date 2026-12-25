@@ -130,12 +130,12 @@ int kg_clients_capacity(unsigned op,unsigned keep){
  if(keep)return -22;
  if(op==1)return kg_clients_grow();
  if(op==5)return -k386_capacity_request(K386_CAPACITY_DOS+2);
- if(op!=2&&op!=4&&op!=6)return -22;
+ if(op<2||op>K386_DOS_LIMIT-2||(op&1))return -22;
  unsigned target=op+2;
  unsigned before=k386_capacity();
  int e=0;
  while(k386_capacity()<target)if((e=kg_clients_grow())<0)break;
- if(e>=0)e=-k386_capacity_request(K386_CAPACITY_DOS+(op==6?3:op==4));
+ if(e>=0)e=-k386_capacity_request(K386_CAPACITY_DOS+(op==2?0:op-3));
  if(e<0&&k386_capacity()>before)trim_clients(before);
  return e;
 }

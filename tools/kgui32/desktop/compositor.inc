@@ -96,7 +96,7 @@ static u32 pointer;
 static int paint(void){
  sync_children();
  unsigned cached=0;
- for(int id=0;id<scene.slots&&id<8;id++){
+ for(int id=0;id<scene.slots&&id<K386_DOS_LIMIT;id++){
   GuiWindow *w=&scene.window[id+2];
   if(!w->open||w->hidden)discard_video(id);
   else if(!video_generation[id]&&views[id].owned&&!views[id].kind)refresh_video(id,&views[id]);

@@ -46,9 +46,9 @@ static void draw_shell(void){
   desktop_button((Rect){320,34,110,26},KU("Test CPU"),DESKTOP_BUTTON_SECONDARY);
   desktop_button((Rect){438,34,102,26},KU("Stop test"),DESKTOP_BUTTON_SECONDARY);
   for(int j=0;j<scene.slots;j++)if(views[j].state){
-   if(task_memory[j]>scale)scale=task_memory[j];
-   if(scene.timeline)for(unsigned k=0;k<meters[j].count;k++)
-    if(meters[j].memory[k]>scale)scale=meters[j].memory[k];
+   if(tasks[j].memory>scale)scale=tasks[j].memory;
+   if(scene.timeline)for(unsigned k=0;k<tasks[j].meter.count;k++)
+    if(tasks[j].meter.memory[k]>scale)scale=tasks[j].meter.memory[k];
   }
   desktop_button((Rect){16,298,120,28},KU("New DOS D"),DESKTOP_BUTTON_SECONDARY);
   desktop_button((Rect){144,298,148,28},KU("Free RAM M"),DESKTOP_BUTTON_SECONDARY);
@@ -107,7 +107,7 @@ static void draw_shell(void){
      text(20,row.y+16,"CPU",fg);
      number(50,row.y+16,v->cpu_ticks/3072*10+v->cpu_ticks%3072*10/3072,fg);
     }
-    TaskMeter *m=&meters[at];
+    TaskMeter *m=&tasks[at].meter;
     int y=row.y+12;
     if(scene.timeline){
      box(328,y-9,80,24,paper());box(456,y-9,120,24,paper());
@@ -119,14 +119,14 @@ static void draw_shell(void){
      }
     }else{
      box(328,y,80,9,hairline());box(456,y,120,9,hairline());
-     if(task_memory[at])box(456,y,(task_memory[at]*120+scale-1)/scale,9,ink());
+     if(tasks[at].memory)box(456,y,(tasks[at].memory*120+scale-1)/scale,9,ink());
     }
     if(m->valid&&m->generation==v->generation){
      if(!scene.timeline&&m->percent)box(328,y,(m->percent*80+99)/100,9,accent());
      number(414,y-4,m->percent,ink());
     }else text(414,y-4,"--",ink());
     text(121,row.y+16,"KiB",fg);
-    number(151,row.y+16,task_memory[at],fg);
+    number(151,row.y+16,tasks[at].memory,fg);
    }
    if(scene.task_generation[at])button(246,row.y+2,64,"End");
    continue;

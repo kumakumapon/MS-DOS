@@ -83,13 +83,19 @@ static inline u8 *pixel(int x,int y){return paint_target+(y-tile.y)*tile_pitch+(
 static int in_clip(Rect r){return r.w>0&&r.h>0&&r.x<clip.x+clip.w&&r.y<clip.y+clip.h&&r.x+r.w>clip.x&&r.y+r.h>clip.y;}
 static GuiSessionView initial_views[4],*views;
 static GuiTaskSnapshot session_stage;
-static TaskMeter meters[K386_SLOT_LIMIT];
-static u32 task_memory[K386_SLOT_LIMIT],task_refresh;
-static int errors[K386_SLOT_LIMIT],editing[K386_SLOT_LIMIT],lengths[K386_SLOT_LIMIT];
-static GuiTerminalView terminals[4],terminal_stage,*extra_terminals[2];
+typedef struct {
+ TaskMeter meter;
+ u32 memory;
+ int error,editing,length;
+ unsigned following;
+ char path[128],title[32];
+} TaskState;
+static TaskState initial_tasks[4],*tasks;
+static u32 task_refresh;
+static GuiTerminalView terminals[4],terminal_stage,*extra_terminals[K386_DOS_LIMIT/2-2];
 static GuiTerminalView *terminal_at(unsigned id){return id<4?terminals+id:extra_terminals[id/2-2]+(id&1);}
-static KvCanvas *video_cache[8],*video_stage;
-static u32 video_generation[8],video_revision[8],video_valid[8];
+static KvCanvas *video_cache[K386_DOS_LIMIT],*video_stage;
+static u32 video_generation[K386_DOS_LIMIT],video_revision[K386_DOS_LIMIT],video_valid[K386_DOS_LIMIT];
 static u8 *video_pixels;
 static unsigned video_pixel_bytes;
 static u32 video_composed_slot,video_composed_revision,video_composed_generation,video_composed_phase;
@@ -130,7 +136,6 @@ static void refresh_video(unsigned id,const GuiSessionView *v){
  if(old||video_cache[id])scene_window_damage(&scene,id+2,w->r);
 }
 static unsigned terminal_valid[K386_SLOT_LIMIT],terminal_phase;static u32 terminal_tick;
-static char paths[K386_SLOT_LIMIT][128];static unsigned following[K386_SLOT_LIMIT];
 static KgRequest initial_clients[4],*clients,client_io;
 static KgImage images[K386_SLOT_LIMIT],extra_images[K386_SLOT_LIMIT];
 static u16 *image_pixels[K386_SLOT_LIMIT][2],*extra_pixels[K386_SLOT_LIMIT][2];
@@ -147,7 +152,7 @@ typedef struct {
 } ChildWindow;
 static unsigned child_capacity;
 static ChildWindow inline_children[CHILD_INITIAL],*children;
-static char document_titles[K386_SLOT_LIMIT][32];
+
 static KgDrawFrame primary_frames[K386_SLOT_LIMIT];
 static u32 child_focus[K386_SLOT_LIMIT],child_z;
 static int layers_active;
@@ -211,23 +216,37 @@ static int handle_child_event(const GuiEvent *);
 static void follow_cursor(unsigned);
 /* Grow the UI's private table before claiming a slot. Existing window IDs,
  * Z order and retained frames survive reallocating the table. */
+static int resize_windows(unsigned limit){
+ GuiWindow *rows=scene.inline_window;
+ int *order=scene.inline_order;
+ GuiSessionView *new_views=initial_views;
+ KgRequest *new_clients=initial_clients;
+ TaskState *new_tasks=initial_tasks;
+ if(limit>4){
+  rows=desktop_alloc((limit+2)*(sizeof *rows+sizeof *order)+limit*(sizeof *views+sizeof *clients+sizeof *tasks));
+  if(!rows)return -8;
+  order=(int *)(rows+limit+2);
+  new_views=(GuiSessionView *)(order+limit+2);
+  new_clients=(KgRequest *)(new_views+limit);
+  new_tasks=(TaskState *)(new_clients+limit);
+ }
+ kg_transport_copy(new_views,views,scene.slots*sizeof *views);
+ kg_transport_copy(new_clients,clients,scene.slots*sizeof *clients);
+ kg_transport_copy(new_tasks,tasks,scene.slots*sizeof *tasks);
+ GuiWindow *old=scene.window;
+ scene_window_store(&scene,rows,order,limit+2);
+ views=new_views;clients=new_clients;tasks=new_tasks;
+ if(old!=scene.inline_window)k32_free(old);
+ return 0;
+}
 static int reserve_windows(unsigned count){
  if(count+2<=scene.reserved_windows)return 0;
  if(count>K386_SLOT_LIMIT)return -16;
  unsigned limit=(scene.reserved_windows-2)*2;
  if(limit<count)limit=count;
  if(limit>K386_SLOT_LIMIT)limit=K386_SLOT_LIMIT;
- GuiWindow *rows=desktop_alloc((limit+2)*(sizeof(GuiWindow)+sizeof(int))+limit*(sizeof(GuiSessionView)+sizeof(KgRequest)));
- if(!rows)return -8;
- int *order=(int *)(rows+limit+2);
- GuiSessionView *new_views=(GuiSessionView *)(order+limit+2);
- KgRequest *new_clients=(KgRequest *)(new_views+limit);
- kg_transport_copy(new_views,views,scene.slots*sizeof *views);
- kg_transport_copy(new_clients,clients,scene.slots*sizeof *clients);
- GuiWindow *old=scene.window;
- scene_window_store(&scene,rows,order,limit+2);
- views=new_views;clients=new_clients;
- if(old!=scene.inline_window)k32_free(old);
+ /* A fragmented heap may still fit exactly the requested entries. */
+ if(resize_windows(limit)&&(count==limit||resize_windows(count)))return -8;
  return 0;
 }
 static void sync_windows(void){
@@ -235,6 +254,7 @@ static void sync_windows(void){
  int count=k32_call(GUI_CAPACITY,0,0);
  if(count<=scene.slots)return;
  if(reserve_windows(count)){scene_notice_set(&scene,GN_NO_MEMORY);return;}
+ for(unsigned i=scene.slots;i<(unsigned)count;i++)tasks[i]=(TaskState){0};
  scene_slots(&scene,count);
  scene_damage(&scene,(Rect){0,0,info.width,info.height});
 }
@@ -247,7 +267,7 @@ static void terminal_report(void){
 }
 static int session_command(unsigned slot,unsigned operation,unsigned key){
  GuiSessionCommand c={.version=1,.size=sizeof c,.slot=slot,.generation=operation==GS_CREATE?0:views[slot].generation,.operation=operation,.key=key};
- for(unsigned i=0;i<128;i++){c.path[i]=paths[slot][i];if(!c.path[i])break;}
+ for(unsigned i=0;i<128;i++){c.path[i]=tasks[slot].path[i];if(!c.path[i])break;}
  return k32_call(GUI_SESSION,(u32)&c,sizeof c);
 }
 static int equal(const char *,const char *);
@@ -257,15 +277,15 @@ static void refresh(void){
   GuiSessionView *v=&session_stage.session;
   v->version=3;v->size=sizeof session_stage;v->slot=id;
   if(k32_call(GUI_SNAPSHOT,(u32)v,sizeof session_stage))continue;
-  task_memory[id]=session_stage.memory_kb;
-  task_sample(&meters[id],v,scene.ticks,task_memory[id]);
+  tasks[id].memory=session_stage.memory_kb;
+  task_sample(&tasks[id].meter,v,scene.ticks,tasks[id].memory);
   scene.task_generation[id]=v->owned&&v->state?v->generation:0;
   if(v->owned&&v->state==4&&(views[id].state!=4||views[id].generation!=v->generation))scene_notice_set(&scene,GN_APP_FAULTED);
   GuiWindow *w=&scene.window[id+2];
   int cell=preferences.large?16:8,line=cell*2;
   if(v->owned&&w->generation!=v->generation){
    w->id=++scene.window_serial;w->owner=id+1;w->generation=v->generation;
-   scene.scroll_x[id]=scene.scroll_y[id]=0;following[id]=0;
+   scene.scroll_x[id]=scene.scroll_y[id]=0;tasks[id].following=0;
   }
   if(v->generation!=views[id].generation||v->state!=views[id].state){
    if(scene.shell_page==SHELL_TASKS)scene_damage(&scene,shell_panel(&scene));
@@ -298,8 +318,8 @@ static void refresh(void){
     if(dirty)scene_window_damage(&scene,id+2,(Rect){w->r.x+8,w->r.y+70+row*line,cols*cell,line});
    }
   }
-  if(id<8)refresh_video(id,v);
-  views[id]=*v;refresh_graphical(id);if(following[id]){follow_cursor(id);following[id]--;}
+  if(id<K386_DOS_LIMIT)refresh_video(id,v);
+  views[id]=*v;refresh_graphical(id);if(tasks[id].following){follow_cursor(id);tasks[id].following--;}
  }
  for(int i=0;i<scene.slots;i++){
   unsigned long long group=0;
@@ -347,11 +367,11 @@ static void refresh_graphical(unsigned id){
   * future owner must not consume the registration edge of this snapshot. */
  if(client_io.token&&(!views[id].owned||client_io.generation!=views[id].generation))return;
  if(kg_surface_operation(client_io.operation)&&client_io.token&&views[id].owned&&client_io.generation==views[id].generation){
-  unsigned secondary=kg_surface_word(&client_io,16);if(secondary>1){errors[id]=-22;return;}
+  unsigned secondary=kg_surface_word(&client_io,16);if(secondary>1){tasks[id].error=-22;return;}
   KgImage *image=secondary?&extra_images[id]:&images[id];
   int e=receive_surface(id,secondary);
   if(!e){GuiSurfaceAck ack={1,sizeof ack,id,client_io.generation,client_io.token,client_io.revision};e=k32_call(GUI_SURFACE_ACK,(u32)&ack,sizeof ack);}
-  if(e)errors[id]=e;
+  if(e)tasks[id].error=e;
   else if(client_io.operation!=KG_SURFACE_UPLOAD||(image->valid&&image->uploaded==image->width*image->height*2)){
    invalidate_owner(id);scene_window_damage(&scene,id+2,scene.window[id+2].r);
    for(unsigned i=0;i<child_capacity;i++)if(children[i].id&&children[i].owner==id)scene_damage(&scene,children[i].bounds);
@@ -373,7 +393,7 @@ static void refresh_graphical(unsigned id){
   scene_damage(&scene,(Rect){300,(int)info.height-32,(int)info.width-300,32});
  scene.graphical[id]=yes;scene.menu[id]=yes&&client_io.token&&(client_io.event.control&KG_INPUT_MENU);
  if(yes&&client_io.token&&(clients[id].token!=client_io.token||clients[id].generation!=client_io.generation)){
-  document_titles[id][0]=0;
+  tasks[id].title[0]=0;
   GuiWindow *w=&scene.window[id+2];scene_damage(&scene,(Rect){w->r.x,w->r.y,w->r.w+6,w->r.h+6});
   scene.restored[id]=(Rect){0};scene.placement[id]=0;
   w->r.w=client_io.width+16;w->r.h=client_io.height+KG_CLIENT_TRIM;
@@ -588,7 +608,7 @@ static void terminal(unsigned id,int x,int y,int width,int height){
  GuiSessionView *v=&views[id];
  const char *names[]={"Run","Stop","Resume","End","Again"};
  for(int i=0;i<5;i++)terminal_button(id,i+1,x+8+i*task_step(width),y+36,task_step(width)-4,names[i]);
- KvCanvas *video=id<8&&video_generation[id]==v->generation?video_cache[id]:0;
+ KvCanvas *video=id<K386_DOS_LIMIT&&video_generation[id]==v->generation?video_cache[id]:0;
  int scale=preferences.large&&(!video||!(video->meta.flags&KV_GRAPH))?2:1;
  int cell=8*scale,line_height=16*scale,cols=(width-16)/cell,rows=(height-104)/line_height;
  box(x+8,y+70,cols*cell,rows*line_height,terminal_valid[id]&&!v->kind?rgb(0,0,0):color(0));
@@ -638,13 +658,13 @@ static void terminal(unsigned id,int x,int y,int width,int height){
  if(scene.command[id]||scene.shell[id]){
   button(x+command_start(width),yy,60,scene.command[id]?"Enter":"Cancel");
   button(x+command_start(width)+64,yy,60,scene.command[id]?"Esc":"EOF");
- }else ui_label(x+208,yy+6,errors[id]?"Error:":!v->owned&&v->state?"Other owner":v->state==1?"Running":v->state==2?"Waiting":v->state==3?"Stopped":v->state==4?"Faulted":"Ended",color(10));
- if(errors[id]&&!scene.command[id]&&!scene.shell[id])number(x+264,yy+6,-errors[id],color(10));
+ }else ui_label(x+208,yy+6,tasks[id].error?"Error:":!v->owned&&v->state?"Other owner":v->state==1?"Running":v->state==2?"Waiting":v->state==3?"Stopped":v->state==4?"Faulted":"Ended",color(10));
+ if(tasks[id].error&&!scene.command[id]&&!scene.shell[id])number(x+264,yy+6,-tasks[id].error,color(10));
  text(x+width-18,y+height-18,"/",color(10));
- if(editing[id]){
+ if(tasks[id].editing){
   box(x+8,y+70,width-16,72,color(3));ui_label(x+16,y+78,"Run (End current first):",color(0));
-  int n=lengths[id],visible=(width-40)/8,start=n>visible?n-visible:0;
-  text(x+16,y+102,paths[id]+start,color(0));box(x+16+(n-start)*8,y+116,8,2,color(4));
+  int n=tasks[id].length,visible=(width-40)/8,start=n>visible?n-visible:0;
+  text(x+16,y+102,tasks[id].path+start,color(0));box(x+16+(n-start)*8,y+116,8,2,color(4));
   ui_label(x+16,y+126,"Enter: start   Esc: cancel",color(10));
  }
 }
@@ -893,10 +913,10 @@ static void graphical(unsigned id,int x,int y,int width,int height){
  }
  if(scene.faulted[id])button(x+width-108,y+height-32,80,"Again");
  text(x+width-18,y+height-18,"/",color(10));
- if(editing[id]){
+ if(tasks[id].editing){
   box(x+8,y+70,width-16,72,color(3));ui_label(x+16,y+78,"Run (End current first):",color(0));
-  int n=lengths[id],visible=(width-40)/8,start=n>visible?n-visible:0;
-  text(x+16,y+102,paths[id]+start,color(0));ui_label(x+16,y+126,"Enter: start   Esc: cancel",color(10));
+  int n=tasks[id].length,visible=(width-40)/8,start=n>visible?n-visible:0;
+  text(x+16,y+102,tasks[id].path+start,color(0));ui_label(x+16,y+126,"Enter: start   Esc: cancel",color(10));
  }
 }
 #include "desktop/input.inc"
@@ -1008,7 +1028,7 @@ int main(int argc,char **argv){
  if(k32_call(GUI_IMAGE_CLIP,(u32)&shared,sizeof shared))return 5;
  gui_state.bitmap_magic=0x3153474b;gui_state.bitmap_meta=(u32)images;gui_state.bitmap_pixels=(u32)image_pixels;gui_state.bitmap_stride=sizeof image_pixels[0];gui_state.bitmap_frames=(u32)clients;
  gui_state.surfaces_version=3;gui_state.extra_meta=(u32)extra_images;gui_state.extra_pixels=(u32)extra_pixels;gui_state.extra_stride=sizeof extra_pixels[0];gui_state.surface_budget=k32_info()->heap_limit-k32_info()->heap_base;
- views=initial_views;clients=initial_clients;
+ views=initial_views;clients=initial_clients;tasks=initial_tasks;
  gui_state.layers_magic=0x3257474b;gui_state.layers=(u32)children;gui_state.layers_stride=sizeof(ChildWindow);
  gui_state.cache_magic=0x3143474b;gui_state.layers_capacity=child_capacity;gui_state.primary_frames=(u32)primary_frames;
  scene_init(&scene,info.width,info.height);scene_slots(&scene,info.features&GUI_FOUR_SLOTS?4:2);if(info.features&GUI_VARIABLE_SLOTS)scene.dynamic=scene.slots;gui_state.x0=scene.window[0].r.x;gui_state.y0=scene.window[0].r.y;gui_state.x1=scene.window[1].r.x;gui_state.y1=scene.window[1].r.y;
@@ -1095,7 +1115,7 @@ int main(int argc,char **argv){
   int act;
   for(unsigned id=0;id<(unsigned)scene.slots;id++){
    scene.shell[id]=views[id].owned&&views[id].kind==1&&equal(views[id].program,"KSH32.EXE");
-   scene.command[id]=editing[id];scene.faulted[id]=views[id].state==4;
+   scene.command[id]=tasks[id].editing;scene.faulted[id]=views[id].state==4;
   }
   pointer_down=event.type==GUI_BUTTON&&(event.buttons&1)&&!(scene.buttons&1);
   if(event.type==GUI_MOTION&&last_click.valid&&
@@ -1106,7 +1126,7 @@ int main(int argc,char **argv){
    scene.buttons=event.buttons;act=ACT_NOTICE_INPUT;last_click.valid=0;
   }else if(handle_child_event(&event))act=ACT_NOTICE_INPUT;
   else if(event.type==GUI_KEY&&!scene.shell_page&&!((event.buttons&KG_MOD_ALT)&&(event.key==9||event.key==283||(event.key>=256&&event.key<=259)))&&scene.active>=2&&event.key!=281&&event.key!=11&&event.key!=289&&
-     ((editing[scene.active-2]&&event.key!=9)||(!editing[scene.active-2]&&clients[scene.active-2].token&&event.key!=289&&((event.key==9&&(clients[scene.active-2].event.control&KG_INPUT_TAB))||((clients[scene.active-2].event.control&KG_INPUT_KEYS)&&event.key!=9))))){
+     ((tasks[scene.active-2].editing&&event.key!=9)||(!tasks[scene.active-2].editing&&clients[scene.active-2].token&&event.key!=289&&((event.key==9&&(clients[scene.active-2].event.control&KG_INPUT_TAB))||((clients[scene.active-2].event.control&KG_INPUT_KEYS)&&event.key!=9))))){
    scene.slot=scene.active-2;scene.key=event.key;act=ACT_KEY;
   }else act=scene_event4(&scene,&event4);
   if(layout_available)for(int id=0;id<scene.slots+2;id++)

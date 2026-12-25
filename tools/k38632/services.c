@@ -45,16 +45,23 @@ int k32_heap_find(K32Heap *h,u32 bytes,unsigned *slot,u32 *address,u32 *pages){
  if(!bytes||bytes>0x400000)return -22;
  unsigned free=K32_ALLOCS;for(unsigned i=0;i<K32_ALLOCS;i++)if(!h->block[i].pages){free=i;break;}
  if(free==K32_ALLOCS)return -12;
- u32 count=(bytes+4095)/4096,at=h->base;
- while(at<=h->limit&&count<=(h->limit-at)/4096){
-  int overlap=0;u32 end=at+count*4096;
+ /* Walk holes in address order, independent of allocation record order.
+  * Preserve the larger contiguous ranges for images and growing tables. */
+ u32 count=(bytes+4095)/4096,at=h->base,best=0,space=~0u;
+ while(at<h->limit){
+  u32 next=h->limit,end=h->limit;
   for(unsigned i=0;i<K32_ALLOCS;i++)if(h->block[i].pages){
-   u32 first=K32_BASE+((u32)h->block[i].first<<12),last=first+((u32)h->block[i].pages<<12);
-   if(at<last&&first<end){at=last;overlap=1;break;}
+   u32 first=K32_BASE+((u32)h->block[i].first<<12);
+   if(first>=at&&first<next){
+    next=first;end=first+((u32)h->block[i].pages<<12);
+   }
   }
-  if(!overlap){*slot=free;*address=at;*pages=count;return 0;}
+  u32 gap=(next-at)/4096;
+  if(gap>=count&&gap<space){best=at;space=gap;if(gap==count)break;}
+  at=end;
  }
- return -12;
+ if(space==~0u)return -12;
+ *slot=free;*address=best;*pages=count;return 0;
 }
 int k32_heap_release(K32Heap *h,u32 address,unsigned *slot){
  for(unsigned i=0;i<K32_ALLOCS;i++)if(h->block[i].pages&&K32_BASE+((u32)h->block[i].first<<12)==address){*slot=i;return 0;}

@@ -38,7 +38,7 @@ static void destroy_child(ChildWindow *w){
  drop_frame(&w->frame);*w=(ChildWindow){0};
 }
 static void drop_child_owner(unsigned owner){
- document_titles[owner][0]=0;
+ tasks[owner].title[0]=0;
  for(unsigned i=0;i<child_capacity;i++)if(children[i].id&&children[i].owner==owner)destroy_child(&children[i]);
  drop_canvas(&canvas_cache[owner]);
  drop_frame(&primary_frames[owner]);
@@ -137,7 +137,7 @@ static int window_request(unsigned owner,const KgV2Header *r,unsigned bytes){
  }
  if(r->op==KG_WINDOW_TITLE){
   if(bytes!=32||r->window||r->value||kt_cstr((const char *)data,32)<1)return -22;
-  kg_transport_copy(document_titles[owner],data,32);
+  kg_transport_copy(tasks[owner].title,data,32);
   scene_window_damage(&scene,owner+2,scene.window[owner+2].r);
   return 0;
  }
