@@ -40,7 +40,7 @@ typedef struct {
 extern K386Mailbox k386_mailbox;
 extern K386Session sessions[2];
 extern unsigned api_slot_bias;
-extern k32 monitor_base,page_directory[2],selected,saved_cr0,saved_cr3;
+extern k32 monitor_base,page_directory[2],guest_tables[2],selected,saved_cr0,saved_cr3;
 extern k8 transfer[K386_TRANSFER];
 void pm_run(void);
 int __attribute__((regparm(0))) kernel_trap(K386Frame *frame);

@@ -8,8 +8,10 @@
 #define K386_CAPACITY_AUTO 0x10au
 #define K386_CAPACITY_DOS 0x10bu
 #define K386_CAPACITY_TRIM 0x120u /* add number of slots to retain */
-/* Resident accounting bound. The scheduler tracks readiness per owner. */
-enum { K386_SLOT_LIMIT=40, K386_DOS_LIMIT=10 };
+#define K386_CAPACITY_PAIR 0x300u /* add desired even DOS capacity */
+/* Address guard only. A K32HostView per slot would exceed the entire
+ * PC-98 conventional memory region before reaching this value. */
+enum { K386_SLOT_LIMIT=256, K386_DOS_LIMIT=K386_SLOT_LIMIT };
 /* The D392 command mailbox remains the control envelope. D39D also exposes
  * the dynamic directory when a desktop has acquired it. */
 typedef struct { k32 view,usage; } K386SlotRef;

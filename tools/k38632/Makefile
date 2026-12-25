@@ -15,7 +15,10 @@ $(BUILD)/runtime.elf: $(BUILD)/runtime.o runtime.ld
 	ld -m elf_i386 -T runtime.ld $< -o $@
 $(BUILD)/K32MEM.EXE: $(BUILD)/runtime.elf ../mz/build.py
 	python3 ../mz/build.py $< $@
-test: all $(BUILD)/test-resources4
+$(BUILD)/test-host-bank: test-host-bank.c host-bank.c host.h ../k386/extended.h ../k386/resources.h | $(BUILD)
+	$(CC) -Wall -Wextra -Werror -DK32_HOST -ffunction-sections -Wl,--gc-sections test-host-bank.c host-bank.c -o $@
+test: all $(BUILD)/test-resources4 $(BUILD)/test-host-bank
+	$(BUILD)/test-host-bank
 	$(BUILD)/test-resources4
 	python3 test_probe.py
 	python3 test_runtime.py
@@ -160,6 +163,8 @@ all:
 
 $(BUILD)/bank.host.o: ../k386/bank.c ../k386/bank.h | $(BUILD)
 	$(CC) -m16 -mpreferred-stack-boundary=2 -mincoming-stack-boundary=2 $(CFLAGS) -Oz -mregparm=3 -DK32_HOST -c $< -o $@
+$(BUILD)/host-resources.o $(BUILD)/test-resources4: host.h
+$(BUILD)/host.host.o $(BUILD)/manager.host.o $(BUILD)/host-bank.host.o: ../k386/resources.h
 $(BUILD)/host.elf: $(BUILD)/bank.host.o $(BUILD)/host-bank.host.o
 
 $(BUILD)/test-resources4: resources4-test.c ../k386/resources.c ../k386/resources.h | $(BUILD)

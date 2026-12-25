@@ -1,5 +1,22 @@
 #include <assert.h>
+#include <stdlib.h>
+#include <string.h>
+#include "host.h"
 #include "../k386/resources.h"
+/* The host owns the storage with each extra view. Catch references before
+ * allocation or after trim, and writes into the published ABI prefix. */
+static K386ResourceSlot *bank[K386_RESOURCE_SLOTS];
+static K386ResourceSlot *record(unsigned id,unsigned offset,unsigned bytes){
+ assert(id>=4&&id<K386_RESOURCE_SLOTS&&bank[id]);
+ assert(offset==sizeof(K32HostView)&&bytes==K386_RESOURCE_BYTES);
+ return bank[id];
+}
+void host_task_read(unsigned id,unsigned offset,void *out,unsigned bytes){
+ memcpy(out,record(id,offset,bytes),bytes);
+}
+void host_task_write(unsigned id,unsigned offset,const void *in,unsigned bytes){
+ memcpy(record(id,offset,bytes),in,bytes);
+}
 static int pick(unsigned mask){
  k8 r[K386_RESOURCE_SLOTS]={0};for(unsigned i=0;i<4;i++)r[i]=(mask>>i)&1;
  return resource_pick(r);
@@ -20,11 +37,17 @@ int main(void){
  assert(resource_usage(0)==&k386_resources.usage[0]&&resource_usage(1)==&k386_resources.usage[1]&&sizeof(K386Resources)==1084);
  /* Every directory position can be selected independently. A recycled PID must never
   * collide with a surviving peer, including slots beyond the old 12. */
- resource_slots=K386_RESOURCE_SLOTS;
+ assert(K386_RESOURCE_SLOTS>40);
+ for(unsigned i=4;i<K386_RESOURCE_SLOTS;i++){
+  bank[i]=malloc(K386_RESOURCE_BYTES);assert(bank[i]);
+  memset(bank[i],0x55,K386_RESOURCE_BYTES);resource_reset(i);
+  assert(!bank[i]->score&&bank[i]->usage.priority==K386_NORMAL&&!bank[i]->usage.generation);
+  resource_slots++;
+ }
  for(unsigned i=0;i<resource_slots;i++){
   k8 ready[K386_RESOURCE_SLOTS]={0};ready[i]=1;
   resource_begin(i);assert(resource_pick(ready)==(int)i);
-  for(unsigned j=0;j<i;j++)assert(resource_usage(j)->generation!=resource_usage(i)->generation);
+  k32 g=resource_usage(i)->generation;for(unsigned j=0;j<i;j++)assert(resource_usage(j)->generation!=g);
  }
  k8 all[K386_RESOURCE_SLOTS];unsigned samples[K386_RESOURCE_SLOTS]={0};
  for(unsigned i=0;i<resource_slots;i++){all[i]=1;resource_priority(i,K386_NORMAL);}
@@ -37,5 +60,20 @@ int main(void){
  k32 last=resource_usage(resource_slots-1)->generation;
  resource_begin(resource_slots-1);
  assert(resource_usage(resource_slots-1)->generation!=last);
+ /* An owner above both the old 32-bit mask and the 40-entry table can
+  * exhaust its budget and fault independently. Reuse clears all state. */
+ assert(!resource_budget(40,1));resource_charge(40,308);
+ assert(resource_exhausted(40)&&!resource_exhausted(39));
+ resource_event(40,K386_EVENT_FAULT,K386_REASON_FAULT,&f,0x1234,14);
+ assert(bank[40]->usage.last_fault==14&&bank[40]->usage.last_cr2==0x1234);
+ k32 survivor=resource_usage(39)->generation;
+ while(resource_slots>40){unsigned i=--resource_slots;free(bank[i]);bank[i]=0;}
+ assert(resource_priority(40,1)==87);
+ assert(resource_pick(all)>=0);
+ bank[40]=malloc(K386_RESOURCE_BYTES);assert(bank[40]);resource_reset(40);
+ resource_slots++;
+ assert(!resource_exhausted(40)&&!resource_usage(40)->last_fault);
+ assert(resource_usage(39)->generation==survivor);
+ while(resource_slots>4)free(bank[--resource_slots]);
  return 0;
 }

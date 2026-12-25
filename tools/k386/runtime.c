@@ -54,9 +54,11 @@ static int inherit(unsigned id,k16 *out){for(int i=0;i<K386_HANDLES;i++)out[i]=0
 static void jft(unsigned id){k8 table[20];for(int i=0;i<20;i++)table[i]=i<K386_HANDLES&&sessions[id].handles[i]?i:255;put(id,(k32)runtime[id].process.psp*16+0x18,table,20);}
 static void arenas(unsigned id){K386Arena *a=&runtime[id].arena;for(unsigned i=0;i<a->count;i++){k8 m[16]={0};K386Block *b=&a->block[i];m[0]=i+1==a->count?'Z':'M';m[1]=b->owner;m[2]=b->owner>>8;m[3]=b->size;m[4]=b->size>>8;put(id,(k32)(b->segment-1)*16,m,16);}}
 static void mapping(unsigned id){
-    k32 pd=page_directory[id];mem_fill(pd>>4,0,12288,0);
-    physical32(pd,pd+4096+7);physical32(pd+4,pd+8192+3);
-    for(k32 i=0;i<1024;i++){physical32(pd+4096+i*4,i*4096+3);physical32(pd+8192+i*4,i*4096+3);}
+    /* All pairs retain distinct XMS and CPU frames. Only one guest runs,
+       so the two primary page tables can be rewritten on every entry. */
+    k32 pd=page_directory[id],pt=guest_tables[id];mem_fill(pd>>4,0,4096,0);
+    physical32(pd,pt+4096+7);physical32(pd+4,pt+8192+3);
+    for(k32 i=0;i<1024;i++){physical32(pt+4096+i*4,i*4096+3);physical32(pt+8192+i*4,i*4096+3);}
     sessions[id].pd=pd;k386_mailbox.view[id].cr3=pd;
 }
 static int live_drive(const K386Drives *d,unsigned drive){

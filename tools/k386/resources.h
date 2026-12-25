@@ -30,6 +30,13 @@ extern K386Resources k386_resources;
 #ifdef K32_HOST
 #include "extended.h"
 #define K386_RESOURCE_SLOTS K386_SLOT_LIMIT
+/* Beyond the four legacy positions the usage and scheduler credit live at
+ * the end of the allocated host view. resource_usage() maps one such
+ * record at a time. Commit changes before accessing another position. */
+typedef struct { K386Usage usage; int score; } K386ResourceSlot;
+#define K386_RESOURCE_BYTES sizeof(K386ResourceSlot)
+void resource_store(unsigned id);
+void resource_reset(unsigned id);
 extern unsigned resource_slots;
 #else
 #define K386_RESOURCE_SLOTS K386_SESSIONS

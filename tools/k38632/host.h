@@ -13,7 +13,11 @@ _Static_assert(sizeof(K32HostMailbox)==7584,"K32HOST1 diagnostics ABI");
 typedef struct {u16 state,tables;u32 generation;} K32HostSlot;
 extern u16 host_box,host_dynamic_tables;
 extern unsigned host_owner,host_key;
-extern K32HostSlot host_slots[];
+extern K32HostSlot host_slots[4];
+unsigned host_has_slot(unsigned);
+/* Dynamic views have a private trailer. Keep the public view intact. */
+#define HOST_SLOT_OFFSET (sizeof(K32HostView)+K386_RESOURCE_BYTES)
+#define HOST_PAIR_OFFSET (HOST_SLOT_OFFSET+sizeof(K32HostSlot))
 extern char host_command[128];
 int host_operate(unsigned,unsigned);
 int host_bank_capacity(unsigned);

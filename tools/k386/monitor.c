@@ -7,7 +7,7 @@
 #include "../window/hardware.h"
 K386Mailbox k386_mailbox __attribute__((aligned(4)))={{'K','3','8','6','A','B','I','1'},1,sizeof(K386Mailbox),1,0,0,0,0,0,{0},{{0}}};
 K386Session sessions[2] __attribute__((aligned(4)));
-k32 monitor_base,page_directory[2],selected,saved_cr0,saved_cr3;
+k32 monitor_base,page_directory[2],guest_tables[2],selected,saved_cr0,saved_cr3;
 k8 transfer[K386_TRANSFER] __attribute__((aligned(4)));
 unsigned api_slot_bias;
 static k16 tables;
@@ -69,10 +69,6 @@ int api_capacity(unsigned n){
 void api_dispatch(void) {
     unsigned id=k386_mailbox.session;k386_mailbox.error=0;
     if(!api_available()){k386_mailbox.error=5;return;}
-    k16 msw;unsigned char mask;
-    __asm__ volatile("smsw %0; inb $2,%1":"=r"(msw),"=a"(mask));
-    if((msw&1)||!(mask&1)){k386_mailbox.error=5;return;}
-
     if(id>=2){k386_mailbox.error=87;return;}
     k386_mailbox.reserved=1; /* Publish views only after the whole API returns. */
     unsigned caller,service=0x6200;
@@ -82,9 +78,10 @@ void api_dispatch(void) {
     switch(k386_mailbox.command) {
     case K386_CREATE: {
         /* A resident PM32 owner may occupy the same unified slot. */
-        unsigned a=0xd393,b=0;
+        unsigned slot=id+api_slot_bias;
+        unsigned a=0xd393,b=slot<32?0:0x4b320000|slot;
         __asm__ volatile("int $0x2f":"+a"(a),"+b"(b)::"ecx","edx","esi","edi","cc","memory");
-        if((a&65535)==0x393d&&(b&(1u<<(id+api_slot_bias)))){k386_mailbox.error=5;break;}
+        if((a&65535)==0x393d&&(slot<32?b&(1u<<slot):b)){k386_mailbox.error=5;break;}
         k386_mailbox.error=k386_start(id,k386_mailbox.path);
         if(!k386_mailbox.error){resource_begin(id);event(id,K386_EVENT_START,K386_REASON_NONE);}
         usage(id);break;}
@@ -172,7 +169,7 @@ int monitor_init(void) {
     resource_init();
     tables=mem_alloc(28672);if(!tables)return 0;
     k32 at=((k32)tables*16+4095)&~4095u;
-    page_directory[0]=at;page_directory[1]=at+12288;
+    page_directory[0]=guest_tables[0]=at;page_directory[1]=guest_tables[1]=at+12288;
     for(int id=0;id<2;id++){runtime[id].process.vif=1;runtime[id].process.dta=0x80000080;for(int i=0;i<2000;i++)k386_mailbox.view[id].screen[i]=' ';}
     k386_bank_capacity(2);return 1;
 }

@@ -293,9 +293,11 @@ static void expire_lists(void){
 #ifdef K32IO_TEST
  for(unsigned i=0;i<IO_OWNER_LIMIT;i++)owners[i].cursor=0;
 #else
- active_owner.cursor=0;
- for(unsigned i=0;i<IO_OWNER_LIMIT;i++)if(owners[i].segment)
-  mem_fill(owners[i].segment,__builtin_offsetof(Owner,cursor),sizeof(unsigned),0);
+ active.data.cursor=0;
+ for(u16 seg=owner_head,next;seg;seg=next){
+  mem_copy(self,(unsigned)&next,seg,0,sizeof next);
+  mem_fill(seg,__builtin_offsetof(OwnerNode,data.cursor),sizeof(unsigned),0);
+ }
 #endif
 }
 

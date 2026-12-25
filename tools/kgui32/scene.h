@@ -27,26 +27,32 @@ enum {
  GN_SAVED, GN_SAVE_FAILED, GN_COPIED, GN_COPY_FAILED, GN_CANCELLED, GN_NO_MEMORY, GN_CAPTURE, GN_CAPTURE_FAILED
 };
 typedef struct {
+ Rect restored;
+ unsigned space_of,pan_x,pan_y,task_generation,faulted;
+ int scroll_x,scroll_y,graphical,menu,shell,command,placement;
+ unsigned task_group; /* one-based leader index, zero for ungrouped tasks */
+} SceneSlot;
+typedef struct {
  int width,height,mx,my,buttons,active,drag,dx,dy;
- unsigned space,space_of[K386_SLOT_LIMIT],timeline;
+ unsigned space,timeline;
  int last_focus[2];
  Rect drag_origin,preview;
  int dragging;
- unsigned pan_x[K386_SLOT_LIMIT],pan_y[K386_SLOT_LIMIT];
+ SceneSlot *task,inline_task[4];
  GuiWindow *window,inline_window[6];
  int *order,inline_order[6];
  unsigned reserved_windows,window_serial,dynamic;
- Rect damage[SCENE_DAMAGE_LIMIT],restored[K386_SLOT_LIMIT];unsigned damage_count;
+ Rect damage[SCENE_DAMAGE_LIMIT];unsigned damage_count;
  u32 counters[4],states[4];int action_result;
  int launcher_focus; /* One-based so zero leaves arrows available for window movement. */
- int slot,key,resize,help,scroll_x[K386_SLOT_LIMIT],scroll_y[K386_SLOT_LIMIT],graphical[K386_SLOT_LIMIT],slots,menu[K386_SLOT_LIMIT],shell[K386_SLOT_LIMIT],command[K386_SLOT_LIMIT],placement[K386_SLOT_LIMIT];
- unsigned long long task_group[K386_SLOT_LIMIT];unsigned task_generation[K386_SLOT_LIMIT],task_target,task_expected;
+ int slot,key,resize,help,slots;
+ unsigned task_target,task_expected;
  u32 ticks,notice_started;
  unsigned notice,notice_click;
  unsigned shell_page,shell_selected,shell_top,shell_length,shell_swallow,shell_alt;
  char shell_query[28];
  unsigned app_pins,document_index,history_dirty,terminal_focus;
- unsigned task_menu,faulted[K386_SLOT_LIMIT];
+ unsigned task_menu;
  ShellHistory history;
  unsigned char notices[NOTICE_LIMIT],notice_count;
  unsigned char preferred[2]; /* One-based catalog slot, zero asks the user. */
@@ -72,7 +78,7 @@ void scene_notice_tick(Scene *,u32 ticks);
 void scene_init(Scene *,int,int);
 void scene_slots(Scene *,unsigned);
 void scene_trim(Scene *,unsigned);
-void scene_window_store(Scene *,GuiWindow *,int *,unsigned);
+void scene_window_store(Scene *,GuiWindow *,int *,SceneSlot *,unsigned);
 /* dynamic tracks mixed slots (zero for fixed mode). The top bar has four shortcuts. */
 static inline int dos_slots(const Scene *s){return s->dynamic>4?4:s->dynamic?(int)s->dynamic:s->slots;}
 int task_position(const Scene *,int);

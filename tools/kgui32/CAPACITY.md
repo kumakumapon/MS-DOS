@@ -16,15 +16,18 @@ BX=1 dispatches the bounded command. Command 15 accepts 010Ah for automatic grow
 four-slot bank, 0108h for dynamic mode and 0109h to add a PM32 slot.
 In dynamic mode 010Bh enables V86 on slots 3 and 4 after their PM32
 views exist. 010Ch adds slots 5 and 6, 010Eh adds slots 7 and 8 and
-0110h adds slots 9 and 10. D38B
+0110h adds slots 9 and 10. For larger banks use 0300h plus the desired
+even count to append one pair. The separate range avoids the 0120h trim
+commands. D38B
 and K32MUX02 still publish at most four entries. For each extra pair
 the host reads six private addresses from the capacity reply (views,
 usage records and frames). K32MUX03 publishes each live view as usual.
 For slots beyond the legacy table, usage.reserved is 1 for V86 and
 0 for PM32. 010Dh releases the last idle V86 pair above four independently
 of its PM32 entries. The launcher does this before starting a PM32
-application to return conventional memory. Slots 3 through 10 share
-one pair of page tables. Only one V86 context executes at a time.
+application to return conventional memory. Extension pairs form a stack of DOS allocations.
+They reuse the primary pair's page tables and two aligned page directories
+in the shared swap buffer. Only one V86 context executes at a time.
 Each entry rewrites all guest RAM and graphics mappings before dispatch.
 The backing allocations and saved registers remain private. 0120h + count retains a prefix of the directory. The host
 checks every removed slot before freeing any storage.
@@ -78,10 +81,9 @@ The default two-slot layout retains its existing coordinates.
 Normal 16 MiB and 32 MiB boots create a directory with two or four mixed
 slots respectively. The launcher, Files and session restoration reuse a
 free slot before growing. In Task manager, New DOS (D) launches KSH in
-the first available mixed slot. The first ten positions can be enabled
-in pairs on demand, subject to conventional RAM and XMS. The first
-four have top bar shortcuts. Use Task manager for slots 5 through 10. All ten are
-shared with PM32. A running or suspended owner cannot be displaced.
+the first available mixed slot. Extra positions become available to DOS in pairs
+as conventional RAM and XMS permit. The top bar exposes the first four.
+Use Task manager for subsequent slots. Each position can also run PM32. A running or suspended owner cannot be displaced.
 
 The desktop keeps four task records inline. Command lines, document titles
 and usage history grow with the window table. If geometric growth fails,
@@ -106,9 +108,18 @@ directory allocation can outlive the removed views until regrowth or exit.
 The K32MUX03 reference table starts with the mixed slots and doubles at
 capacity boundaries. Re-read the entries pointer after growth. The generation
 is the process ID for a live owner. Always check it after reusing a slot.
-The scheduler uses one readiness byte per process. The resident
-accounting tables currently support 40 positions across both workspaces.
-D393 retains its original low 32 bits for compatibility. A task using
+Beyond the four legacy slots, the host stores accounting, scheduling
+credit, execution state and DOS pair references with the private task
+view. The GUI stores owner identity in the matching client page. V3
+desktops add drawing mailboxes in groups of four and release unused
+groups on shrink. The V2 shared region remains supported. K32IO links
+file state on first use, removing it during cleanup.
+
+The 256-entry address guard in K32MUX03 is not a capacity promise.
+The public host views alone would need 800 KiB, more than the entire
+conventional memory space. Admission depends on actual allocations.
+D393 with EBX=0 reports the first 32 PM32 owners in EBX. With
+EBX=4B320000h OR slot index it returns 0 or 1 for that slot. A task using
 at least 10 ms yields the next dispatch to another runnable owner if any. Available DOS memory, XMS and application heaps can bind earlier.
 The taskbar packs groups on the current workspace when the table grows.
 The top counter opens the task manager across workspaces. The counter

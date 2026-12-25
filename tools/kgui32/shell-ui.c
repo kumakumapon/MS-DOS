@@ -102,8 +102,8 @@ static int toggle_timeline(Scene *s){
 void shell_tasks(Scene *s){open_page(s,SHELL_TASKS);}
 static int confirm_task(Scene *s){
  unsigned id=s->shell_selected;
- if(id<(unsigned)s->slots&&s->task_generation[id]){
-  s->task_target=id;s->task_expected=s->task_generation[id];open_page(s,SHELL_END);
+ if(id<(unsigned)s->slots&&s->task[id].task_generation){
+  s->task_target=id;s->task_expected=s->task[id].task_generation;open_page(s,SHELL_END);
  }
  return ACT_NOTICE_INPUT;
 }
@@ -137,7 +137,7 @@ static int activate(Scene *s){
  }
  if(page==SHELL_END){
   unsigned id=s->task_target;
-  if(item||!s->task_expected||s->task_generation[id]!=s->task_expected){shell_tasks(s);return ACT_NOTICE_INPUT;}
+  if(item||!s->task_expected||s->task[id].task_generation!=s->task_expected){shell_tasks(s);return ACT_NOTICE_INPUT;}
   open_page(s,SHELL_CLOSED);s->slot=id;return ACT_TASK_END;
  }
  if(page==SHELL_NOTICES)return notice_action(s,0);

@@ -57,6 +57,10 @@ typedef struct {u16 op,bytes;short x,y,w,h;u32 color,id;} KgDrawRecord;
 typedef struct {u32 ticket,generation,token,bytes;int result;} KgV2Mailbox;
 typedef struct {KgV2Mailbox header;u32 packet[KG_V2_PACKET_BYTES/4];} KgV2Channel;
 typedef struct {KgDesktopShared legacy;KgV2Channel channel[KG_V2_SLOTS];} KgDesktopSharedV2;
+/* V3 publishes stable groups of four V2 channels. A zero pointer means the
+ * desktop has not yet admitted this group. The V2 packet ABI is unchanged. */
+enum {KG_CHANNEL_GROUP=4,KG_CHANNEL_GROUPS=64};
+typedef struct {KgDesktopShared legacy;u32 groups[KG_CHANNEL_GROUPS];} KgDesktopSharedV3;
 _Static_assert(sizeof(KgDrawRecord)==20,"draw record ABI");
 static inline unsigned kg_request_bytes(unsigned op){return (op==KG_SURFACE_STATUS||op==KG_PREFERENCES_CHANGED||op==KG_IMAGE_COPY_BEGIN||op==KG_IMAGE_PASTE_INFO||op==KG_IMAGE_PASTE_DATA||op>=KG_IME_REPORT)?KG_REQUEST_HEADER:sizeof(KgRequest);}
 static inline unsigned kg_input_bytes(const KgRequest *r){

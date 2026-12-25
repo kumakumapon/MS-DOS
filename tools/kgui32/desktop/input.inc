@@ -18,7 +18,7 @@ static void client_mouse(const GuiEvent *e){
  }
  if(scene.active<2||scene.drag||scene.resize)return;
  unsigned id=capture?capture-1:(unsigned)scene.active-2;
- if(!scene.graphical[id]||!clients[id].token||tasks[id].editing)return;
+ if(!scene.task[id].graphical||!clients[id].token||tasks[id].editing)return;
  GuiWindow *w=&scene.window[id+2];int x=(int)e->x-w->r.x-8,y=(int)e->y-w->r.y-KG_CLIENT_TOP;
  if(!w->open||w->hidden||(!capture&&(x<0||y<0||x>=w->r.w-16||y>=w->r.h-KG_CLIENT_TRIM)))return;
  Rect canvas=app_canvas(&scene,id);
@@ -77,7 +77,7 @@ static void gesture_at(const GuiEvent *e,unsigned type){
   Rect area=w?child_content(w):(Rect){root->r.x+8,root->r.y+KG_CLIENT_TOP,root->r.w-16,root->r.h-KG_CLIENT_TRIM};
   if(!point_in(area,e->x,e->y))return;
   if(!w)area=app_canvas(&scene,owner);
-  if(type==KG_CONTEXT){scene_focus(&scene,n);child_focus[owner]=w?w->id:0;}
+  if(type==KG_CONTEXT){scene_focus(&scene,n);tasks[owner].child_focus=w?w->id:0;}
   client_event_to(owner,w?w->id:0,&(KgEvent){.type=type,.x=e->x-area.x,.y=e->y-area.y,
    .key=type==KG_WHEEL?(u32)(int)(short)e->key:2});
   return;
@@ -96,7 +96,7 @@ static int handle_child_event(const GuiEvent *e){
      ((e->buttons&KG_MOD_ALT)&&(e->key==9||(e->key>=256&&e->key<=259))))return 0;
   ChildWindow *w=top_child(active,KG_WINDOW_POPUP,0,0,0);
   if(!w)w=top_child(active,KG_WINDOW_DIALOG,0,0,0);
-  if(!w)w=find_child(child_focus[active],active);
+  if(!w)w=find_child(tasks[active].child_focus,active);
   if(!w||!w->bounds.w)return 0;
   if((e->buttons&KG_MOD_ALT)&&e->key==283)dismiss_child(w);
   else client_event_to(active,w->id,&(KgEvent){.type=KG_KEY,.key=e->key,.control=e->buttons&7u});
@@ -143,12 +143,12 @@ static int handle_child_event(const GuiEvent *e){
    scene_focus(&scene,n);child_swallow=1;child_pointer_update(e);return 1;
   }
   if(!w){
-   ChildWindow *focused=find_child(child_focus[owner],owner);
+   ChildWindow *focused=find_child(tasks[owner].child_focus,owner);
    if(focused)scene_damage(&scene,child_damage(focused->bounds));
-   child_focus[owner]=0;return 0;
+   tasks[owner].child_focus=0;return 0;
   }
   scene_focus(&scene,n);
-  w->z=++child_z;child_focus[owner]=w->id;
+  w->z=++child_z;tasks[owner].child_focus=w->id;
   Rect r=w->bounds;
   scene_damage(&scene,child_damage(r));
   child_pointer_update(e);

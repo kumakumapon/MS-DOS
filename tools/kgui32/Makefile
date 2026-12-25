@@ -21,6 +21,7 @@ $(BUILD):
 	mkdir -p $@
 $(BUILD)/runtime.o: $(K32)/runtime.S $(K32)/host-engine.S entry.S | $(BUILD)
 	as --32 -I $(K32) --defsym LOADER=1 --defsym HOST=1 --defsym GUI_HOST=1 $< -o $@
+$(BUILD)/driver.o $(BUILD)/sessions.o $(BUILD)/clients.o $(BUILD)/test-sessions $(BUILD)/test-video-read: ownership.h
 $(BUILD)/driver.o: driver.c gui.h | $(BUILD)
 	$(CC) $(NATIVE) -c $< -o $@
 $(BUILD)/clients.o: clients.c client-policy.h sdk/protocol.h | $(BUILD)
@@ -92,12 +93,15 @@ $(BUILD)/test-sessions: test-sessions.c sessions.c document.c document.h $(K32)/
 	$(CC) -Wall -Wextra -Werror test-sessions.c sessions.c document.c $(K32)/services.c ../kvideo/video.c -o $@
 $(BUILD)/test-client-policy: test-client-policy.c client-policy.c surface.c document.c document.h $(K32)/services.c $(K32)/services.h client-policy.h sdk/protocol.h sdk/text.h | $(BUILD)
 	$(CC) -Wall -Wextra -Werror test-client-policy.c client-policy.c surface.c document.c $(K32)/services.c -o $@
-test: all $(BUILD)/test-bitmap $(BUILD)/test-surface $(BUILD)/test-scene $(BUILD)/test-sessions $(BUILD)/test-client-policy $(BUILD)/test-widgets $(BUILD)/test-editor
+$(BUILD)/test-mailboxes: test-mailboxes.c image-clipboard.c gui.h sdk/protocol.h $(K32)/services.c $(K32)/services.h | $(BUILD)
+	$(CC) -Wall -Wextra -Werror test-mailboxes.c image-clipboard.c $(K32)/services.c -o $@
+test: all $(BUILD)/test-mailboxes $(BUILD)/test-bitmap $(BUILD)/test-surface $(BUILD)/test-scene $(BUILD)/test-sessions $(BUILD)/test-client-policy $(BUILD)/test-widgets $(BUILD)/test-editor
 	$(BUILD)/test-bitmap
 	$(BUILD)/test-surface
 	$(BUILD)/test-scene
 	$(BUILD)/test-sessions
 	$(BUILD)/test-client-policy
+	$(BUILD)/test-mailboxes
 	$(BUILD)/test-widgets
 	$(BUILD)/test-editor
 	python3 test_image.py

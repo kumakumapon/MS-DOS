@@ -54,7 +54,8 @@ _Static_assert(GUI_SCRATCH_BYTES>=800*2,"one maximum RGB565 row fits");
 static unsigned head,count,segment,scratch,tables,started,quit;
 static u32 last_schedule,last_timer;
 static unsigned expanded_here,alt_f4_down;
-unsigned manager,owned[K386_SLOT_LIMIT],session_focus;u32 owned_generation[K386_SLOT_LIMIT];
+#include "ownership.h"
+unsigned manager,session_focus;
 extern int gui_video_read(u32,unsigned);
 extern int gui_session(u32,unsigned),gui_snapshot(u32,unsigned),kg_clients_start(void),kg_clients_capacity(unsigned,unsigned),kg_clients_snapshot(u32,unsigned),kg_clients_event(u32,unsigned);
 extern int kg_clients_surface_ack(u32,unsigned);
@@ -70,21 +71,21 @@ static void workers(void){
  gui_record.owned_workers=gui_record.appmask=0;
  for(unsigned id=0;id<k386_capacity();id++){
   K386Usage u;unsigned generation=0;
-  if(manager&&k386_usage(id,&u)){if(owned[id]&&owned_generation[id]!=u.generation)owned[id]=0;generation=u.generation;}
+  if(manager&&k386_usage(id,&u)){if(kg_owned(id)&&kg_generation(id)!=u.generation)kg_claim(id,0,0);generation=u.generation;}
   unsigned counter=manager?k386_counter(id):0,state=manager?k386_word(id,0):0;
   if(id<2){gui_record.worker_generation[id]=generation;gui_record.worker_counter[id]=counter;gui_record.worker_state[id]=state;}
   else if(id<4){gui_record.reserved[id]=generation;gui_record.reserved[2+id]=counter;gui_record.reserved[4+id]=state;}
-  gui_record.owned_workers|=(unsigned)!!owned[id]<<id;gui_record.appmask|=(unsigned)(state!=0)<<id;
+  if(id<32){gui_record.owned_workers|=(unsigned)!!kg_owned(id)<<id;gui_record.appmask|=(unsigned)(state!=0)<<id;}
  }
  gui_record.reserved[1]=k386_capacity();
- if(session_focus&&session_focus<=k386_capacity()&&!owned[session_focus-1])session_focus=0;
+ if(session_focus&&session_focus<=k386_capacity()&&!kg_owned(session_focus-1))session_focus=0;
 }
 /* Ordinary sessions set owned to 1. Only diagnostic launches use 2. */
 enum { PROOF_OWNER=2 };
 static void stop_workers(unsigned minimum){
- for(unsigned id=0;id<k386_capacity();id++)if(owned[id]>=minimum){
-  K386Usage u;if(k386_usage(id,&u)&&u.generation==owned_generation[id])k386_command(K386_END,id,0,0);
-  owned[id]=0;
+ for(unsigned id=0;id<k386_capacity();id++)if(kg_owned(id)>=minimum){
+  K386Usage u;if(k386_usage(id,&u)&&u.generation==kg_generation(id))k386_command(K386_END,id,0,0);
+  kg_claim(id,0,0);
  }workers();
 }
 static int start_workers(void){
@@ -94,7 +95,7 @@ static int start_workers(void){
  for(unsigned id=0;id<k386_capacity();id++){
   if(k386_command(K386_CREATE,id,0,id?"COUNT32.EXE 2":"COUNT32.EXE 1")){stop_workers(1);return -12;}
   K386Usage u;if(!k386_usage(id,&u)){stop_workers(1);return -5;}
-  owned[id]=PROOF_OWNER;owned_generation[id]=u.generation;
+  kg_claim(id,PROOF_OWNER,u.generation);
  }workers();return 0;
 }
 static void enqueue(GuiEvent event){
