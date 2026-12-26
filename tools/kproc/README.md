@@ -10,6 +10,10 @@ In normal KGUI32 sessions the broker follows the live K32MUX03 directory.
 Any PM32 slot can be a parent or a child. The fixed profiles and KPRUN keep
 using the original K32MUX02 table of two or four mixed execution slots.
 Each child still has its own CR3, backing, guarded stack and file owner.
+KSH32, KTOOL32 and PROCTEST each request a 64 KiB heap budget. The loader
+accounts for image pages, static data (including the shell's 1 MiB redirect
+buffer) and stacks separately. A blocked pipeline can keep all five stages
+live without reserving a full 4 MiB physical window per stage.
 
 ## Application contract
 
