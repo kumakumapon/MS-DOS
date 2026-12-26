@@ -1,5 +1,6 @@
 /* Serialized DOS broker. User pointers/authority are checked by K32RUN/HOST.
- * Each call performs at most one 4 KiB data read/write, never a whole-file scan. */
+ * Work requests stream at most 4 KiB per step. Package requests are bounded
+ * to reserved names and 64 KiB per file, staged in the same 4 KiB buffer. */
 #include "../k38632/io.h"
 #include "../k38632/boot-settings.h"
 #include "../k38632/services.h"
@@ -170,7 +171,9 @@ static int advance(Owner *o){
  if(e>=0){unlock(t);*t=(Transaction){0};}return e;
 }
 #include "filesystem.inc"
+#include "package.inc"
 static int dispatch(Owner *o,K32Io *r){
+ if(r->operation==K32_IO_PACKAGE)return package_request(o,r);
  if(r->operation==K32_IO_FS){
   if(r->version!=1||r->size!=sizeof *r||r->flags||r->reserved||r->bytes!=sizeof(K32Fs))return -22;
   K32Fs fs;copy(&fs,buffer,sizeof fs);

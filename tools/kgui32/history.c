@@ -7,12 +7,12 @@ const ShellDocument *shell_document(const Scene *s,int item){
 int shell_pinned(const Scene *s,int action){
  const ShellDocument *doc=shell_document(s,action);
  if(doc)return doc->pinned;
- for(unsigned i=0;i<registry_count();i++)if(registry_at(i)->action==action)return !!(s->app_pins&(1u<<i));
+ for(unsigned i=0;i<SHELL_APP_LIMIT;i++)if(registry_at(i)&&registry_at(i)->action==action)return !!(s->app_pins&(1u<<i));
  return 0;
 }
 void shell_record_launch(Scene *s,int action){
  ShellHistory *history=&s->history;
- for(unsigned i=0;i<registry_count();i++)if(registry_at(i)->action==action){
+ for(unsigned i=0;i<SHELL_APP_LIMIT;i++)if(registry_at(i)&&registry_at(i)->action==action){
   unsigned at=0;
   while(at<history->recent_apps&&history->app_recent[at]!=i)at++;
   if(!at&&history->recent_apps)return;

@@ -1,6 +1,7 @@
 /* INT 2F queues only; DOS launch/stop runs on an explicit outside-host pump. */
 #include "process.h"
 #include "../k38632/manager.h"
+#include "../k386/extended.h"
 #include "../window/hardware.h"
 extern unsigned short kp_sender_segment,kp_sender_offset,kp_api_kind;
 extern unsigned kp_old_vector;extern void kp_api(void);
@@ -9,18 +10,41 @@ static KpState model;
 volatile struct {
  char signature[8];unsigned short version,size,ready,busy;
  unsigned owner,manager,calls,rejected,stack_ok,state,started,launches;
-} kp_record={.signature={'K','3','2','P','R','O','C','1'},.version=1,.size=sizeof kp_record};
+} kp_record={.signature={'K','3','2','P','R','O','C','2'},.version=2,.size=sizeof kp_record};
 static unsigned read16(unsigned address){return mem_get(address>>4,address&15)|(unsigned)mem_get(address>>4,(address&15)+1)<<8;}
 static unsigned read32(unsigned address){return read16(address)|read16(address+2)<<16;}
 static unsigned host_at(unsigned offset){return host_segment*16+host_offset+offset;}
-static unsigned capacity(void){return read16(host_at(__builtin_offsetof(K32Manager4,capacity)));}
+/* Read the live directory on each serialized dispatch. The desktop may
+ * have relocated it, grown the mixed bank, or returned its tail to DOS. */
+static unsigned mixed,capacity,entries;
+static void map_slots(void){
+ mixed=capacity=read16(host_at(__builtin_offsetof(K32Manager4,capacity)));entries=0;
+ unsigned off=read16(host_at(__builtin_offsetof(K32Manager4,directory)));
+ if(!off)return;
+ unsigned dir=host_segment*16+off;
+ capacity=read16(dir+__builtin_offsetof(K386Directory,capacity));
+ entries=read32(dir+__builtin_offsetof(K386Directory,entries));
+}
+static unsigned view_at(unsigned slot){
+ return read32(entries?entries+slot*sizeof(K386SlotRef):host_at(__builtin_offsetof(K32Manager4,view)+slot*4));
+}
+#define RECORD_OFFSET __builtin_offsetof(K32HostView,record)
 static int inspect(void *unused,unsigned slot,KpIdentity *id){
- (void)unused;if(slot>=capacity()||read16(host_at(__builtin_offsetof(K32Manager4,kind)+slot*2))!=K32_PM32)return 0;
- unsigned view=read32(host_at(__builtin_offsetof(K32Manager4,view)+slot*4)),record=read32(host_at(__builtin_offsetof(K32Manager4,record)+slot*4));
- if(!view||!record)return 0;
+ (void)unused;if(slot>=capacity)return 0;
+ unsigned generation;
+ if(slot<mixed){
+  if(read16(host_at(__builtin_offsetof(K32Manager4,kind)+slot*2))!=K32_PM32)return 0;
+  generation=read32(host_at(__builtin_offsetof(K32Manager4,generation)+slot*4));
+ }else{
+  unsigned usage=read32(entries+slot*sizeof(K386SlotRef)+__builtin_offsetof(K386SlotRef,usage));
+  if(!usage||read16(usage+__builtin_offsetof(K386Usage,reserved)))return 0;
+  generation=read32(usage);
+ }
+ unsigned view=view_at(slot),record=view+RECORD_OFFSET;
+ if(!view)return 0;
  unsigned state=read16(view),fault=read16(view+4),cancelled=read32(record+12)==5;
  unsigned held=read16(record+40)||read32(record+820)||read16(record+142);
- *id=(KpIdentity){slot,read32(host_at(__builtin_offsetof(K32Manager4,generation)+slot*4)),read32(record+28),read32(record+56),state==K386_RUNNING||state==K386_WAITING||state==K386_STOPPED?KP_RUNNING:held?KP_RECLAIMING:cancelled?KP_DONE:0,fault?128+(fault&255):cancelled?130:read16(view+2),fault};return 1;
+ *id=(KpIdentity){slot,generation,read32(record+28),read32(record+56),state==K386_RUNNING||state==K386_WAITING||state==K386_STOPPED?KP_RUNNING:held?KP_RECLAIMING:cancelled?KP_DONE:0,fault?128+(fault&255):cancelled?130:read16(view+2),fault};return 1;
 }
 static int command(unsigned operation,unsigned slot,const char *path){
  struct {char signature[8];unsigned short version,size,ready,error,command,session,key,busy;char path[128];} previous;
@@ -30,21 +54,25 @@ static int command(unsigned operation,unsigned slot,const char *path){
  /* Only the common command prefix is written; producer pointers stay private. */
  unsigned char old[152];mem_copy(self,(unsigned)old,host_segment,host_offset,sizeof old);
  mem_copy(host_segment,host_offset,self,(unsigned)&previous,sizeof previous);
- unsigned a=0xd392,b=1;__asm__ volatile("pushw %%es; int $0x2f; popw %%es":"+a"(a):"b"(b):"ecx","edx","esi","edi","cc","memory");
+ unsigned a=entries?0xd39d:0xd392,b=1;__asm__ volatile("pushw %%es; int $0x2f; popw %%es":"+a"(a):"b"(b):"ecx","edx","esi","edi","cc","memory");
  int result=-(int)read16(host_at(__builtin_offsetof(K32Manager4,error)));
  mem_copy(host_segment,host_offset,self,(unsigned)old,sizeof old);return result;
 }
 static int cancel(void *unused,unsigned slot){(void)unused;return command(K386_END,slot,0);}
 static int launch(void *unused,const char *path,unsigned streams,KpIdentity *id){
  (void)unused;
- for(unsigned slot=0;slot<capacity();slot++){
-  unsigned pointer=read32(host_at(__builtin_offsetof(K32Manager4,view)+slot*4));unsigned state=pointer?read16(pointer):K386_ENDED;
+ for(unsigned slot=0;slot<capacity;slot++){
+  unsigned state=read16(view_at(slot));
   if(state==K386_RUNNING||state==K386_WAITING||state==K386_STOPPED)continue;
   int e=command(K386_CREATE,slot,path);if(e)return e;
   if(!inspect(0,slot,id)||id->state!=KP_RUNNING){command(K386_END,slot,0);return -8;}
-  unsigned record=read32(host_at(__builtin_offsetof(K32Manager4,record)+slot*4));if(streams&&!(read32(record+772)&K32_FEATURE_PROCESS)){command(K386_END,slot,0);return -38;}
-  kp_record.started|=1u<<slot;kp_record.launches++;return 0;
- }return -11;
+  unsigned record=view_at(slot)+RECORD_OFFSET;if((streams&3)&&!(read32(record+772)&K32_FEATURE_PROCESS)){command(K386_END,slot,0);return -38;}
+  kp_record.started=slot+1;kp_record.launches++;return 0;
+ }
+ if(entries&&(streams&KP_EXPAND)&&kp_api_kind==2){
+  kp_record.started=65535;return KP_NEED_SLOT;
+ }
+ return kp_api_kind==3?-8:-11;
 }
 static int safe(void){
  unsigned short msw;__asm__ volatile("smsw %0":"=r"(msw));if((msw&1)||mem_get(indos_segment,indos_offset))return 0;
@@ -53,7 +81,8 @@ static int safe(void){
 }
 void kp_dispatch(void){
  kp_record.calls++;
- if(kp_api_kind==2){
+ map_slots();
+ if(kp_api_kind>=2){
   kp_record.started=0;
   if(!safe()||read16(host_at(__builtin_offsetof(K32Manager4,busy))))return;
   KpHost host={0,launch,inspect,cancel};kp_record.busy=1;kp_pump(&model,&host);kp_record.busy=0;return;
@@ -61,11 +90,10 @@ void kp_dispatch(void){
  if(kp_sender_segment!=host_segment||kp_sender_offset>65536-sizeof(K32IoPacket))return;
  K32IoPacket p;mem_copy(self,(unsigned)&p,host_segment,kp_sender_offset,sizeof p);p.result=-22;
  if(!safe()||p.version!=1||p.size!=sizeof p||p.operation!=1||p.request>65536-sizeof(K32Io)||p.buffer>65536-256)goto done;
- /* During an expanded-bank callback the first two near views are swapped.
-  * HOST supplies its real slot in this process-only envelope field; inspect
-  * only that producer, retaining physical/epoch and generation authority. */
+ /* Only the host supplies the caller slot. Match both physical identity
+  * and execution epoch, including positions beyond the legacy prefix. */
  KpIdentity caller={0};unsigned slot=p.handles;
- if(slot>=capacity()||!inspect(0,slot,&caller)||caller.state!=KP_RUNNING||caller.physical!=p.owner||caller.epoch!=p.epoch){p.result=-116;goto done;}
+ if(slot>=capacity||!inspect(0,slot,&caller)||caller.state!=KP_RUNNING||caller.physical!=p.owner||caller.epoch!=p.epoch){p.result=-116;goto done;}
  int owner=kp_attach(&model,&caller);if(owner<0){p.result=owner;goto done;}
  K32Io r;unsigned char data[256];mem_copy(self,(unsigned)&r,host_segment,p.request,sizeof r);
  if(r.bytes>sizeof data){p.result=-22;goto done;}

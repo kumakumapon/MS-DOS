@@ -126,6 +126,16 @@ $(BUILD)/KGCALC.EXE: $(BUILD)/calculator.elf $(K32)/package.py
 $(BUILD)/KGCLOCK.EXE: $(BUILD)/clock.elf $(K32)/package.py
 	python3 $(K32)/package.py $< $@ --abi 257 --features 39 --client --compact --heap-budget 65536
 all: $(BUILD)/KGCALC.EXE $(BUILD)/KGCLOCK.EXE
+# Packaged separately on the application HDD, never in the FD root.
+all: $(BUILD)/KGTIMER.EXE $(BUILD)/KGNOTES.EXE
+$(BUILD)/timer.elf: $(BUILD)/timer.app.o $(BUILD)/sdk.o $(BUILD)/crt.o $(K32)/sdk/app.ld
+	$(LINK_CLIENT) $(filter %.o,$^) -o $@
+$(BUILD)/notes.elf: $(BUILD)/notes.app.o $(BUILD)/io.sdk.o $(BUILD)/libc.sdk.o $(BUILD)/sdk.o $(BUILD)/crt.o $(K32)/sdk/app.ld
+	$(LINK_CLIENT) $(filter %.o,$^) -o $@
+$(BUILD)/KGTIMER.EXE: $(BUILD)/timer.elf $(K32)/package.py
+	python3 $(K32)/package.py $< $@ --abi 257 --features 39 --client --compact --heap-budget 65536
+$(BUILD)/KGNOTES.EXE: $(BUILD)/notes.elf $(K32)/package.py
+	python3 $(K32)/package.py $< $@ --abi 257 --features 295 --client --compact --heap-budget 65536
 $(BUILD)/boundary.elf: $(BUILD)/boundary.app.o $(BUILD)/crt.o $(K32)/sdk/app.ld
 	ld -m elf_i386 --gc-sections -T $(K32)/sdk/app.ld $(filter %.o,$^) -o $@
 $(BUILD)/KGBAD.EXE: $(BUILD)/boundary.elf $(K32)/package.py
@@ -262,13 +272,13 @@ test: test-image-ui-run
 .PHONY: test-image-ui-run
 
 # Additive switchable UI; private tables include only labels used by a module.
-UI_HEADERS = $(addprefix $(BUILD)/ui-,$(addsuffix .h,desktop gallery editor files files-manager settings image calculator clock calendar picker recovery widgets words menu))
-$(UI_HEADERS) &: ui-build.py ui/strings.tsv desktop.c $(wildcard desktop/*.inc) desktop/policy.h shell-ui.c gallery.c apps/editor.c apps/files.c apps/files-manager.c apps/settings.c apps/image.c apps/calculator.c apps/clock.c apps/calendar.c apps/words.c sdk/ime.c sdk/ime-field.c sdk/picker.c sdk/recovery.c sdk/widgets-draw.c sdk/menu-draw.c sdk/menu.h sdk/stopwatch.h | $(BUILD)
+UI_HEADERS = $(addprefix $(BUILD)/ui-,$(addsuffix .h,desktop gallery editor files files-manager settings image calculator clock timer notes calendar picker recovery widgets words menu))
+$(UI_HEADERS) &: ui-build.py ui/strings.tsv desktop.c $(wildcard desktop/*.inc) desktop/policy.h shell-ui.c gallery.c apps/editor.c apps/files.c apps/files-manager.c apps/settings.c apps/image.c apps/calculator.c apps/clock.c apps/timer.c apps/notes.c apps/calendar.c apps/words.c sdk/ime.c sdk/ime-field.c sdk/picker.c sdk/recovery.c sdk/widgets-draw.c sdk/menu-draw.c sdk/menu.h sdk/stopwatch.h | $(BUILD)
 	python3 ui-build.py $(BUILD)
-$(BUILD)/desktop.o $(BUILD)/editor.app.o $(BUILD)/files.app.o $(BUILD)/image.app.o $(BUILD)/calculator.app.o $(BUILD)/clock.app.o $(BUILD)/words.app.o $(BUILD)/picker.o $(BUILD)/recovery.o $(BUILD)/widgets-draw.o: $(UI_HEADERS)
+$(BUILD)/desktop.o $(BUILD)/editor.app.o $(BUILD)/files.app.o $(BUILD)/image.app.o $(BUILD)/calculator.app.o $(BUILD)/clock.app.o $(BUILD)/timer.app.o $(BUILD)/notes.app.o $(BUILD)/words.app.o $(BUILD)/picker.o $(BUILD)/recovery.o $(BUILD)/widgets-draw.o: $(UI_HEADERS)
 $(BUILD)/i18n.o: sdk/i18n.c sdk/i18n.h Makefile | $(BUILD)
 	$(CC) $(CFLAGS) -m32 -c $< -o $@
-$(BUILD)/desktop.elf $(BUILD)/editor.elf $(BUILD)/files.elf $(BUILD)/image.elf $(BUILD)/calculator.elf $(BUILD)/clock.elf: $(BUILD)/i18n.o
+$(BUILD)/desktop.elf $(BUILD)/editor.elf $(BUILD)/files.elf $(BUILD)/image.elf $(BUILD)/calculator.elf $(BUILD)/clock.elf $(BUILD)/timer.elf $(BUILD)/notes.elf: $(BUILD)/i18n.o
 $(BUILD)/test-image-ui: $(UI_HEADERS)
 
 $(BUILD)/video-policy.o: ../kvideo/video.c ../kvideo/video.h | $(BUILD)
@@ -310,7 +320,7 @@ $(BUILD)/menu-popup.o: sdk/menu-popup.c sdk/menu.h sdk/kgui.h $(UI_HEADERS) Make
 $(BUILD)/editor.elf $(BUILD)/image.elf $(BUILD)/files.elf $(BUILD)/words.elf: $(BUILD)/menu-popup.o
 $(BUILD)/menu-draw.o: sdk/menu-draw.c sdk/menu.h ../desktop-style.h $(UI_HEADERS) Makefile | $(BUILD)
 	$(CC) $(CFLAGS) -m32 -c $< -o $@
-$(BUILD)/calculator.elf $(BUILD)/clock.elf $(BUILD)/files.elf $(BUILD)/editor.elf $(BUILD)/image.elf $(BUILD)/words.elf: $(BUILD)/menu.o $(BUILD)/menu-draw.o $(BUILD)/widgets.o $(BUILD)/widgets-draw.o
+$(BUILD)/timer.elf $(BUILD)/notes.elf $(BUILD)/calculator.elf $(BUILD)/clock.elf $(BUILD)/files.elf $(BUILD)/editor.elf $(BUILD)/image.elf $(BUILD)/words.elf: $(BUILD)/menu.o $(BUILD)/menu-draw.o $(BUILD)/widgets.o $(BUILD)/widgets-draw.o
 $(BUILD)/test-menu: test-menu.c sdk/menu.c sdk/menu.h sdk/protocol.h sdk/stopwatch.h ../desktop-style.h | $(BUILD)
 	$(CC) -Wall -Wextra -Werror -fsanitize=address,undefined test-menu.c sdk/menu.c -o $@
 test: test-menu-run

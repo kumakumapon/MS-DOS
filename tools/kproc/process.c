@@ -1,17 +1,47 @@
 #include "process.h"
+#include "../k386/extended.h"
 static void copy(void *to,const void *from,unsigned n){unsigned char *d=to;const unsigned char *s=from;for(unsigned i=0;i<n;i++)d[i]=s[i];}
 static unsigned token(KpState *s){return s->serial==0x7fffffffu?0:++s->serial;}
 static KpProcess *find(KpState *s,unsigned value){for(unsigned i=0;i<KP_PROCESSES;i++)if(value&&s->task[i].token==value)return &s->task[i];return 0;}
 static KpFd *fd(KpProcess *p,unsigned value){for(unsigned i=0;i<KP_FDS;i++)if(value&&p->fd[i].token==value)return &p->fd[i];return 0;}
-static void collect(KpState *s){for(unsigned i=0;i<KP_PIPES;i++)if(s->pipe[i].used){unsigned refs=0;for(unsigned j=0;j<KP_PROCESSES;j++)for(unsigned k=0;k<KP_FDS;k++)refs+=s->task[j].fd[k].token&&s->task[j].fd[k].pipe==i;if(!refs)s->pipe[i]=(KpPipe){0};}}
+static void collect(KpState *s){
+ unsigned live=0;
+ for(unsigned j=0;j<KP_PROCESSES;j++)if(s->task[j].token){
+  for(unsigned k=0;k<KP_FDS;k++){
+   KpFd *f=&s->task[j].fd[k];if(f->token)live|=1u<<f->pipe;
+  }
+ }
+ for(unsigned i=0;i<KP_PIPES;i++)if(s->pipe[i].used&&!(live&(1u<<i)))s->pipe[i]=(KpPipe){0};
+}
 static void streams_close(KpState *s,KpProcess *p){for(unsigned i=0;i<KP_FDS;i++)p->fd[i]=(KpFd){0};p->in=p->out=0;collect(s);}
-static void complete(KpState *s,KpProcess *p,unsigned code,unsigned reason){p->state=KP_DONE;p->code=code;p->reason=reason;p->count=0;s->peer[p-s->task]=0;streams_close(s,p);}
-static int empty(KpState *s){for(unsigned i=4;i<KP_PROCESSES;i++)if(!s->task[i].token)return (int)i;return -11;}
+static void release_message(KpState *s,KpProcess *p){
+ s->pool[p->message[p->head]].sender=0;
+ p->head=(p->head+1)%KP_MESSAGES;p->count--;
+}
+static void complete(KpState *s,KpProcess *p,unsigned code,unsigned reason){
+ p->state=KP_DONE;p->code=code;p->reason=reason;
+ while(p->count)release_message(s,p);
+ p->peer=0;streams_close(s,p);
+}
+/* The final record is available to an independent root, even with many
+ * uncollected child results. Root identities do not depend on slot numbers. */
+static int empty(KpState *s,unsigned reserve){
+ for(unsigned i=0;i<KP_PROCESSES;i++)if(!s->task[i].token){
+  if(!reserve)return (int)i;
+  reserve--;
+ }
+ return -11;
+}
 int kp_attach(KpState *s,const KpIdentity *id){
- for(unsigned i=0;i<KP_PROCESSES;i++){KpProcess *p=&s->task[i];if(p->state==KP_RUNNING&&p->slot==id->slot&&p->generation==id->generation&&p->physical==id->physical&&p->epoch==id->epoch)return (int)p->token;}
- if(id->slot>=4)return -116;
- int i=(int)id->slot;if(s->task[i].token)return -16;unsigned t=token(s);if(!t)return -75;
- s->peer[i]=0;
+ if(id->state!=KP_RUNNING||id->slot>=K386_SLOT_LIMIT)return -116;
+ for(unsigned i=0;i<KP_PROCESSES;i++){
+  KpProcess *p=&s->task[i];if(p->state!=KP_RUNNING||p->slot!=id->slot)continue;
+  if(p->generation==id->generation&&p->physical==id->physical&&p->epoch==id->epoch)return (int)p->token;
+  /* A replaced slot requires a pump before its successor can attach. */
+  return -16;
+ }
+ int i=empty(s,0);if(i<0)return i;
+ unsigned t=token(s);if(!t)return -75;
  s->task[i]=(KpProcess){.token=t,.state=KP_RUNNING,.slot=id->slot,.generation=id->generation,.physical=id->physical,.epoch=id->epoch};return (int)t;
 }
 static int executable(const unsigned char *s,unsigned n){
@@ -37,9 +67,9 @@ int kp_request(KpState *s,unsigned caller,K32Io *r,unsigned char *data){
  switch(r->operation){
  case KP_INFO:r->token=p->token;r->offset=p->parent;r->length=p->slot;r->hash=p->generation;return 0;
  case KP_SPAWN:{
-  if(r->flags&~3u)return -22;
-  int e=executable(data,r->bytes);if(e)return e;int at=empty(s);if(at<0)return at;
-  unsigned t=token(s);if(!t)return -75;s->peer[at]=0;KpProcess *c=&s->task[at];*c=(KpProcess){.token=t,.parent=p->token,.state=KP_QUEUED,.slot=4};copy(c->command,data,r->bytes);
+  if(r->flags&~(3u|KP_EXPAND))return -22;
+  int e=executable(data,r->bytes);if(e)return e;int at=empty(s,1);if(at<0)return at;
+  unsigned t=token(s);if(!t)return -75;KpProcess *c=&s->task[at];*c=(KpProcess){.token=t,.parent=p->token,.state=KP_QUEUED,.slot=K386_SLOT_LIMIT,.expand=r->flags&KP_EXPAND};copy(c->command,data,r->bytes);
   if(r->flags&1){e=inherit(s,p,c,r->offset,0);if(e)goto fail;}
   if(r->flags&2){e=inherit(s,p,c,r->exists,1);if(e)goto fail;}
   r->token=t;return 0;
@@ -55,17 +85,27 @@ int kp_request(KpState *s,unsigned caller,K32Io *r,unsigned char *data){
   if(r->bytes||r->data)return -22;
   KpProcess *peer=find(s,r->token);
   if(r->token&&(!peer||peer->state!=KP_RUNNING||peer==p))return -116;
-  s->peer[p-s->task]=r->token;
+  p->peer=r->token;
   return 0;
  }
  case KP_SEND:{
   if(!r->bytes||r->bytes>KP_MESSAGE_BYTES)return -22;
   KpProcess *c=find(s,r->token);if(!c||c->state==KP_DONE)return -116;
-  if(c->parent!=p->token&&p->parent!=c->token&&s->peer[c-s->task]!=p->token)return -1;
+  if(c->parent!=p->token&&p->parent!=c->token&&c->peer!=p->token)return -1;
   if(c->count==KP_MESSAGES)return -11;
-  KpMessage *m=&c->message[(c->head+c->count)%KP_MESSAGES];*m=(KpMessage){.sender=p->token,.bytes=r->bytes};copy(m->data,data,r->bytes);c->count++;return 0;
+  unsigned i=0;while(i<KP_POOL&&s->pool[i].sender)i++;
+  if(i==KP_POOL)return -11;
+  KpMessage *m=&s->pool[i];m->sender=p->token;m->bytes=r->bytes;
+  copy(m->data,data,r->bytes);c->message[(c->head+c->count)%KP_MESSAGES]=i;c->count++;return 0;
  }
- case KP_RECEIVE:{if(r->bytes>KP_MESSAGE_BYTES)return -22;if(!p->count)return -11;KpMessage *m=&p->message[p->head];if(r->bytes<m->bytes)return -28;copy(data,m->data,m->bytes);r->token=m->sender;unsigned n=m->bytes;p->head=(p->head+1)%KP_MESSAGES;p->count--;return (int)n;}
+ case KP_RECEIVE:{
+  if(r->bytes>KP_MESSAGE_BYTES)return -22;
+  if(!p->count)return -11;
+  KpMessage *m=&s->pool[p->message[p->head]];
+  if(r->bytes<m->bytes)return -28;
+  copy(data,m->data,m->bytes);r->token=m->sender;
+  unsigned n=m->bytes;release_message(s,p);return (int)n;
+ }
  case KP_PIPE:{
   unsigned i=0,a=KP_FDS,b=KP_FDS;for(;i<KP_PIPES&&s->pipe[i].used;i++);if(i==KP_PIPES)return -24;
   for(unsigned j=0;j<KP_FDS;j++)if(!p->fd[j].token){if(a==KP_FDS)a=j;else{b=j;break;}}
@@ -96,17 +136,29 @@ void kp_pump(KpState *s,const KpHost *host){
   else if(id.state!=KP_RUNNING)complete(s,p,id.code,id.fault?KP_FAULT:id.state==KP_DONE?KP_CANCELLED:KP_EXIT);
  }
  /* Orphans cannot retain endpoints or kill a later generation in their slot. */
- for(unsigned pass=0;pass<KP_PROCESSES;pass++)for(unsigned i=0;i<KP_PROCESSES;i++){
-  KpProcess *p=&s->task[i];if(!p->token||!p->parent)continue;KpProcess *parent=find(s,p->parent);if(!parent||parent->state==KP_DONE||parent->cancel)p->cancel=1;
-  if(p->cancel&&p->state!=KP_DONE){
-   if(p->state==KP_RUNNING){KpIdentity id={0};if(host->inspect(host->context,p->slot,&id)&&id.generation==p->generation&&id.physical==p->physical&&id.epoch==p->epoch){if(id.state==KP_RECLAIMING)continue;if(id.state==KP_RUNNING&&host->cancel(host->context,p->slot))continue;}}
-   complete(s,p,130,KP_CANCELLED);
+ for(unsigned pass=0;pass<KP_PROCESSES;pass++){
+  int changed=0;
+  for(unsigned i=0;i<KP_PROCESSES;i++){
+   KpProcess *p=&s->task[i];if(!p->token||!p->parent)continue;
+   KpProcess *parent=find(s,p->parent);
+   if(!p->cancel&&(!parent||parent->state==KP_DONE||parent->cancel)){p->cancel=1;changed=1;}
+   if(!p->cancel||p->state==KP_DONE)continue;
+   if(p->state==KP_RUNNING){
+    KpIdentity id={0};
+    if(host->inspect(host->context,p->slot,&id)&&id.generation==p->generation&&id.physical==p->physical&&id.epoch==p->epoch){
+     if(id.state==KP_RECLAIMING)continue;
+     if(id.state==KP_RUNNING&&host->cancel(host->context,p->slot))continue;
+    }
+   }
+   complete(s,p,130,KP_CANCELLED);changed=1;
   }
+  if(!changed)break;
  }
  for(unsigned i=0;i<KP_PROCESSES;i++){KpProcess *p=&s->task[i];if(p->state==KP_DONE&&(!p->parent||!find(s,p->parent)||(find(s,p->parent)->state==KP_DONE||find(s,p->parent)->cancel)))*p=(KpProcess){0};}
  /* At most one DOS launch per pump. Never recurse through the host syscall. */
  for(unsigned i=0;i<KP_PROCESSES;i++)if(s->task[i].state==KP_QUEUED){
-  KpProcess *p=&s->task[i];KpIdentity id={0};int e=host->launch(host->context,p->command,(p->in?1u:0u)|(p->out?2u:0u),&id);
+  KpProcess *p=&s->task[i];KpIdentity id={0};int e=host->launch(host->context,p->command,(p->in?1u:0u)|(p->out?2u:0u)|p->expand,&id);
+  if(e==KP_NEED_SLOT)break; /* GUI allocates matching host and client pages outside the callback. */
   if(e)complete(s,p,(unsigned)-e,KP_START_FAILED);
   else{p->state=KP_RUNNING;p->slot=id.slot;p->generation=id.generation;p->physical=id.physical;p->epoch=id.epoch;}break;
  }

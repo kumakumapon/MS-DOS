@@ -173,22 +173,24 @@ $(BUILD)/test-resources4: resources4-test.c ../k386/resources.c ../k386/resource
 $(BUILD)/services-dos.host.o $(BUILD)/services-dos.o: ../kproc/process.h
 
 $(BUILD)/tool.ext.elf: $(BUILD)/tool.ext.o $(BUILD)/io.app.o $(BUILD)/libc.app.o $(BUILD)/crt1.o sdk/app.ld
-	ld -m elf_i386 -T sdk/app.ld $(filter %.o,$^) -o $@
-$(BUILD)/KTOOL32.EXE: $(BUILD)/tool.ext.elf package.py
-	python3 package.py $< $@ --abi 258 --features 783 --process --compact --stack-bytes 16384
+	ld -m elf_i386 --gc-sections -T sdk/app.ld $(filter %.o,$^) -o $@
+# A pipeline retains all blocking stages. Back only their reachable heap,
+# leaving the loader to account for code, static buffers and stacks.
+$(BUILD)/KTOOL32.EXE: $(BUILD)/tool.ext.elf package.py Makefile
+	python3 package.py $< $@ --abi 258 --features 783 --process --compact --stack-bytes 16384 --heap-budget 65536
 $(BUILD)/process-test.ext.elf: $(BUILD)/process-test.ext.o $(BUILD)/io.app.o $(BUILD)/libc.app.o $(BUILD)/crt1.o sdk/app.ld
-	ld -m elf_i386 -T sdk/app.ld $(filter %.o,$^) -o $@
-$(BUILD)/PROCTEST.EXE: $(BUILD)/process-test.ext.elf package.py
-	python3 package.py $< $@ --abi 258 --features 783 --process --compact --stack-bytes 16384
+	ld -m elf_i386 --gc-sections -T sdk/app.ld $(filter %.o,$^) -o $@
+$(BUILD)/PROCTEST.EXE: $(BUILD)/process-test.ext.elf package.py Makefile
+	python3 package.py $< $@ --abi 258 --features 783 --process --compact --stack-bytes 16384 --heap-budget 65536
 apps: $(BUILD)/KTOOL32.EXE $(BUILD)/PROCTEST.EXE
 $(BUILD)/tool.ext.o $(BUILD)/process-test.ext.o $(BUILD)/io.app.o: sdk/process.h ../kproc/process.h
 
 $(BUILD)/shell-parse.app.o: ../kproc/shell.c ../kproc/shell.h | $(BUILD)
 	$(CC) -m32 $(CFLAGS) -c $< -o $@
 $(BUILD)/shell.ext.elf: $(BUILD)/shell.ext.o $(BUILD)/shell-parse.app.o $(BUILD)/io.app.o $(BUILD)/libc.app.o $(BUILD)/crt1.o sdk/app.ld
-	ld -m elf_i386 -T sdk/app.ld $(filter %.o,$^) -o $@
-$(BUILD)/KSH32.EXE: $(BUILD)/shell.ext.elf package.py
-	python3 package.py $< $@ --abi 258 --features 783 --process --compact --stack-bytes 16384 --min-heap 65536
+	ld -m elf_i386 --gc-sections -T sdk/app.ld $(filter %.o,$^) -o $@
+$(BUILD)/KSH32.EXE: $(BUILD)/shell.ext.elf package.py Makefile
+	python3 package.py $< $@ --abi 258 --features 783 --process --compact --stack-bytes 16384 --heap-budget 65536 --min-heap 65536
 apps: $(BUILD)/KSH32.EXE
 $(BUILD)/shell.ext.o: sdk/process.h ../kproc/shell.h
 

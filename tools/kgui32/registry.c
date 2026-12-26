@@ -4,10 +4,35 @@
 _Static_assert(sizeof(ShellApp)==68,"KGA1 record");
 _Static_assert(ACT_OPEN_WITH-ACT_CALCULATOR==SHELL_APP_LIMIT,"persistent app slots");
 static ShellApp installed[SHELL_APP_LIMIT];
-static unsigned count;
+static unsigned count,packages;
+static const ShellApp optional[PKG_COUNT]={
+ {ACT_CALCULATOR+PKG_FIRST,1,0,0,"Timer","\x83\x5e\x83\x43\x83\x7d\x81\x5b","KGTIMER.EXE"},
+ {ACT_CALCULATOR+PKG_FIRST+1,10,0,0,"Quick Notes","\x83\x4e\x83\x43\x83\x62\x83\x4e\x83\x81\x83\x82","KGNOTES.EXE"}
+};
+const ShellApp *registry_package(unsigned i){return i<PKG_COUNT?optional+i:0;}
+int registry_available(unsigned index){
+ if(index>=PKG_COUNT||registry_count()>PKG_FIRST+index)return 0;
+ const char *name=optional[index].command;
+ for(unsigned i=0;i<registry_count();i++){
+  const char *cmd=registry_at(i)->command;
+  unsigned j=0;while(name[j]&&name[j]==cmd[j])j++;
+  if(!name[j]&&!cmd[j])return 0;
+ }
+ return 1;
+}
+void registry_packages(unsigned mask){packages=mask;}
+const ShellApp *registry_nth(unsigned index){
+ for(unsigned i=0;i<SHELL_APP_LIMIT;i++){
+  const ShellApp *app=registry_at(i);
+  if(app&&!index--)return app;
+ }
+ return 0;
+}
 unsigned registry_count(void){return count?count:sizeof defaults/sizeof *defaults;}
 const ShellApp *registry_at(unsigned i){
- return i<registry_count()?(count?installed:defaults)+i:0;
+ if(i<registry_count())return (count?installed:defaults)+i;
+ if(i>=PKG_FIRST&&i<SHELL_APP_LIMIT&&(packages&(1u<<(i-PKG_FIRST))))return registry_package(i-PKG_FIRST);
+ return 0;
 }
 const ShellApp *shell_app(int action){return registry_at((unsigned)action-ACT_CALCULATOR);}
 const ShellApp *registry_handler(unsigned bitmap,unsigned index){
@@ -38,7 +63,7 @@ static int valid(const ShellApp *app,unsigned i){
 }
 /* Startup only. A malformed file never publishes a partial catalog. */
 int registry_install(const unsigned char *data,unsigned size){
- count=0;
+ count=packages=0;
  if(!data||size>REGISTRY_MAX||size<8+11*sizeof(ShellApp)||(size-8)%sizeof(ShellApp))return -22;
  unsigned hash=2166136261u;
  for(unsigned j=0;j<size-4;j++)hash=(hash^data[j])*16777619u;

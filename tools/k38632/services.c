@@ -40,6 +40,17 @@ int k32_filename(const char *in,unsigned n,char out[16]){
  if((base[0]=='C'&&base[1]=='O'&&base[2]=='M')||(base[0]=='L'&&base[1]=='P'&&base[2]=='T'))if(base[3]>='1'&&base[3]<='9'&&!base[4])return 0;
  return 1;
 }
+/* These reserved names identify package owners even when the user typed
+ * a long drive-qualified path, or used a different case in the shell. */
+const char *k32_package_name(const char *path){
+ const char *name=path;
+ for(;*path;path++)if(*path==':'||*path=='\\'||*path=='/')name=path+1;
+ char canonical[16];
+ if(!k32_filename(name,path-name,canonical))return 0;
+ if(same(canonical+3,"KGTIMER.EXE"))return "KGTIMER.EXE";
+ if(same(canonical+3,"KGNOTES.EXE"))return "KGNOTES.EXE";
+ return 0;
+}
 void k32_heap_init(K32Heap *h,u32 base,u32 limit){*h=(K32Heap){.base=base,.limit=limit};}
 int k32_heap_find(K32Heap *h,u32 bytes,unsigned *slot,u32 *address,u32 *pages){
  if(!bytes||bytes>0x400000)return -22;

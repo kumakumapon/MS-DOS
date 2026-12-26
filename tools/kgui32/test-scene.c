@@ -635,7 +635,33 @@ static void memory_pressure(void){
  status.free_kib=status.largest_kib=~0u;
  assert(shell_block_share(&status)==~0u&&shell_app_room(&status,8,1,2)==~0u);
 }
+static void packages(void){
+ Scene s;scene_init(&s,640,400);
+ assert(registry_available(0)&&registry_available(1)&&!registry_available(2));
+ registry_packages(3);
+ const ShellApp *notes=registry_package(1);
+ assert(registry_nth(11)==registry_package(0)&&registry_nth(12)==notes);
+ shell_record_launch(&s,notes->action);s.app_pins=1u<<(PKG_FIRST+1);
+ registry_packages(2);
+ assert(!registry_at(PKG_FIRST)&&registry_nth(11)==notes&&!registry_nth(12));
+ assert(shell_pinned(&s,notes->action)&&s.history.app_recent[0]==PKG_FIRST+1);
+ shell_restore_settings(&s,shell_settings(&s));assert(shell_pinned(&s,notes->action));
+ shell_search(&s);assert(shell_item(&s,0)==notes->action);
+ s.package[0]=2;s.package[1]=3;
+ shell_packages(&s);
+ GuiEvent enter={.key=13},up={.key=256};
+ assert(shell_key(&s,&enter)==ACT_NOTICE_INPUT&&s.shell_selected==2);
+ assert(shell_key(&s,&enter)==ACT_NOTICE_INPUT&&s.shell_page==SHELL_PACKAGES);
+ shell_key(&s,&enter);shell_key(&s,&up);
+ assert(!s.shell_selected&&shell_key(&s,&enter)==ACT_PACKAGE_CHANGE&&s.package_operation==1);
+ s.shell_selected=1;shell_key(&s,&enter);shell_key(&s,&up);
+ assert(shell_key(&s,&enter)==ACT_PACKAGE_CHANGE&&s.package_operation==3);
+ s.package[1]=6;s.shell_selected=1;shell_key(&s,&enter);shell_key(&s,&up);
+ assert(shell_key(&s,&enter)==ACT_PACKAGE_CHANGE&&s.package_operation==4);
+ registry_packages(0);
+}
 int main(void){
+ packages();
  memory_pressure();
  workspaces(640,400);workspaces(800,600);meter_samples();drag_layout(640,400);drag_layout(800,600);
  many_tasks(640,400);many_tasks(800,600);task_manager();centers();

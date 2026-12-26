@@ -71,6 +71,7 @@ class ElfValidation(unittest.TestCase):
         for name in ('KTOOL32','KSH32','PROCTEST'):
             data=(ROOT/f'build/{name}.EXE').read_bytes();self.assertNotEqual(parse(data)[0],0)
             error,p=parse(data,host);self.assertEqual(error,0);self.assertEqual((p.abi,p.features),(258,783))
+            self.assertEqual(p.heap_budget,65536,name)
             changed=bytearray(data);struct.pack_into('<I',changed,92,527);self.assertNotEqual(parse(changed,host)[0],0)
         path=ROOT.parent/'kproc/build';syms={x.split()[2]:int(x.split()[0],16) for x in subprocess.check_output(['nm','-n',str(path/'driver.elf')],text=True).splitlines() if len(x.split())==3}
         self.assertLess(syms['__bss_end'],0x4000);self.assertEqual(syms['__mz_sp'],0x5ff0)

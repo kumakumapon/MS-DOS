@@ -12,7 +12,7 @@
 #define KG_SHARED_TEXT "KGTEXT.TXT"
 #define KG_SHARED_TEXT_MAX 1024u
 enum {K32_IO_STAT=1,K32_IO_OPEN,K32_IO_READ,K32_IO_SEEK,K32_IO_CLOSE,
- K32_IO_BEGIN,K32_IO_WRITE,K32_IO_COMMIT,K32_IO_ABORT,K32_IO_RECOVER,K32_IO_FS};
+ K32_IO_BEGIN,K32_IO_WRITE,K32_IO_COMMIT,K32_IO_ABORT,K32_IO_RECOVER,K32_IO_FS,K32_IO_PACKAGE};
 typedef struct {
  unsigned version,size,operation,flags;char name[16];
  unsigned token,data,bytes,offset,exists,length,hash,reserved;

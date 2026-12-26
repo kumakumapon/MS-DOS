@@ -20,6 +20,7 @@ typedef struct {u16 first,pages;} K32Allocation;
 typedef struct {u32 base,limit;K32Allocation block[K32_ALLOCS];} K32Heap;
 int k32_app_open(const char *path);
 int k32_arguments(const u8 *tail,unsigned n,K32Args *out);
+const char *k32_package_name(const char *);
 int k32_filename(const char *in,unsigned n,char out[16]);
 void k32_heap_init(K32Heap *h,u32 base,u32 limit);
 int loader_span(u32 at,u32 n,u32 *physical);
