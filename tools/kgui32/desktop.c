@@ -31,9 +31,11 @@ typedef struct {u32 magic,version,frames,events,mx,my,x0,y0,x1,y1,active,drag,pr
  u32 layers_magic,layers,layers_stride,layers_capacity,primary_frames,layer_focus;
  u32 cache_magic,cache_bytes,cache_hits,cache_builds,cache_evictions,cursor_updates,scene_paints;
  u32 memory_magic,xms_free_kib,xms_largest_kib,dos_largest_kib,estimated_apps;
+ u32 background_magic,snapshot_full,snapshot_reused,background_reused,background_damage_skipped;
 } GuiState;
 _Static_assert(__builtin_offsetof(GuiState,memory_magic)==328,"memory debugger ABI");
-volatile GuiState gui_state __attribute__((used,section(".data.gui_state")))={.magic=0x3147554b,.version=1,.terminal_magic=0x3254474b};
+_Static_assert(__builtin_offsetof(GuiState,background_magic)==348,"background debugger ABI");
+volatile GuiState gui_state __attribute__((used,section(".data.gui_state")))={.magic=0x3147554b,.version=1,.terminal_magic=0x3254474b,.background_magic=0x3142474b};
 static GuiInfo info;static Scene scene;static u8 font[95*16];
 static WindowLayout layout,exit_layout;
 static unsigned resume_launch;
@@ -375,7 +377,9 @@ static void refresh(void){
    for(int i=0;i<16;i++)if(v->program[i]!=views[id].program[i])changed=1;
    if(changed)scene_window_damage(&scene,id+2,w->r);
    int cols=(w->r.w-16)/cell,rows=(w->r.h-104)/line;
-   for(int row=0;row<rows;row++){
+   /* A graphical window never paints the text grid. The session snapshot
+    * is still kept current for ownership, task accounting and fallback. */
+   if(!v->kind||!scene.task[id].graphical||!clients[id].token)for(int row=0;row<rows;row++){
     int r=row+scene.task[id].scroll_y;if(r>=25)break;
     int dirty=(v->row==(u32)r||views[id].row==(u32)r)&&(v->row!=views[id].row||v->column!=views[id].column);
     for(int col=0;col<cols&&col+scene.task[id].scroll_x<80;col++){
@@ -424,8 +428,26 @@ static int receive_surface(unsigned id,unsigned secondary){
  return e;
 }
 static void refresh_graphical(unsigned id){
- client_io=(KgRequest){.version=1,.size=sizeof client_io,.slot=id};
- if(k32_call(GUI_CLIENT_VIEW,(u32)&client_io,sizeof client_io))return;
+ /* V2 asks about the exact cached owner and revision using only the
+  * request prefix. A positive reply carries IME + 1, which can change
+  * independently of drawing. V1 loaders always return a complete view. */
+ static unsigned legacy;
+ client_io.version=legacy?1:2;client_io.size=sizeof client_io;client_io.slot=id;
+ client_io.generation=clients[id].generation;client_io.revision=clients[id].revision;
+ client_io.token=views[id].owned&&views[id].generation==clients[id].generation?clients[id].token:0;
+ int result=k32_call(GUI_CLIENT_VIEW,(u32)&client_io,sizeof client_io);
+ if(result==-22&&!legacy){
+  legacy=1;client_io.version=1;
+  result=k32_call(GUI_CLIENT_VIEW,(u32)&client_io,sizeof client_io);
+ }
+ if(result<0)return;
+ if(result){
+  gui_state.snapshot_reused++;
+  if(id+2!=(unsigned)scene.active)gui_state.background_reused++;
+  clients[id].event.x=result-1;
+  return;
+ }
+ gui_state.snapshot_full++;
  /* The scheduler can run between the session and client snapshots. A
   * future owner must not consume the registration edge of this snapshot. */
  if(client_io.token&&(!views[id].owned||client_io.generation!=views[id].generation))return;
@@ -437,7 +459,7 @@ static void refresh_graphical(unsigned id){
   if(e)tasks[id].error=e;
   else if(client_io.operation!=KG_SURFACE_UPLOAD||(image->valid&&image->uploaded==image->width*image->height*2)){
    invalidate_owner(id);scene_window_damage(&scene,id+2,scene.window[id+2].r);
-   for(unsigned i=0;i<child_capacity;i++)if(children[i].id&&children[i].owner==id)scene_damage(&scene,children[i].bounds);
+   for(unsigned i=0;i<child_capacity;i++)if(children[i].id&&children[i].owner==id)scene_window_damage(&scene,id+2,children[i].bounds);
   }
   return;
  }
@@ -471,9 +493,11 @@ static void refresh_graphical(unsigned id){
   scene_damage(&scene,w->r);
  }
  if(exit_pending&&clients[id].event.key!=client_io.event.key)exit_pending=0;
- if(!client_io.operation&&clients[id].token==client_io.token&&clients[id].generation==client_io.generation&&client_io.token){clients[id].event=client_io.event;return;}
+ if(!client_io.operation&&clients[id].token==client_io.token&&clients[id].generation==client_io.generation&&client_io.token){
+  clients[id].event=client_io.event;clients[id].revision=client_io.revision;return;
+ }
  if(clients[id].revision!=client_io.revision||clients[id].generation!=client_io.generation||clients[id].token!=client_io.token){
-  if(yes&&scene.window[id+2].open&&!scene.window[id+2].hidden)scene_window_damage(&scene,id+2,scene.window[id+2].r);
+  if(yes)scene_window_damage(&scene,id+2,scene.window[id+2].r);
   if(client_io.operation==KG_FRAME&&primary_frames[id].front){
    k32_free(primary_frames[id].front);primary_frames[id].front=0;primary_frames[id].bytes=0;
   }

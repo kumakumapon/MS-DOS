@@ -1,5 +1,8 @@
 /* Single-owner services. All calls here occur with the caller CR3 and real mode. */
 #include "services.h"
+#if defined(K32_HOST) && !defined(K32_GUI)
+#include "host.h"
+#endif
 #include "directory.h"
 #include "workspace.h"
 #include "io.h"
@@ -151,6 +154,11 @@ int services_key(unsigned k){
  keys[(key_head+key_count++)%64]=(u16)k;put(872,key_count);return 0;
 }
 static u32 paused_wait K32_STATE;
+#ifndef K32_GUI
+K32Wait services_wake(void){
+ return host_wait_window(wait_start,wait_ticks,wait_mask,key_count,escape_pending);
+}
+#endif
 void services_pause(void){paused_wait=(ticks()-wait_start)&0xffffff;if(paused_wait>wait_ticks)paused_wait=wait_ticks;}
 void services_resume(void){wait_ticks-=paused_wait;wait_start=ticks();}
 #endif

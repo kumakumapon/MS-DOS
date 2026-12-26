@@ -16,7 +16,8 @@ static void sync_children(void){
  for(unsigned i=0;i<child_capacity;i++)if(children[i].id){
   ChildWindow *w=&children[i];
   Rect next=locate_child(w);
-  if(!same_rect(w->bounds,next)||layers_active!=scene.active){
+  int root=(int)w->owner+2;
+  if(!same_rect(w->bounds,next)||(layers_active!=scene.active&&(layers_active==root||scene.active==root))){
    scene_damage(&scene,child_damage(w->bounds));w->bounds=next;
    scene_damage(&scene,child_damage(next));
   }
@@ -143,7 +144,7 @@ static int window_request(unsigned owner,const KgV2Header *r,unsigned bytes){
  int e=frame_request(f,r,data,bytes);
  if(!e&&r->op==KG_DRAW_COMMIT){
   canvas_cache[w?OWNER_CAPACITY+(unsigned)(w-children):owner].dirty=1;
-  if(w)scene_damage(&scene,child_damage(w->bounds));
+  if(w)scene_window_damage(&scene,owner+2,child_damage(w->bounds));
   else scene_window_damage(&scene,owner+2,scene.window[owner+2].r);
  }
  return e;

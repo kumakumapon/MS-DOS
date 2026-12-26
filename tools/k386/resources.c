@@ -50,9 +50,18 @@ void resource_init(void){
     yield_owner=0;
 #endif
 }
-/* Smooth weighted round robin. Blocked tasks never accumulate credits. */
 #ifdef K32_HOST
-int resource_pick(const k8 *ready){
+/* Return zero on malformed keys. Existing clients use 0..8 without a hint. */
+unsigned resource_slices(unsigned key,unsigned dynamic,unsigned capacity,unsigned *focus){
+    *focus=K386_SLOT_LIMIT;
+    if(key<=8)return key?key:1;
+    unsigned id=(key>>4)&255,slices=key&15;
+    if(!dynamic||(key&~0xfffu)!=K386_SCHEDULE_FOCUS||id>=capacity||!slices||slices>8)return 0;
+    *focus=id;
+    return slices;
+}
+/* Smooth weighted round robin. Blocked tasks never accumulate credits. */
+int resource_pick_hint(const k8 *ready,unsigned focus){
     /* An overrun yields one dispatch when another owner is ready.
      * Never idle a single runnable owner or accumulate blocked credit. */
     int best=0;unsigned skip=0;
@@ -74,6 +83,9 @@ int resource_pick(unsigned runnable){
             continue;
         }
         unsigned weight=1u<<u->priority;
+        /* Keep explicit low/high weights and all existing credits on a
+         * focus change. Only the current normal task gets a 3:2 share. */
+        if(id==focus&&u->priority==K386_NORMAL)weight++;
         total+=weight;*current+=weight;
         if(chosen<0||*current>best){chosen=id;best=*current;}
         resource_store(id);

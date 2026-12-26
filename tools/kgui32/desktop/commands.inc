@@ -175,6 +175,15 @@ static void action(int act){
  int new_dos=act==ACT_MORE_DOS;
  if(act==ACT_NOTICE_INPUT)return;
  if(act==ACT_RECLAIM){refresh();reclaim();return;}
+ if(act==ACT_TASK_RECOVER){
+  refresh();
+  if(id>=(unsigned)scene.slots||scene.task[id].task_generation!=scene.task_expected||views[id].state!=4)return;
+  int e=session_command(id,GS_RECOVER,0);
+  scene.action_result=tasks[id].error=e;
+  if(e)scene_notice_set(&scene,e==-2?GN_APP_MISSING:e==-8?GN_NO_MEMORY:GN_START_FAILED);
+  else {tasks[id].editing=tasks[id].resume=0;scene_focus(&scene,id+2);}
+  refresh();return;
+ }
  if(act==ACT_MORE_DOS){
   refresh();
   unsigned n=scene.dynamic?scene.dynamic:(unsigned)scene.slots;

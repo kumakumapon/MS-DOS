@@ -4,7 +4,28 @@
 #include "document.h"
 static KgRequest request;static KgClient client;static u32 serial;
 static void open_window(void){request=(KgRequest){.version=1,.size=sizeof request,.operation=KG_OPEN,.width=328,.height=200};strcpy(request.title,"Application");}
+static void snapshots(void){
+ KgClient c={.generation=7,.token=18,.revision=9,.input_flags=KG_INPUT_CLOSE};
+ KgViewKey key={.version=1,.generation=7,.token=18,.revision=9};
+ assert(!kg_view_reuse(&c,&key,c.token)); /* old desktop expects the full reply */
+ key.version=2;assert(kg_view_reuse(&c,&key,c.token)==1);
+ assert(!kg_view_reuse(&c,&key,0)); /* lost ownership */
+ key.generation--;assert(!kg_view_reuse(&c,&key,c.token));key.generation++;
+ key.token--;assert(!kg_view_reuse(&c,&key,c.token));key.token++;
+ c.surface.pending=9;assert(!kg_view_reuse(&c,&key,c.token));c.surface.pending=0;
+ c.extra_surface.pending=9;assert(!kg_view_reuse(&c,&key,c.token));c.extra_surface.pending=0;
+ KgRequest r={.version=1,.size=sizeof r,.token=c.token,.operation=KG_IME_REPORT,.count=KG_IME_ROMAJI};
+ assert(!kg_policy(&c,&r,c.generation,&serial,640,400));
+ assert(kg_view_reuse(&c,&key,c.token)==1+KG_IME_ROMAJI);
+ r.operation=KG_CANCEL_CLOSE;assert(!kg_policy(&c,&r,c.generation,&serial,640,400));
+ assert(!kg_view_reuse(&c,&key,c.token));
+ key.revision=c.revision;r.operation=KG_FRAME;r.count=0;
+ assert(!kg_policy(&c,&r,c.generation,&serial,640,400)&&!kg_view_reuse(&c,&key,c.token));
+ key.revision=c.revision;r.operation=KG_CLOSE;
+ assert(!kg_policy(&c,&r,c.generation,&serial,640,400)&&!kg_view_reuse(&c,&key,c.token));
+}
 int main(void){
+ snapshots();
  open_window();assert(kg_policy(&client,&request,7,&serial,640,400)==1);assert(client.width==344&&client.height==200&&client.generation==7);
  assert(kg_policy(&client,&request,7,&serial,640,400)==-16);
  request.operation=KG_FRAME;request.count=1;request.draw[0]=(KgDraw){.op=KG_RECT,.w=344,.h=200,.color=0xffffff};

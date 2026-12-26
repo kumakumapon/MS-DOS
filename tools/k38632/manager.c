@@ -118,7 +118,14 @@ static void pm_event(unsigned id,unsigned previous){
  else if(state==K386_ENDED)event(id,record_value(id,68)==65?K386_EVENT_INTERRUPT:K386_EVENT_EXIT,record_value(id,68)==65?K386_REASON_INTERRUPT:K386_REASON_EXIT);
 }
 static int control(unsigned id,unsigned pm,unsigned v86){return kind(id)==K32_PM32?host_operate(id,pm):legacy(v86,id,0,0);}
-static void limit(unsigned id){unsigned s=viewword(id,0);if((s==K386_RUNNING||s==K386_WAITING)&&resource_exhausted(id)){control(id,K32_HOST_STOP,K386_STOP);usage(id);event(id,K386_EVENT_LIMIT,K386_REASON_LIMIT);}}
+static unsigned limit(unsigned id){
+ unsigned s=viewword(id,0);
+ if((s==K386_RUNNING||s==K386_WAITING)&&resource_exhausted(id)){
+  control(id,K32_HOST_STOP,K386_STOP);usage(id);event(id,K386_EVENT_LIMIT,K386_REASON_LIMIT);
+  return K386_STOPPED;
+ }
+ return s;
+}
 static void adopt(void){
  for(unsigned id=0;id<k32_extended.capacity;id++){
   if(host_slots[id].state&&k32_extended.kind[id]!=K32_PM32){k32_extended.kind[id]=K32_PM32;resource_begin(id);pointers(id);usage(id);event(id,K386_EVENT_START,K386_REASON_NONE);}
@@ -163,18 +170,22 @@ static int create(unsigned id,const char *path){
  if(id>=4){resource_usage(id)->reserved=!pm;resource_store(id);}
  pointers(id);usage(id);event(id,K386_EVENT_START,K386_REASON_NONE);return 0;
 }
-static void poll(unsigned id){
- if(viewword(id,0)!=K386_WAITING)return;
- if(kind(id)==K32_PM32){host_operate(id,K32_HOST_POLL);usage(id);pm_event(id,K386_WAITING);}
- else legacy(K386_POLL,id,0,0);
+static unsigned poll(unsigned id,unsigned state){
+ if(state!=K386_WAITING)return state;
+ if(kind(id)==K32_PM32){
+  host_operate(id,K32_HOST_POLL);state=viewword(id,0);
+  if(state!=K386_WAITING){usage(id);pm_event(id,K386_WAITING);}
+  return state;
+ }
+ legacy(K386_POLL,id,0,0);
+ return viewword(id,0);
 }
-static void step(unsigned id){
- limit(id);poll(id);
- unsigned state=viewword(id,0);if(state!=K386_RUNNING)return;
+static unsigned step_ready(unsigned id){
  u32 start=ticks(),seq=old_sequence();unsigned pm=kind(id)==K32_PM32;
- if(pm){if(state==K386_WAITING)return;host_operate(id,K32_HOST_STEP);}else legacy(K386_STEP,id,0,0);
+ if(pm)host_operate(id,K32_HOST_STEP);else legacy(K386_STEP,id,0,0);
  resource_charge(id,(ticks()-start)&0xffffff);usage(id);
- if(pm)pm_event(id,state);else old_events(id,seq);limit(id);
+ if(pm)pm_event(id,K386_RUNNING);else old_events(id,seq);
+ return limit(id);
 }
 void manager_init(unsigned segment){
  ds_segment=segment;unsigned a=0xd386,b=0,di;u16 seg;
@@ -200,15 +211,19 @@ void manager_dispatch(unsigned dynamic){
  if(!k32_extended.ready||id>=capacity){k32_extended.error=87;return;}
  switch(k32_extended.command){
  case K386_CREATE:k32_extended.error=create(id,k32_extended.path);break;
- case K386_STEP:step(id);break;
- case K386_POLL:poll(id);break;
+ case K386_STEP:if(poll(id,limit(id))==K386_RUNNING)step_ready(id);break;
+ case K386_POLL:poll(id,viewword(id,0));break;
  case K386_SCHEDULE:{
-  if(k32_extended.key>8){k32_extended.error=87;break;}unsigned slices=k32_extended.key?k32_extended.key:1;u32 start=ticks();
+  unsigned focus,slices=resource_slices(k32_extended.key,dynamic,capacity,&focus);
+  if(!slices){k32_extended.error=87;break;}
+  u32 start=ticks();u8 runnable[K386_SLOT_LIMIT]={0};
   for(unsigned n=0;n<slices;n++){
-   u8 runnable[K386_SLOT_LIMIT]={0};
-   for(unsigned i=0;i<capacity;i++){limit(i);poll(i);unsigned s=viewword(i,0);runnable[i]=s==K386_RUNNING;}
-   int chosen=resource_pick(runnable);k32_extended.session=chosen<0?65535:chosen;if(chosen<0)break;
-   step(chosen);if(((ticks()-start)&0xffffff)>=3072)break;
+   /* D39D dispatch is serialized. Only the chosen owner can change state
+    * until the next batch. Recheck its budget after every single slice. */
+   if(!n||!dynamic)for(unsigned i=0;i<capacity;i++)runnable[i]=poll(i,limit(i))==K386_RUNNING;
+   int chosen=resource_pick_hint(runnable,focus);k32_extended.session=chosen<0?65535:chosen;if(chosen<0)break;
+   runnable[chosen]=step_ready(chosen)==K386_RUNNING;
+   if(((ticks()-start)&0xffffff)>=3072)break;
   }break;}
  case K386_KEY:{unsigned before=viewword(id,0);if(kind(id)==K32_PM32){host_key=k32_extended.key;k32_extended.error=host_operate(id,K32_HOST_KEY);usage(id);pm_event(id,before);}else k32_extended.error=legacy(K386_KEY,id,k32_extended.key,0);break;}
  case K386_STOP:k32_extended.error=control(id,K32_HOST_STOP,K386_STOP);usage(id);event(id,K386_EVENT_PAUSE,K386_REASON_PAUSE);break;

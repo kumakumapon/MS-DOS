@@ -218,14 +218,18 @@ done:
  if(p.result<0)kg_producer.rejected++;
  mem_copy(kg_sender_segment,kg_sender_offset,self,(unsigned)&p,sizeof p);
 }
-int kg_clients_snapshot(u32 pointer,unsigned bytes){
+/* Keep the v2 prefix off the large real-mode dispatch frame. */
+__attribute__((noinline)) int kg_clients_snapshot(u32 pointer,unsigned bytes){
  if(bytes!=sizeof(KgRequest))return -22;
- u32 h[4];int e=gui_copy(pointer,h,sizeof h,0);if(e)return e;
- if(h[0]!=1||h[1]!=bytes||h[3]>=k386_capacity())return -22;
- unsigned id=h[3];load(id);KgClient *c=&client;KgRequest *r=(KgRequest *)loader_buffer;
- if(client_page[id]&&c->token&&kg_owned(id)&&kg_generation(id)==c->generation)mem_copy(self,(unsigned)r,client_page[id],0,sizeof *r);
+ KgViewKey key;int e=gui_copy(pointer,&key,sizeof key,0);if(e)return e;
+ if((key.version!=1&&key.version!=2)||key.size!=bytes||key.slot>=k386_capacity())return -22;
+ unsigned id=key.slot;load(id);KgClient *c=&client;KgRequest *r=(KgRequest *)loader_buffer;
+ Claim owner=claim(id);
+ u32 token=owner.owner&&owner.generation==c->generation?c->token:0;
+ int reused=kg_view_reuse(c,&key,token);if(reused)return reused;
+ if(token)mem_copy(self,(unsigned)r,client_page[id],0,sizeof *r);
  else {*r=(KgRequest){0};}
- r->version=1;r->size=sizeof *r;r->slot=id;r->generation=c->generation;r->token=kg_owned(id)&&kg_generation(id)==c->generation?c->token:0;
+ r->version=1;r->size=sizeof *r;r->slot=id;r->generation=c->generation;r->token=token;
  r->revision=c->revision;r->width=c->width;r->height=c->height;r->event.control=c->input_flags;r->event.key=c->cancelled;r->event.x=r->token?c->ime:0;
  if(kg_surface_operation(r->operation)){
   KgSurface *s=kg_surface_word(r,16)?&c->extra_surface:&c->surface;
