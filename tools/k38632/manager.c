@@ -11,7 +11,7 @@ void manager_publish(void);
 K32Manager k32_manager={.signature={'K','3','2','M','U','X','0','1'},.version=1,.size=sizeof(K32Manager)};
 K32Manager4 k32_extended={.signature={'K','3','2','M','U','X','0','2'},.version=2,.size=sizeof(K32Manager4),.capacity=2,.profile=16};
 K386Directory k32_directory={.signature={'K','3','2','M','U','X','0','3'},.version=3,.size=sizeof(K386Directory),.limit=K386_SLOT_LIMIT};
-static u16 directory_segment,mixed_base;
+static u16 directory_segment,directory_reserved,mixed_base;
 static unsigned ds_segment,legacy_segment,legacy_offset,resource_segment,resource_offset;
 static unsigned extension_segment,extension_offset;
 u32 manager_generation(unsigned id){return id<resource_slots?resource_usage(id)->generation:0;}
@@ -256,7 +256,7 @@ int manager_capacity(unsigned key){
   int e=host_bank_start();if(e){mem_free(seg);return e;}
   directory_segment=seg;k32_directory.entries=(u32)seg*16;
   k32_directory.legacy=(u32)ds_segment*16+(unsigned)&k32_extended;
-  k32_directory.capacity=mixed_base=k32_extended.capacity;
+  directory_reserved=k32_directory.capacity=mixed_base=k32_extended.capacity;
   k32_extended.directory=(unsigned)&k32_directory;
   for(unsigned id=0;id<k32_directory.capacity;id++)pointers(id);
   return 0;
@@ -313,10 +313,10 @@ int manager_capacity(unsigned key){
   if(key==K386_CAPACITY_GROW){
    unsigned id=k32_directory.capacity;
    if(id>=k32_directory.limit)return 8;
-   /* At powers of two, stage a larger directory. Never publish a
+   /* Reuse the allocation after trimming. Grow only when full. Never publish a
     * partially populated table or change a PID on allocation failure. */
    unsigned seg=0;
-   if(!(id&(id-1))){
+   if(id==directory_reserved){
     unsigned bytes=id*sizeof(K386SlotRef);
     seg=mem_alloc(bytes*2);if(!seg)return 8;
     mem_copy(seg,0,directory_segment,0,bytes);
@@ -324,7 +324,7 @@ int manager_capacity(unsigned key){
    int e=host_bank_grow(id);if(e){mem_free(seg);return e;}
    if(seg){
     unsigned old=directory_segment;
-    directory_segment=seg;k32_directory.entries=(u32)seg*16;
+    directory_segment=seg;directory_reserved=id*2;k32_directory.entries=(u32)seg*16;
     mem_free(old);
    }
    /* Keep a stable slot and generation for every live owner. */
@@ -335,10 +335,10 @@ int manager_capacity(unsigned key){
   if(key!=2)return 5;
   for(unsigned i=2;i<k32_directory.capacity;i++)if(host_has_slot(i))return 5;
   if(k32_extended.capacity==4&&(manager_v86_active(2)||manager_v86_active(3)))return 5;
-  for(unsigned i=0;i<2;i++)if(host_slots[i].tables==host_dynamic_tables)return 5;
+  if(host_dynamic_tables)return 5;
   while(mixed_count()>4)if(release_pair())return 5;
   host_bank_close(k32_directory.capacity);
-  mem_free(directory_segment);directory_segment=0;k32_directory.entries=0;
+  mem_free(directory_segment);directory_reserved=directory_segment=0;k32_directory.entries=0;
   k32_directory.capacity=k32_extended.directory=0;resource_slots=k32_extended.capacity;
  }
  unsigned compact=key==K386_CAPACITY_COMPACT4,n=compact?4:key;

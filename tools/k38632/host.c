@@ -49,9 +49,9 @@ static void put(unsigned n,u32 x){*(u32 *)(results+n)=x;}
 static void copy(void *to,const void *from,unsigned n){u8 *d=to;const u8 *s=from;for(unsigned i=0;i<n;i++)d[i]=s[i];}
 static u32 ticks(void){u8 h,m,l,a,b;do{__asm__ volatile("inb $0x5f,%0":"=a"(h));__asm__ volatile("inb $0x5d,%0":"=a"(m));__asm__ volatile("inb $0x5c,%0":"=a"(l));__asm__ volatile("inb $0x5d,%0":"=a"(a));__asm__ volatile("inb $0x5f,%0":"=a"(b));}while(h!=b||m!=a);return (u32)h<<16|(u32)m<<8|l;}
 void host_physical32(u32 at,u32 value){for(unsigned i=0;i<4;i++)mem_put(at>>4,(at&15)+i,value>>(i*8));}
-/* A resident owner may predate the GUI directory. Only restore from
- * XMS when this owner actually acquired the shared table area. */
-static int dynamic_slot(void){return host_dynamic_tables&&current_slot.tables==host_dynamic_tables;}
+/* Context storage and CR3 ownership are independent. The initial two
+ * PM32 slots at 16 MiB keep their private mappings for legacy clients. */
+static int shared_tables(void){return host_dynamic_tables&&current_slot.tables==host_dynamic_tables;}
 static u32 table_address(unsigned segment){return ((u32)segment*16+4095)&~4095u;}
 static unsigned xms_state(unsigned function,unsigned d){
  unsigned a=function;
@@ -60,19 +60,20 @@ static unsigned xms_state(unsigned function,unsigned d){
 }
 static int load(unsigned id){
  active=id;
- if(!dynamic_slot()){mem_copy(ds_segment,(unsigned)__task_start,current_slot.state,0,task_bytes);return 1;}
+ if(!current_slot.snapshot_xms){mem_copy(ds_segment,(unsigned)__task_start,current_slot.state,0,task_bytes);return 1;}
  return host_xms_move(current_slot.state,0,0,(u32)ds_segment<<16|(unsigned)__task_start,task_bytes)&&
-        host_xms_move(current_slot.state,task_bytes,0,table_address(host_dynamic_tables)<<12,12288);
+        (!shared_tables()||host_xms_move(current_slot.state,task_bytes,0,table_address(host_dynamic_tables)<<12,12288));
 }
 static int save(void){
- if(!dynamic_slot()){mem_copy(current_slot.state,0,ds_segment,(unsigned)__task_start,task_bytes);return 1;}
+ if(!current_slot.snapshot_xms){mem_copy(current_slot.state,0,ds_segment,(unsigned)__task_start,task_bytes);return 1;}
  return host_xms_move(0,(u32)ds_segment<<16|(unsigned)__task_start,current_slot.state,0,task_bytes)&&
-        host_xms_move(0,table_address(host_dynamic_tables)<<12,current_slot.state,task_bytes,12288);
+        (!shared_tables()||host_xms_move(0,table_address(host_dynamic_tables)<<12,current_slot.state,task_bytes,12288));
 }
 static int release_slot(void){
- if(dynamic_slot()){if(!xms_state(0x0a00,current_slot.state))return 5;}
- else {mem_free(current_slot.tables);mem_free(current_slot.state);}
- current_slot.state=current_slot.tables=0;
+ if(current_slot.snapshot_xms){if(!xms_state(0x0a00,current_slot.state))return 5;}
+ else mem_free(current_slot.state);
+ if(shared_tables())host_tables_release();else mem_free(current_slot.tables);
+ current_slot.snapshot_xms=current_slot.state=current_slot.tables=0;
  return 0;
 }
 unsigned host_occupied(void){
@@ -140,13 +141,21 @@ int host_write(const void *buffer,unsigned n){
 }
 static int create(unsigned id){
  if(current_slot.state||(manager_v86_active(id)&&!manager_staging(id)))return 5;
- /* Four mixed slots reserve a second V86 bank. Stage all new PM32
-  * owners in that profile to leave enough DOS memory for growth. */
- unsigned expanded=host_dynamic_tables&&(id>=2||k32_extended.capacity==4);
- unsigned snapshot=expanded?xms_state(0x0900,(task_bytes+12288+1023)>>10):mem_alloc(task_bytes);
- unsigned tables=expanded?host_dynamic_tables:mem_alloc(16384);
- if(!snapshot||!tables){if(!expanded){mem_free(snapshot);mem_free(tables);}return 8;}
- current_slot.state=snapshot;current_slot.tables=tables;
+ unsigned dynamic=host_bank_active();
+ unsigned shared=dynamic&&(id>=2||k32_extended.capacity==4);
+ unsigned tables=shared?host_tables_acquire():mem_alloc(16384);
+ if(!tables)return 8;
+ unsigned bytes=task_bytes+(shared?12288:0);
+ unsigned snapshot=dynamic?xms_state(0x0900,(bytes+1023)>>10):0;
+ unsigned in_xms=snapshot!=0;
+ /* Private mappings can still use the original DOS snapshot path when
+  * XMS handles are exhausted. Shared mappings must save all three pages. */
+ if(!snapshot&&!shared)snapshot=mem_alloc(task_bytes);
+ if(!snapshot){
+  if(shared)host_tables_release();else mem_free(tables);
+  return 8;
+ }
+ current_slot.state=snapshot;current_slot.tables=tables;current_slot.snapshot_xms=in_xms;
  mem_copy(ds_segment,(unsigned)__task_start,seed,0,task_bytes);active=id;
  u32 pd=table_address(tables);
  put(20,(u32)ds_segment*16);put(24,pd);put(44,host_owner);put(56,ticks()|1);put(492,~0u);put(504,(unsigned)results);

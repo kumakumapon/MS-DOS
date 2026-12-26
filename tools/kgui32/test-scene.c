@@ -572,7 +572,30 @@ static void drag_layout(int width,int height){
  place_window(&s,2,0);
  assert(!memcmp(&s.window[2].r,&original,sizeof original)&&!s.task[0].pan_y);
 }
+static void memory_pressure(void){
+ Scene s;scene_init(&s,640,400);shell_tasks(&s);
+ Rect panel=shell_panel(&s);
+ assert(panel.y+panel.h>=350&&panel.y+panel.h<=s.height-32);
+ GuiStatus status={.free_kib=696,.largest_kib=348};
+ assert(shell_block_share(&status)==50);
+ assert(shell_app_room(&status,24,2,10)==5);
+ assert(shell_app_room(&status,128,2,10)==6);
+ assert(shell_app_room(&status,128,2,0)==2);
+ status.largest_kib=95;
+ assert(shell_app_room(&status,128,2,10)==0);
+ status.largest_kib=96;
+ assert(shell_app_room(&status,0,1,2)==1);
+ status.free_kib=65535;status.largest_kib=65534;
+ assert(shell_block_share(&status)==99);
+ status.largest_kib++;
+ assert(shell_block_share(&status)==100);
+ status.free_kib=status.largest_kib=0;
+ assert(shell_block_share(&status)==~0u&&shell_app_room(&status,8,1,2)==0);
+ status.free_kib=status.largest_kib=~0u;
+ assert(shell_block_share(&status)==~0u&&shell_app_room(&status,8,1,2)==~0u);
+}
 int main(void){
+ memory_pressure();
  workspaces(640,400);workspaces(800,600);meter_samples();drag_layout(640,400);drag_layout(800,600);
  many_tasks(640,400);many_tasks(800,600);task_manager();centers();
  registration();

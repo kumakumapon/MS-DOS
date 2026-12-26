@@ -6,7 +6,21 @@ static const char *const menu_items[] = {
 };
 
 Rect shell_button(void){return (Rect){8,3,80,26};}
-Rect shell_panel(const Scene *s){return (Rect){8,34,s->shell_page==SHELL_TASKS?584:312,s->shell_page==SHELL_TASKS?298:284};}
+Rect shell_panel(const Scene *s){return (Rect){8,34,s->shell_page==SHELL_TASKS?584:312,s->shell_page==SHELL_TASKS?322:284};}
+/* Largest / free is a share, not the fraction of XMS in use. The
+ * high-memory profile has distinct low and high pools even when idle. */
+unsigned shell_block_share(const GuiStatus *s){
+ if(!s->free_kib||s->free_kib==~0u||s->largest_kib>s->free_kib)return ~0u;
+ return s->largest_kib*100/s->free_kib;
+}
+unsigned shell_app_room(const GuiStatus *s,unsigned dos_kib,unsigned empty,unsigned grow){
+ if(s->free_kib==~0u||dos_kib==~0u)return ~0u;
+ /* 96 KiB contiguous image plus up to 20 KiB of separate PM32 state. */
+ if(s->largest_kib<96)return 0;
+ if(grow>dos_kib/8)grow=dos_kib/8;
+ unsigned room=s->free_kib/116;
+ return room<empty+grow?room:empty+grow;
+}
 Rect shell_close(const Scene *s){
  Rect r=shell_panel(s);return (Rect){r.x+r.w-36,r.y,36,26};
 }

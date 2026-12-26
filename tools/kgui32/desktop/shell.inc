@@ -1,3 +1,44 @@
+static void sample_memory(void){
+ GuiStatus next;
+ if(k32_call(GUI_STATUS,(u32)&next,sizeof next)){
+  next.largest_kib=~0u;
+  if(k32_call(GUI_STATUS,(u32)&next,GUI_STATUS_V1_BYTES))return;
+ }
+ if(next.free_kib<1024&&desktop_status.free_kib>=1024&&desktop_status.free_kib!=~0u&&!exit_pending)reclaim();
+ int block=k32_call(GUI_CAPACITY,7,0);
+ unsigned dos=block<0?~0u:(unsigned)block,empty=0;
+ for(int i=0;i<scene.slots;i++)empty+=!views[i].state&&!clients[i].token&&!scene.window[i+2].open;
+ unsigned estimate=shell_app_room(&next,dos,empty,scene.dynamic?K386_SLOT_LIMIT-scene.slots:0);
+ if(scene.shell_page==SHELL_TASKS&&(dos!=gui_state.dos_largest_kib||estimate!=gui_state.estimated_apps||
+    next.free_kib!=desktop_status.free_kib||next.largest_kib!=desktop_status.largest_kib))
+  scene_damage(&scene,(Rect){16,298,568,54});
+ if(next.minutes!=desktop_status.minutes||next.date!=desktop_status.date||
+    next.free_kib!=desktop_status.free_kib||next.volume!=desktop_status.volume)scene_damage(&scene,status_rect);
+ desktop_status=next;
+ gui_state.memory_magic=0;
+ gui_state.xms_free_kib=next.free_kib;gui_state.xms_largest_kib=next.largest_kib;
+ gui_state.dos_largest_kib=dos;gui_state.estimated_apps=estimate;
+ gui_state.memory_magic=0x314d474b;
+}
+static void memory_number(int x,int y,unsigned value){
+ if(value==~0u)text(x,y,"--",ink());else number(x,y,value,ink());
+}
+static void draw_memory(void){
+ if(scene.timeline)text(328,304,"20 samples  ->  now",ink());
+ else{
+  ui_label(320,304,"96 KiB apps (est.) +",ink());
+  memory_number(496,304,gui_state.estimated_apps);
+ }
+ ui_label(16,334,"DOS max",ink());memory_number(86,334,gui_state.dos_largest_kib);text(116,334,"KiB",ink());
+ ui_label(160,334,"XMS max/free",ink());memory_number(276,334,desktop_status.largest_kib);
+ text(320,334,"/",ink());memory_number(334,334,desktop_status.free_kib);text(380,334,"KiB",ink());
+ unsigned share=shell_block_share(&desktop_status);
+ box(416,338,120,9,hairline());
+ if(share!=~0u){
+  if(share)box(416,338,share*120/100,9,accent());
+  number(548,334,share,ink());text(572,334,"%",ink());
+ }else text(548,334,"--",ink());
+}
 static void draw_shell(void){
  if(!scene.shell_page)return;
  Rect r=shell_panel(&scene);if(!in_clip(r))return;
@@ -52,18 +93,7 @@ static void draw_shell(void){
   }
   desktop_button((Rect){16,298,120,28},KU("New DOS D"),DESKTOP_BUTTON_SECONDARY);
   desktop_button((Rect){144,298,148,28},KU("Free RAM M"),DESKTOP_BUTTON_SECONDARY);
-  if(!scene.timeline&&desktop_status.free_kib!=~0u){
-   text(320,298,"KiB  DOS",ink());number(394,298,dos_free_kib,ink());
-   text(438,298,"XMS",ink());number(478,298,desktop_status.free_kib,ink());
-   unsigned empty=0;
-   for(int i=0;i<scene.slots;i++)empty+=!views[i].state&&!clients[i].token&&!scene.window[i+2].open;
-   unsigned grow=scene.dynamic?K386_SLOT_LIMIT-scene.slots:0;
-   if(grow>dos_free_kib/8)grow=dos_free_kib/8;
-   /* Add up to 20 KiB for the dynamic PM32 snapshot and page tables. */
-   unsigned room=desktop_status.free_kib/116;
-   text(320,314,"96 KiB apps (est.) +",ink());number(496,314,room<empty+grow?room:empty+grow,ink());
-  }
-  if(scene.timeline)text(328,299,"20 samples  ->  now",ink());
+  draw_memory();
   text(328,67,"CPU %",ink());text(456,67,"KiB max",ink());number(522,67,scale,ink());
  }
  if(scene.shell_page==SHELL_END){
@@ -220,7 +250,11 @@ static void update_status(const GuiEvent *event){
  for(int i=0;i<scene.slots;i++)slots+=views[i].owned&&views[i].state>0&&views[i].state<4;
  unsigned ime=scene.active>=2&&clients[scene.active-2].token?(unsigned)clients[scene.active-2].event.x:0;
  if(slots!=desktop_slots||ime!=desktop_ime){desktop_slots=slots;desktop_ime=ime;scene_damage(&scene,status_rect);}
- if(event->type!=GUI_TIMER)return;
+ if(event->type!=GUI_TIMER){
+  /* Opening Task manager and using Free RAM must not show a stale sample. */
+  if(scene.shell_page==SHELL_TASKS&&(event->type==GUI_KEY||event->type==GUI_BUTTON))sample_memory();
+  return;
+ }
  int counters=k32_call(GUI_DISK_ACTIVITY,0,0);
  if(counters>=0){
   unsigned lights=drive_lamps;
@@ -233,20 +267,7 @@ static void update_status(const GuiEvent *event){
  }
  if(((event->ticks-desktop_clock_poll)&0xffffff)<307200)return;
  desktop_clock_poll=event->ticks;
- if(scene.shell_page==SHELL_TASKS){
-  int free_kib=k32_call(GUI_CAPACITY,7,0);
-  if(free_kib>=0&&(unsigned)free_kib!=dos_free_kib){
-   dos_free_kib=free_kib;scene_damage(&scene,(Rect){316,298,264,32});
-  }
- }
- GuiStatus next;
- if(!k32_call(GUI_STATUS,(u32)&next,sizeof next)&&
-    (next.minutes!=desktop_status.minutes||next.date!=desktop_status.date||
-     next.free_kib!=desktop_status.free_kib||next.volume!=desktop_status.volume)){
-  if(next.free_kib<1024&&desktop_status.free_kib>=1024&&!exit_pending)reclaim();
-  if(scene.shell_page==SHELL_TASKS)scene_damage(&scene,(Rect){320,298,260,28});
-  desktop_status=next;scene_damage(&scene,status_rect);
- }
+ sample_memory();
 }
 static void bar_button(int x,int width,const char *label,int icon,int selected,int bottom){
  int y=bottom?(int)info.height-32:0;

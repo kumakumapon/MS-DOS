@@ -22,15 +22,29 @@ int host_bank_capacity(unsigned n){
  mem_free(cold);cold=0;return 0;
 }
 
+/* Index lifetime follows the directory. The much larger aligned working
+ * area belongs only to PM32 owners that swap their page tables. */
+static unsigned table_users;
+int host_bank_active(void){return index_segment!=0;}
 int host_bank_start(void){
- host_dynamic_tables=mem_alloc(16384);
- if(!host_dynamic_tables)return 8;
- /* Three page-aligned pages within four leave at least 2 KiB on one
-  * side, even when the DOS block is unaligned. Use that slack for IDs. */
- _Static_assert(2*K386_SLOT_LIMIT<=2048,"slot segment index");
- index_segment=host_dynamic_tables+((host_dynamic_tables&255)>0&&(host_dynamic_tables&255)<=128?0:896);
- mem_fill(index_segment,0,K386_SLOT_LIMIT*2,0);
+ index_segment=mem_alloc(K386_SLOT_LIMIT*sizeof(u16));
+ if(!index_segment)return 8;
+ mem_fill(index_segment,0,K386_SLOT_LIMIT*sizeof(u16),0);
  return 0;
+}
+unsigned host_tables_acquire(void){
+ if(!table_users){
+  host_dynamic_tables=mem_alloc(16384);
+  if(!host_dynamic_tables)return 0;
+ }
+ table_users++;
+ return host_dynamic_tables;
+}
+void host_tables_release(void){
+ if(table_users&&!--table_users){
+  mem_free(host_dynamic_tables);
+  host_dynamic_tables=0;
+ }
 }
 
 int host_bank_grow(unsigned id){
@@ -48,12 +62,12 @@ void host_bank_trim(unsigned first,unsigned count){
 }
 void host_bank_close(unsigned count){
  host_bank_trim(2,count);
- mem_free(host_dynamic_tables);host_dynamic_tables=0;
+ mem_free(index_segment);index_segment=0;
 }
 
 u32 host_task_address(unsigned id){
  if(id<2)return (u32)host_box*16+__builtin_offsetof(K32HostMailbox,task)+id*sizeof(K32HostView);
- if(host_dynamic_tables&&(!cold||id>=4))return (mem_get(index_segment,id*2)|(u32)mem_get(index_segment,id*2+1)<<8)*16;
+ if(index_segment&&(!cold||id>=4))return (mem_get(index_segment,id*2)|(u32)mem_get(index_segment,id*2+1)<<8)*16;
  return cold?(u32)cold*16+(id-2)*sizeof(K32HostView):0;
 }
 

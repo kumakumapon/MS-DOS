@@ -27,7 +27,9 @@ For slots beyond the legacy table, usage.reserved is 1 for V86 and
 of its PM32 entries. The launcher does this before starting a PM32
 application to return conventional memory. Extension pairs form a stack of DOS allocations.
 They reuse the primary pair's page tables and two aligned page directories
-in the shared swap buffer. Only one V86 context executes at a time.
+in a shared 12 KiB allocation. Swapping the resident context directly with
+the selected bank removes a 9,472-byte scratch copy. Only one V86 context
+executes at a time.
 Each entry rewrites all guest RAM and graphics mappings before dispatch.
 The backing allocations and saved registers remain private. 0120h + count retains a prefix of the directory. The host
 checks every removed slot before freeing any storage.
@@ -93,7 +95,14 @@ The application heap chooses the smallest adequate gap to preserve
 larger contiguous regions for later allocations.
 
 Task manager shows the largest contiguous DOS block (INT 21h/48h),
-free XMS and per-task usage in KiB. The estimate counts idle slots and
+the largest free XMS block, total free XMS and per-task usage in KiB.
+The gauge shows the largest block as a percentage of total free XMS.
+Fragmentation or separate low and high XMS pools can reduce that share.
+The 20-byte GUI_STATUS reply extends the original 16 bytes with the largest
+block in KiB. Older callers can still request the original size. The KGM1
+sample in desktop state at byte 328 records free XMS, largest XMS block,
+largest DOS block and estimated app count, with unknown values set to ~0u.
+The estimate counts idle slots and
 allows 8 KiB of DOS memory per new slot, and 96 KiB plus 20 KiB of XMS
 per example process. Fragmentation, executable budgets and other
 allocations can change the result. The actual allocators decide admission.
@@ -104,7 +113,8 @@ unused window tables to inline storage when possible and releases empty
 trailing client pages and host views. Closing the last session also
 triggers cleanup when extra slots exist. An added DOS pair is released
 together. Slots in use retain their indices and generations. The small
-directory allocation can outlive the removed views until regrowth or exit.
+directory allocation is reused across trim/grow cycles. A failed launch
+returns its speculative control records while preserving the other owners.
 The K32MUX03 reference table starts with the mixed slots and doubles at
 capacity boundaries. Re-read the entries pointer after growth. The generation
 is the process ID for a live owner. Always check it after reusing a slot.
@@ -136,10 +146,18 @@ INT 2Fh/D39Dh (BX=0, AX=39DDh, ES:DI) discovers the 24-byte `K32MUX03`
 directory. It publishes the live count and limit, a pointer to the array of
 view and usage pointers, and a pointer to the `K32MUX02` command mailbox.
 BX=1 dispatches on-demand slots through that mailbox. The previous producers
-still describe the original pairs. In dynamic mode each newly created PM32 owner in the four-mixed-slot profile (or from the third slot in the two-mixed-slot profile) owns its application
-XMS block, a saved task context and three pages of saved page tables in XMS.
-The scheduler restores those tables into a shared conventional-memory working
-area before running that task. Only that task's private mapping is active.
+still describe the original pairs. Dynamic launches store the task context
+in XMS. The initial two slots of the two-slot profile retain their private
+page tables and can fall back to a conventional context if XMS allocation
+fails. Existing owners and fixed profiles retain their storage mode.
+
+The remaining dynamic PM32 owners also save three pages of mappings in
+XMS. They share a 16 KiB conventional working area allocated on the first
+such launch and returned when the last user exits. Only the active owner's
+mapping is installed. The 512-byte segment index stays with the directory.
+The initial DOS footprint is therefore 15.5 KiB lower before allocation
+rounding and DOS block overhead. The estimator cannot predict whether a
+new launch will require a fresh table area.
 
 The desktop's window table preserves geometry and stacking order when it
 grows. Each primary window has an ID and the slot generation that owns it.
