@@ -282,6 +282,22 @@ static __attribute__((noinline)) int prepare_desktop(unsigned *profile){
  put(24,((u32)tables*16+4095)&~4095u);
  return host_acquire()?(int)get(16):0;
 }
+/* GUI events already refresh the worker table. Avoid scanning all slots
+ * twice per quantum for a change mask only the legacy desktop consumes. */
+static void schedule_peers(void){
+ if(!k386_resources_available()){
+  static unsigned next;
+  unsigned id=next++%k386_capacity(),s=k386_word(id,0);
+  if(s==K386_RUNNING||s==K386_WAITING)k386_command(K386_STEP,id,0,0);
+  return;
+ }
+ unsigned slices=count?1:8,focus=session_focus-1;
+ if(k386_dynamic()&&focus<k386_capacity()){
+  unsigned key=K386_SCHEDULE_FOCUS|(focus<<4)|slices;
+  if(k386_command(K386_SCHEDULE,0,key,0)!=87)return;
+ }
+ k386_command(K386_SCHEDULE,0,slices,0);
+}
 int gui_main(void){
  for(unsigned i=0;i<16;i++)*(volatile u8 *)(0xd500+i)=0xa5;
  p_init();__asm__ volatile("movw %%ds,%w0":"=r"(segment));
@@ -321,7 +337,7 @@ int gui_main(void){
   /* Charge the scheduling interval after the bounded peer batch finishes.
    * Peer execution must not immediately trigger another batch and starve
    * the GUI while it is composing a window between IRQ preemptions. */
-  u32 now=input_ticks();if(manager&&((now-last_schedule)&0xffffff)>=3072){k386_tick();last_schedule=input_ticks();workers();}
+  u32 now=input_ticks();if(manager&&((now-last_schedule)&0xffffff)>=3072){schedule_peers();last_schedule=input_ticks();}
   if(get(12)==7)services_wait();
   else {host_enter();put(636,get(636)+1);gui_record.quanta++;if(!get(16)&&get(12)==2&&loader_request)context[11]=dispatch();}
   gui_record.busy=0;

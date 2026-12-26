@@ -1,4 +1,5 @@
 #include "scene.h"
+#include "desktop/policy.h"
 #include "chrome.h"
 #include "shell-ui.h"
 #include "gallery.h"
@@ -61,22 +62,22 @@ unsigned scene_subtract(Rect r,Rect cover,Rect out[4]){
  if(right<r.x+r.w)out[n++]=(Rect){right,t,r.x+r.w-right,bottom-t};
  return n;
 }
-/* Remove higher opaque window rectangles before invalidating changing text.
- * Cached content still advances; revealing a window repaints from that cache. */
-static void visible_damage(Scene *s,Rect r,int level){
- if(r.w<=0||r.h<=0)return;
- for(int n=level;n<s->slots+2;n++){
-  GuiWindow *w=&s->window[s->order[n]];if(!w->open||w->hidden)continue;
-  Rect parts[4];
-  unsigned count=scene_subtract(r,w->r,parts);
-  if(count==1&&parts[0].w==r.w&&parts[0].h==r.h)continue;
-  for(unsigned i=0;i<count;i++)visible_damage(s,parts[i],n+1);
-  return;
- }
- scene_damage(s,r);
-}
+/* Only invalidate visible pixels. Use the same bounded scratch as composition:
+ * a deep stack of overlapping windows must not recurse once per layer.
+ * Fragment overflow conservatively keeps the last complete region. */
 void scene_window_damage(Scene *s,int id,Rect r){
- for(int n=0;n<s->slots+2;n++)if(s->order[n]==id){visible_damage(s,r,n+1);return;}
+ if(r.w<=0||r.h<=0)return;
+ if(!s->window[id].open||s->window[id].hidden){s->suppressed++;return;}
+ Rect a[VISIBLE_PARTS],b[VISIBLE_PARTS],*parts=a,*next=b;
+ unsigned count=1;parts[0]=r;
+ for(int n=s->slots+1;n>=0&&s->order[n]!=id;n--){
+  GuiWindow *w=&s->window[s->order[n]];if(!w->open||w->hidden)continue;
+  unsigned used=visible_fragments(parts,count,w->r,next);
+  if(!used){s->suppressed++;return;}
+  if(used>VISIBLE_PARTS)break;
+  Rect *swap=parts;parts=next;next=swap;count=used;
+ }
+ for(unsigned i=0;i<count;i++)scene_damage(s,parts[i]);
 }
 Rect scene_title_control(Rect r,int close){
  return (Rect){r.x+r.w-(close?26:51),r.y+2,24,26};
@@ -209,7 +210,9 @@ void scene_focus(Scene *s,int id){
  }
  if(s->active==id&&s->window[id].open&&!s->window[id].hidden)return;
  s->terminal_focus=s->task_menu=s->launcher_focus=0;
- for(int i=0;i<s->slots+2;i++)if(s->window[i].open&&!s->window[i].hidden)scene_damage(s,covered(&s->window[i]));
+ /* Raising one root leaves all other roots in the same relative order. */
+ GuiWindow *old=&s->window[s->active];
+ if(old->open&&!old->hidden)scene_damage(s,covered(old));
  raise_window(s,id);s->window[id].open=1;s->window[id].hidden=0;scene_damage(s,covered(&s->window[id]));
  scene_damage(s,(Rect){0,s->height-32,s->width,32});
 }

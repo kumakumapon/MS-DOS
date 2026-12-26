@@ -32,6 +32,68 @@ static void append_owner(void){
 static void trim(unsigned keep){
  while(resource_slots>keep){unsigned i=--resource_slots;free(bank[i]);bank[i]=0;}
 }
+static void schedule_keys(void){
+ unsigned focus;
+ for(unsigned key=0;key<65536;key++){
+  unsigned slices=key<=8?(key?key:1):0;
+  assert(resource_slices(key,0,4,&focus)==slices&&focus==K386_SLOT_LIMIT);
+  unsigned slot=(key>>4)&255,count=key&15;
+  int hint=key>=0x8000&&key<=0x8fff&&count>=1&&count<=8;
+  assert(resource_slices(key,1,256,&focus)==(hint?count:slices));
+  assert(focus==(hint?slot:K386_SLOT_LIMIT));
+  assert(resource_slices(key,1,40,&focus)==(hint&&slot<40?count:slices));
+  assert(focus==(hint&&slot<40?slot:K386_SLOT_LIMIT));
+ }
+}
+static void idle_wait(void){
+ /* Timer-only waits ignore ordinary input and cross the ARTIC wrap. */
+ K32Wait timer=host_wait_window(0xfffff0,32,2,1,0);
+ assert(host_wait_pending(timer,0xffffff)&&host_wait_pending(timer,15));
+ assert(!host_wait_pending(timer,16)&&!host_wait_pending(timer,17));
+ assert(!host_wait_pending(host_wait_window(0,0,2,0,0),0));
+ assert(!host_wait_pending(host_wait_window(0,32,2,0,1),1));
+ assert(host_wait_pending(host_wait_window(0,32,3,0,0),1));
+ assert(!host_wait_pending(host_wait_window(0,32,3,1,0),1));
+ K32Wait keys=host_wait_window(0,0,1,0,0);
+ assert(host_wait_pending(keys,0xffffff)&&host_wait_pending(keys,0));
+ assert(!host_wait_pending(host_wait_window(0,0,1,1,0),0));
+}
+static void foreground(void){
+ resource_init();
+ for(unsigned i=0;i<4;i++)resource_begin(i);
+ assert(!resource_priority(0,K386_LOW)&&!resource_priority(3,K386_HIGH));
+ k8 ready[K386_RESOURCE_SLOTS]={1,1,1,1};
+ for(unsigned focus=0;focus<4;focus++){
+  unsigned hits[4]={0};
+  unsigned normal=focus==1||focus==2;
+  for(unsigned n=0;n<(9+normal)*1000;n++){
+   int id=resource_pick_hint(ready,focus);
+   assert(id>=0&&id<4);
+   hits[id]++;
+  }
+  assert(hits[0]==1000&&hits[3]==4000);
+  assert(hits[1]==2000+(focus==1)*1000&&hits[2]==2000+(focus==2)*1000);
+ }
+ /* Moving focus on each dispatch must not reset accumulated credit. */
+ unsigned last[4]={0};
+ for(unsigned n=1;n<=100000;n++){
+  int id=resource_pick_hint(ready,(n/3)%4);
+  assert(id>=0&&id<4);
+  last[id]=n;
+  for(unsigned i=0;i<4;i++)assert(n-last[i]<16);
+  resource_charge(id,1);
+ }
+ for(unsigned i=0;i<4;i++)assert(resource_usage(i)->priority==(i==0?K386_LOW:i==3?K386_HIGH:K386_NORMAL));
+ ready[0]=ready[3]=0;
+ resource_charge(1,K386_ARTIC_SECOND/100);assert(resource_pick_hint(ready,1)==2);
+ ready[2]=0;
+ resource_charge(1,K386_ARTIC_SECOND/100);assert(resource_pick_hint(ready,1)==1);
+ resource_begin(1);assert(!resource_budget(1,1));
+ resource_charge(1,308);assert(resource_exhausted(1));
+ ready[1]=0;ready[2]=1;
+ for(unsigned n=0;n<1000;n++)assert(resource_pick_hint(ready,1)==2);
+ assert(resource_exhausted(1)&&resource_usage(1)->runs==1);
+}
 static void endurance(void){
  /* A resident and a rotating group of peers must all get a turn. Trim the
   * group with the last owner over budget, then reuse its index next cycle. */
@@ -100,6 +162,10 @@ int main(void){
  for(unsigned i=0;i<resource_slots;i++){all[i]=1;resource_priority(i,K386_NORMAL);}
  for(unsigned i=0;i<resource_slots*10;i++)samples[resource_pick(all)]++;
  for(unsigned i=0;i<resource_slots;i++)assert(samples[i]==10);
+ k8 focused[K386_RESOURCE_SLOTS]={1};focused[255]=1;
+ unsigned boosted=0;
+ for(unsigned i=0;i<100;i++)boosted+=resource_pick_hint(focused,255)==255;
+ assert(boosted==60&&bank[255]->usage.priority==K386_NORMAL);
  k8 pair[K386_RESOURCE_SLOTS]={0};pair[0]=pair[32]=1;
  resource_priority(32,K386_HIGH);resource_priority(0,K386_LOW);
  resource_charge(32,K386_ARTIC_SECOND/100);assert(resource_pick(pair)==0);
@@ -122,5 +188,8 @@ int main(void){
  assert(resource_usage(39)->generation==survivor);
  trim(4);
  endurance();
+ schedule_keys();
+ idle_wait();
+ foreground();
  return 0;
 }

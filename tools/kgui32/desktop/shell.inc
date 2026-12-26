@@ -46,7 +46,7 @@ static void draw_shell(void){
  box(r.x,r.y,r.w,26,accent());
  Rect close=shell_close(&scene);
  chrome_icon(close.x+10,close.y+5,KG_ICON_CLOSE,16,color(7));
- const char *title=scene.shell_page==SHELL_DESKTOP?"Desktop":scene.shell_page==SHELL_TASKS?"Task manager":scene.shell_page==SHELL_END?"End task?":scene.shell_page==SHELL_NOTICES?"Notifications":
+ const char *title=scene.shell_page==SHELL_DESKTOP?"Desktop":scene.shell_page==SHELL_TASKS?"Task manager":scene.shell_page==SHELL_END?(scene.task_fault?"Recover app?":"End task?"):scene.shell_page==SHELL_NOTICES?"Notifications":
   scene.shell_page==SHELL_APPS?"App manager":scene.shell_page>=SHELL_TXT?"Default / tap again to clear":
   scene.shell_page==SHELL_OPEN?"Open with":scene.shell_page==SHELL_KUMA?"Kuma":scene.shell_page==SHELL_SEARCH?"Find apps":scene.shell_page==SHELL_SWITCH?"Switch windows":scene.shell_page==SHELL_RECENT?"Recent items":scene.shell_page==SHELL_REBOOT?"Restart computer":"About KGUI32";
  ui_label(r.x+8,r.y+5,title,color(7));
@@ -99,7 +99,9 @@ static void draw_shell(void){
  if(scene.shell_page==SHELL_END){
   unsigned id=scene.task_target;
   number(20,67,id+1,ink());
-  text(48,67,scene.task[id].task_generation==scene.task_expected?views[id].program:KU("Ended"),ink());
+  int current=scene.task[id].task_generation==scene.task_expected;
+  text(48,67,current?views[id].program:KU("Ended"),ink());
+  if(current&&scene.task_fault){ui_label(178,67,"Faulted",ink());number(250,67,views[id].fault,ink());}
  }
  if(scene.shell_page==SHELL_KUMA){button(16,62,92,"Recent");button(112,62,120,"Restart");button(236,62,76,"Manage");}
  if(scene.shell_page>=SHELL_APPS){
@@ -158,7 +160,7 @@ static void draw_shell(void){
     text(121,row.y+16,"KiB",fg);
     number(151,row.y+16,tasks[at].memory,fg);
    }
-   if(scene.task[at].task_generation)button(246,row.y+2,64,"End");
+   if(scene.task[at].task_generation)button(246,row.y+2,64,v->state==4?"Retry":"End");
    continue;
   }
   if(scene.shell_page==SHELL_NOTICES){
@@ -181,7 +183,7 @@ static void draw_shell(void){
   }else if(scene.shell_page==SHELL_APPS||scene.shell_page==SHELL_SEARCH||(scene.shell_page==SHELL_RECENT&&shell_document(&scene,item))){
    button(246,row.y+2,64,shell_pinned(&scene,item)?"Unpin":"Pin");row.w=222;
   }
-  if(scene.shell_page==SHELL_END&&!at)row.w=222;
+  if(scene.shell_page==SHELL_END&&at<=scene.task_fault)row.w=222;
   if(scene.shell_page==SHELL_RECENT){button(174,row.y+2,64,"Forget");row.w=150;}
   const ShellApp *entry=scene.shell_page==SHELL_SEARCH||scene.shell_page==SHELL_RECENT||scene.shell_page>=SHELL_OPEN?shell_app(item):0;
   label=entry?(ku_language?entry->japanese:entry->name):KU(label);

@@ -323,7 +323,32 @@ static void document_history(void){
  s.history.documents[0]=bad;
  assert(!shell_history_valid(&s.history));
 }
+static void background_damage(void){
+ Scene s;scene_init(&s,800,600);
+ s.window[0].r=(Rect){20,40,80,96};s.window[1].r=(Rect){100,40,80,96};
+ s.window[2].open=1;s.window[2].r=(Rect){20,40,160,96};
+ s.window[3].open=1;s.window[3].r=(Rect){480,320,100,100};
+ s.damage_count=0;
+ scene_window_damage(&s,2,s.window[2].r); /* covered by two higher roots */
+ assert(!s.damage_count&&s.suppressed==1);
+ s.window[1].hidden=1;
+ scene_window_damage(&s,2,s.window[2].r);
+ assert(s.damage_count==1&&s.damage[0].x==100&&s.damage[0].w==80&&s.suppressed==1);
+ s.damage_count=0;
+ scene_window_damage(&s,1,s.window[1].r);
+ s.window[2].hidden=OTHER_SPACE;
+ scene_window_damage(&s,2,s.window[2].r);
+ assert(!s.damage_count&&s.suppressed==3);
+ s.window[2].hidden=0;
+ scene_focus(&s,2);
+ assert(s.active==2&&s.damage_count==2); /* raised root and taskbar */
+ for(unsigned n=0;n<s.damage_count;n++)assert(s.damage[n].y>=568||s.damage[n].x+s.damage[n].w<=186);
+ s.damage_count=0;
+ scene_window_damage(&s,2,s.window[2].r);
+ assert(s.damage_count==1&&s.damage[0].w==160);
+}
 static void occlusion(void){
+ background_damage();
  Rect r={2,3,12,9},out[4];
  assert(!scene_subtract(r,r,out));
  assert(scene_subtract(r,(Rect){14,4,3,2},out)==1&&out[0].w==12);
@@ -460,6 +485,22 @@ static void task_manager(void){
  tap_shell(&s,270,144);key(&s,256);
  assert(shell_key(&s,&(GuiEvent){.type=GUI_KEY,.key=13})==ACT_TASK_END);
  assert(!s.shell_page&&s.slot==1&&s.task_expected==6);
+ /* A fault during a confirmation must not turn Cancel into End. */
+ shell_tasks(&s);tap_shell(&s,270,144);s.task[1].faulted=1;
+ key(&s,13);assert(s.shell_page==SHELL_TASKS);
+ tap_shell(&s,270,144);
+ assert(s.shell_page==SHELL_END&&s.shell_selected==2&&shell_count(&s)==3);
+ assert(!strcmp(shell_label(&s,0),"Run (no args)")&&!strcmp(shell_label(&s,1),"End task")&&!strcmp(shell_label(&s,2),"Cancel"));
+ tap_shell(&s,270,144);tap_shell(&s,270,108);assert(s.shell_selected==2&&s.shell_page==SHELL_END);
+ key(&s,13);assert(s.shell_page==SHELL_TASKS);
+ tap_shell(&s,270,144);s.task[1].task_generation++;
+ tap_shell(&s,80,110);assert(s.shell_page==SHELL_TASKS);
+ key(&s,257);key(&s,'e');key(&s,9);
+ assert(shell_key(&s,&(GuiEvent){.type=GUI_KEY,.key=13})==ACT_TASK_RECOVER);
+ assert(!s.shell_page&&s.slot==1&&s.task_expected==7);
+ shell_tasks(&s);tap_shell(&s,270,144);
+ assert(scene_event(&s,&(GuiEvent){.type=GUI_BUTTON,.x=80,.y=144,.buttons=1})==ACT_TASK_END);
+ assert(!s.shell_page&&s.slot==1&&s.task_expected==7);
 }
 static void centers(void){
  Scene s;scene_init(&s,640,400);

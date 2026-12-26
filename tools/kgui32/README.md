@@ -122,7 +122,7 @@ fields from `gui.h`:
 | 68 PROOF | Action 1 starts two diagnostic workers, 2 stops loader-owned generations. |
 | 69 SESSION | Read a 152-byte versioned command; validate slot, operation, generation and ownership before touching the monitor. |
 | 70 SNAPSHOT | Read a versioned header and copy a 2080-byte session view including an 80x25 screen to writable user memory. |
-| 71 CLIENT VIEW | Copy an owned graphical frame and its actual generation/token to writable desktop memory. |
+| 71 CLIENT VIEW | Return a complete view or confirm that the desktop still has the current frame. |
 | 72 CLIENT EVENT | Post a bounded input/resize event to the matching owned generation/token. |
 
 Native drivers expose no user I/O privilege or direct VRAM mapping. PRESENT
@@ -138,6 +138,37 @@ record. The CPU samples the GUI's first 64 writable bytes while its mapping
 is active. These samples describe real executed state, not ELF metadata.
 Reclaimed records are postmortem evidence in freed DOS memory, not a resident
 API or a substitute for resource queries.
+
+### Background windows and snapshot counters
+
+The desktop keeps polling session state, client mailboxes and close requests
+even when a window is minimized, covered or on another desktop. It retains
+new drawing commands and acknowledges received surfaces. A hidden root or a
+region fully covered by higher opaque roots needs no repaint. The compositor
+uses the latest retained content when the window becomes visible again.
+Both damage tracking and composition bound the number of visible fragments.
+On overflow they keep the last complete region and allow extra drawing.
+
+For the private `GUI_CLIENT_VIEW` call, version 1 always returns a full
+3,144-byte `KgRequest` on success. Version 2 uses the same buffer and size.
+The loader reads its first 28 bytes and compares the cached generation,
+token and revision with the current owner. A live match with no outstanding
+surface transfer returns `1 + IME state` in EAX and leaves the buffer untouched.
+A miss returns zero with a complete version 1 view. Close cancellation and
+`KG_FRAME` submissions advance the revision. The desktop retries with version 1 if
+an older loader rejects version 2. The application SDK remains unchanged.
+
+The following little-endian 32-bit fields follow `KGM1` in the desktop's
+`GuiState`. Offsets are bytes from the start of `GuiState`. Compare counter
+deltas over the same workload and account for unsigned wraparound.
+
+| Offset | Value |
+| --- | --- |
+| 348 | `KGB1` signature (0x3142474b) |
+| 352 | Full client views returned, including empty slots and DOS sessions |
+| 356 | Reused live client views across all windows |
+| 360 | Subset of reused views whose root was outside the foreground |
+| 364 | Content damage requests skipped for closed, hidden or fully covered windows |
 
 ## Verification and limits
 

@@ -42,11 +42,11 @@ typedef struct {
  GuiWindow *window,inline_window[6];
  int *order,inline_order[6];
  unsigned reserved_windows,window_serial,dynamic;
- Rect damage[SCENE_DAMAGE_LIMIT];unsigned damage_count;
+ Rect damage[SCENE_DAMAGE_LIMIT];unsigned damage_count,suppressed;
  u32 counters[4],states[4];int action_result;
  int launcher_focus; /* One-based so zero leaves arrows available for window movement. */
  int slot,key,resize,help,slots;
- unsigned task_target,task_expected;
+ unsigned task_target,task_expected,task_fault;
  u32 ticks,notice_started;
  unsigned notice,notice_click;
  unsigned shell_page,shell_selected,shell_top,shell_length,shell_swallow,shell_alt;
@@ -59,7 +59,7 @@ typedef struct {
  ShellDocument pending_document;
  int pending_action;
 } Scene;
-enum {ACT_NONE,ACT_EXIT,ACT_START,ACT_STOP,ACT_NEW,ACT_RUN,ACT_KEY,ACT_END,ACT_PAUSE,ACT_RESUME,ACT_RESTART,ACT_SCROLL,ACT_CALCULATOR,ACT_CLOCK,ACT_SHELL,ACT_FILES,ACT_EDITOR,ACT_IMAGE,ACT_WORDS,ACT_SHELL32,ACT_CALENDAR,ACT_SETTINGS,ACT_MEMO,ACT_EXTRA,ACT_OPEN_WITH=ACT_CALCULATOR+SHELL_APP_LIMIT,ACT_NOTICE_INPUT,ACT_REBOOT,ACT_OPEN_RECENT,ACT_PIN_CHANGED,ACT_HISTORY_CHANGED,ACT_TASK_END,ACT_CAPTURE_SCREEN,ACT_CAPTURE_WINDOW,ACT_MORE_DOS,ACT_RECLAIM};
+enum {ACT_NONE,ACT_EXIT,ACT_START,ACT_STOP,ACT_NEW,ACT_RUN,ACT_KEY,ACT_END,ACT_PAUSE,ACT_RESUME,ACT_RESTART,ACT_SCROLL,ACT_CALCULATOR,ACT_CLOCK,ACT_SHELL,ACT_FILES,ACT_EDITOR,ACT_IMAGE,ACT_WORDS,ACT_SHELL32,ACT_CALENDAR,ACT_SETTINGS,ACT_MEMO,ACT_EXTRA,ACT_OPEN_WITH=ACT_CALCULATOR+SHELL_APP_LIMIT,ACT_NOTICE_INPUT,ACT_REBOOT,ACT_OPEN_RECENT,ACT_PIN_CHANGED,ACT_HISTORY_CHANGED,ACT_TASK_END,ACT_CAPTURE_SCREEN,ACT_CAPTURE_WINDOW,ACT_MORE_DOS,ACT_RECLAIM,ACT_TASK_RECOVER};
 void place_window(Scene *,int,int);
 void scene_space(Scene *,unsigned,int);
 Rect app_canvas(const Scene *,unsigned);

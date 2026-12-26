@@ -42,13 +42,13 @@ int gui_session(u32 pointer,unsigned bytes){
  GuiSessionCommand r;
  if(bytes!=sizeof r)return -22;
  int e=gui_copy(pointer,&r,sizeof r,0);if(e)return e;
- if(r.version!=1||r.size!=sizeof r||r.slot>=k386_capacity()||r.operation<1||r.operation>8||r.operation==7)return -22;
+ if(r.version!=1||r.size!=sizeof r||r.slot>=k386_capacity()||r.operation<1||r.operation>GS_RECOVER||r.operation==7)return -22;
  if(r.operation==GS_FOCUS&&!r.key){session_focus=0;return 0;}
  /* The GUI command editor may receive Escape even with no owned task. This
   * affects GUI input only and grants no monitor operation. F10 always exits. */
  if(r.operation==GS_FOCUS&&r.key==2){session_focus=~0u;return 0;}
  if(!manager)return -38;
- if(r.operation==GS_CREATE||r.operation==GS_RESTART)kg_process_tick();
+ if(r.operation==GS_CREATE||r.operation==GS_RESTART||r.operation==GS_RECOVER)kg_process_tick();
  unsigned id=r.slot,s=k386_word(id,0);K386Usage u;
  if(!k386_usage(id,&u))return -5;
  if(kg_owned(id)&&kg_generation(id)!=u.generation)kg_claim(id,0,0);
@@ -67,7 +67,26 @@ int gui_session(u32 pointer,unsigned bytes){
  case GS_END:command=K386_END;break;
  case GS_PAUSE:command=K386_STOP;break;
  case GS_RESUME:command=K386_RESUME;break;
- case GS_RESTART:{char command[128];if(live(s))return -16;int read=kg_clients_command(id,command,0);return read?read:launch(id,command);}
+ case GS_RESTART:
+ case GS_RECOVER:{
+  if(live(s))return -16;
+  if(r.operation==GS_RECOVER&&s!=4)return -22;
+  /* Use the owned generation's command, never the request path or the
+   * truncated task label. Leave the saved command intact on launch failure. */
+  e=kg_clients_command(id,r.path,0);if(e)return e;
+  if(r.operation==GS_RECOVER){
+   /* Keep the first token, including quotes, as classified by pm_image. */
+   unsigned i=0,quoted=0;while(r.path[i]==' ')i++;
+   if(!r.path[i])return -22;
+   for(;r.path[i];i++){
+    if(r.path[i]=='"')quoted^=1;
+    if(!quoted&&r.path[i]==' ')break;
+   }
+   if(quoted)return -22;
+   r.path[i]=0;
+  }
+  return launch(id,r.path);
+ }
  case GS_FOCUS:if(r.key!=1)return -22;session_focus=id+1;return 0;
  case GS_KEY:
   command=K386_KEY;

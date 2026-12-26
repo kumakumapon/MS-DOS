@@ -119,6 +119,23 @@ int main(void){
  owned[0]=1;owned_generation[0]=generation[0]=99;states[0]=states[1]=states[2]=1;owned[1]=owned[2]=0;
  count=calls;assert(gui_open_document(0,99,1,"A.TXT")==-16&&calls==count);states[3]=0;
  assert(!gui_open_document(0,99,1,"A.TXT")&&owned[3]&&generation[3]==3&&states[1]==1&&states[2]==1&&!owned[1]&&!owned[2]);
+ /* Recovery does not accept a replacement executable or restart a peer. */
+ request.generation=3;strcpy(request.path,"OTHER.EXE");
+ count=calls;assert(op(GS_RECOVER)==-16&&calls==count);
+ states[3]=0;assert(op(GS_RECOVER)==-22&&calls==count);
+ states[3]=4;request.generation=2;assert(op(GS_RECOVER)==-116&&calls==count);
+ request.generation=3;owned[3]=0;assert(op(GS_RECOVER)==-1&&calls==count);owned[3]=1;
+ fail=8;assert(op(GS_RECOVER)==-8&&owned_generation[3]==3&&states[3]==4);
+ fail=0;assert(!strcmp(commands[3],"KGEDIT.EXE work A.TXT"));
+ assert(!op(GS_RECOVER)&&!strcmp(launched,"KGEDIT.EXE")&&owned_generation[3]==4);
+ count=calls;assert(op(GS_RECOVER)==-116&&calls==count);
+ request.generation=4;states[3]=4;assert(!op(GS_RESTART)&&!strcmp(launched,"KGEDIT.EXE"));
+ request.generation=5;states[3]=4;commands[3][0]=0;count=calls;
+ assert(op(GS_RECOVER)==-22&&calls==count);
+ strcpy(commands[3],"  \"B:\\WORK DIR\\LONGPATH.EXE\" bad arguments");
+ assert(!op(GS_RECOVER)&&!strcmp(launched,"  \"B:\\WORK DIR\\LONGPATH.EXE\""));
+ assert(owned_generation[3]==6&&states[0]==1&&owned[0]&&generation[0]==99);
+ assert(states[1]==1&&states[2]==1&&!owned[1]&&!owned[2]);
  request.slot=4;assert(op(GS_CREATE)==-22);
  terminal_test=1;terminal_request.slot=0;manager=0;assert(gui_snapshot(1,sizeof terminal_request)==-38);
  return 0;

@@ -10,7 +10,15 @@ typedef struct {
  u32 cookie;char path[128];K32HostView task[2];u8 failure[1024];
 } K32HostMailbox;
 _Static_assert(sizeof(K32HostMailbox)==7584,"K32HOST1 diagnostics ABI");
-typedef struct {u16 state,tables;u32 generation;u16 snapshot_xms;} K32HostSlot;
+/* Host input is delivered synchronously by KEY. While no input is queued,
+ * a 24-bit ARTIC deadline is enough to skip restoring the whole snapshot. */
+typedef struct {u32 start,delay;} K32Wait;
+static inline K32Wait host_wait_window(u32 start,u32 delay,unsigned mask,unsigned keys,unsigned escape){
+ return (K32Wait){start,escape||((mask&1)&&keys)?0:(mask&2)?delay:~0u};
+}
+static inline int host_wait_pending(K32Wait w,u32 now){return ((now-w.start)&0xffffff)<w.delay;}
+K32Wait services_wake(void);
+typedef struct {u16 state,tables;u32 generation;u16 snapshot_xms;K32Wait wait;} K32HostSlot;
 extern u16 host_box,host_dynamic_tables;
 extern unsigned host_owner,host_key;
 extern K32HostSlot host_slots[4];

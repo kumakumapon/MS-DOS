@@ -56,11 +56,32 @@ frames and exception handlers. Every slice restores real mode before another
 engine or DOS broker runs. No Windows API or hardware I/O emulation is added.
 
 The common manager reuses the existing weighted scheduling/accounting policy.
-Only runnable tasks accrue credits. Waiting PM32 tasks receive a bounded poll,
-not a BIOS polling loop; GUI input is routed by the active slot. File operations
-remain serialized in real mode and all PM32 handles remain read-only. V86
+Only runnable tasks accrue credits. The active slot receives GUI input.
+File operations remain serialized in real mode. V86
 backend events, including child EXEC exit/fault restoration, are transferred to
 the common journal with the common task generation.
+
+## Dynamic scheduling
+
+The D39Dh manager accepts an optional `K386_SCHEDULE` key of
+`0x8000 | (slot << 4) | slices`. The zero-based slot must be in the current
+directory and slices must be 1 through 8. Bits 12 through 14 must be clear.
+Invalid keys return 87. A client can retry with the original slice count on
+older hosts. All managers still accept keys 0 through 8, where 0 means one
+slice without a focus hint.
+
+The focused runnable owner gets weight 3 at normal priority. Other normal
+owners keep weight 2. Low and high remain 1 and 4 even in focus. Moving focus
+preserves earned credits and never changes the stored priority. A 10 ms slice
+overrun still yields a turn to a runnable peer. Each slice charges its owner
+and checks its CPU budget.
+
+D39Dh checks ready owners once per batch and updates the selected owner's
+state after each slice. A timer expiring during the batch is checked on the
+next dispatch. A private wait record lets an idle PM32 poll skip loading and
+saving the context and shared page tables. KEY, STOP and RESUME always load
+the context and update the record. PM32 wait counters count actual service
+polls, so a skipped poll leaves the diagnostic record unchanged.
 
 
 ## KDESK usage

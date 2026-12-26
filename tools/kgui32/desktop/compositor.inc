@@ -95,6 +95,7 @@ static void compose(void){
 static u32 pointer;
 static int paint(void){
  sync_children();
+ gui_state.background_damage_skipped=scene.suppressed;
  unsigned cached=0;
  for(int id=0;id<scene.slots&&id<K386_DOS_LIMIT;id++){
   GuiWindow *w=&scene.window[id+2];

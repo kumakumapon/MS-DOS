@@ -45,7 +45,9 @@ extern unsigned resource_slots;
 K386Usage *resource_usage(unsigned id);
 void resource_init(void);
 #ifdef K32_HOST
-int resource_pick(const k8 *ready);
+unsigned resource_slices(unsigned key,unsigned dynamic,unsigned capacity,unsigned *focus);
+int resource_pick_hint(const k8 *ready,unsigned focus);
+static inline int resource_pick(const k8 *ready){return resource_pick_hint(ready,K386_SLOT_LIMIT);}
 #else
 int resource_pick(unsigned runnable);
 #endif

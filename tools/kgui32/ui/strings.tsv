@@ -300,7 +300,7 @@ CPU workers started.	CPU検証を開始しました。
 CPU workers stopped.	CPU検証を停止しました。
 Worker action failed. Check the slots.	検証できません。実行枠を確認してください。
 Session failed. Check the command.	実行できません。コマンドを確認してください。
-App stopped unexpectedly. Reopen it.	アプリが停止しました。開き直してください。
+App fault. Open Task manager to retry.	異常終了。タスク管理から再起動できます。
 Exit to DOS	DOSへ戻る
 Again	再実行
 Test CPU	CPU検証
@@ -573,6 +573,9 @@ Attributes	属性
 Refresh and select again	更新して再選択してください
 Task manager	タスク管理
 End task?	タスクを終了しますか？
+Retry	復旧
+Recover app?	アプリを復旧しますか？
+Run (no args)	引数なし起動
 End task	タスクを終了
 CPU ms / Memory KiB	CPU ミリ秒／メモリ KiB
 Icon view	アイコン

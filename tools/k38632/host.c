@@ -65,9 +65,14 @@ static int load(unsigned id){
         (!shared_tables()||host_xms_move(current_slot.state,task_bytes,0,table_address(host_dynamic_tables)<<12,12288));
 }
 static int save(void){
- if(!current_slot.snapshot_xms){mem_copy(current_slot.state,0,ds_segment,(unsigned)__task_start,task_bytes);return 1;}
- return host_xms_move(0,(u32)ds_segment<<16|(unsigned)__task_start,current_slot.state,0,task_bytes)&&
-        (!shared_tables()||host_xms_move(0,table_address(host_dynamic_tables)<<12,current_slot.state,task_bytes,12288));
+ if(!current_slot.snapshot_xms)mem_copy(current_slot.state,0,ds_segment,(unsigned)__task_start,task_bytes);
+ else if(!host_xms_move(0,(u32)ds_segment<<16|(unsigned)__task_start,current_slot.state,0,task_bytes)||
+         (shared_tables()&&!host_xms_move(0,table_address(host_dynamic_tables)<<12,current_slot.state,task_bytes,12288))){
+  current_slot.wait.delay=0;
+  return 0;
+ }
+ current_slot.wait=get(12)==7?services_wake():(K32Wait){0};
+ return 1;
 }
 static int release_slot(void){
  if(current_slot.snapshot_xms){if(!xms_state(0x0a00,current_slot.state))return 5;}
@@ -198,6 +203,9 @@ int host_operate(unsigned id,unsigned cmd){
  if(id>=resource_slots||!host_task_address(id))return 87;
  if(id<4)current_slot=host_slots[id];
  else host_task_read(id,HOST_SLOT_OFFSET,&current_slot,sizeof current_slot);
+ /* KEY, STOP and RESUME always take the full path and refresh the hint. */
+ if(cmd==K32_HOST_POLL&&host_api_kind==3&&current_slot.state&&current_slot.wait.delay&&
+    host_wait_pending(current_slot.wait,ticks()))return 0;
  int result=operate(id,cmd);
  if(id<4)host_slots[id]=current_slot;
  else host_task_write(id,HOST_SLOT_OFFSET,&current_slot,sizeof current_slot);

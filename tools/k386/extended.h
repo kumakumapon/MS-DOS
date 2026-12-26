@@ -9,6 +9,8 @@
 #define K386_CAPACITY_DOS 0x10bu
 #define K386_CAPACITY_TRIM 0x120u /* add number of slots to retain */
 #define K386_CAPACITY_PAIR 0x300u /* add desired even DOS capacity */
+/* D39D K386_SCHEDULE key: flag | (zero-based slot << 4) | slices (1..8). */
+#define K386_SCHEDULE_FOCUS 0x8000u
 /* Address guard only. A K32HostView per slot would exceed the entire
  * PC-98 conventional memory region before reaching this value. */
 enum { K386_SLOT_LIMIT=256, K386_DOS_LIMIT=K386_SLOT_LIMIT };

@@ -191,3 +191,21 @@ pointer-only move restores the old cursor rectangle from that page and draws
 the new cursor on the visible page. Scene paints and cursor moves have separate
 diagnostic counters, with scene painting and input latency reported through
 `KGPERF01`.
+
+## Recovering a faulted task
+
+Open **System → Task manager** and tap **Retry** on the faulted row.
+With the keyboard, select the row and press **E**. Check the program name
+and fault number before choosing an action. **Cancel** is selected initially.
+
+- **Run (no args)** starts the same executable without the document or other
+  arguments that may have triggered the fault. It creates a new generation
+  in the same slot. Unsaved changes from the failed process are lost.
+- **End task** closes the failed task and leaves the slot free. Use this if
+  the executable also fails without arguments.
+
+The window's **Again** command still repeats the saved command with its
+arguments. A successful **Run (no args)** replaces that saved command.
+Session operation `GS_RECOVER` (9) uses the broker's saved command and
+ignores the caller's path. Only the owned, faulted generation can be
+restarted. A stale confirmation cannot restart a task that reused the slot.
