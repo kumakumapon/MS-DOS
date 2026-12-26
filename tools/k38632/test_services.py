@@ -12,6 +12,8 @@ class Block(c.Structure):_fields_=[('first',c.c_uint16),('pages',c.c_uint16)]
 class Heap(c.Structure):_fields_=[('base',U),('limit',U),('block',Block*64)]
 L=c.CDLL(str(ROOT/'build/services-test.so'))
 L.k32_arguments.argtypes=[c.c_char_p,c.c_uint,c.POINTER(Args)]
+L.k32_package_name.argtypes=[c.c_char_p]
+L.k32_package_name.restype=c.c_char_p
 L.k32_filename.argtypes=[c.c_char_p,c.c_uint,c.c_char_p]
 L.k32_heap_init.argtypes=[c.POINTER(Heap),U,U]
 L.k32_heap_find.argtypes=[c.POINTER(Heap),U,c.POINTER(U),c.POINTER(U),c.POINTER(U)]
@@ -22,6 +24,12 @@ L.loader_span.argtypes=[U,U,c.POINTER(U)]
 L.loader_physical.argtypes=[U];L.loader_physical.restype=U
 HOLE=U.in_dll(L,'loader_hole');HOLE_END=U.in_dll(L,'loader_hole_end')
 class Services(unittest.TestCase):
+ def test_managed_application_names(self):
+  for path in (b'kgtimer.exe',b'B:\\APPS\\KGTIMER.EXE',b'a:/apps/KgTimer.Exe'):
+   self.assertEqual(L.k32_package_name(path),b'KGTIMER.EXE')
+  self.assertEqual(L.k32_package_name(b'B:kgnotes.exe'),b'KGNOTES.EXE')
+  for path in (b'KGTIMER.KGP',b'KGNOTES.TMP',b'KGTIMERX.EXE',b'KGTIMER.EXE/OTHER.EXE',b''):
+   self.assertIsNone(L.k32_package_name(path))
  def span(self,at,n):
   p=U();return (p.value if L.loader_span(at,n,c.byref(p)) else None)
  def test_window_translation_without_budget_is_identity(self):

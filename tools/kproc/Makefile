@@ -6,6 +6,8 @@ $(BUILD):
 	mkdir -p $@
 $(BUILD)/%.o: %.c process.h | $(BUILD)
 	$(CC) $(CFLAGS) -c $< -o $@
+$(BUILD)/driver.o: ../k38632/manager.h ../k38632/host.h
+$(BUILD)/driver.o $(BUILD)/process.o $(BUILD)/test-process: ../k386/extended.h
 $(BUILD)/entry.o: entry.S | $(BUILD)
 	as --32 $< -o $@
 $(BUILD)/memory.o: ../window/memory.c | $(BUILD)

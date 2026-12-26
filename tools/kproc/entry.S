@@ -40,7 +40,7 @@ kp_api:
     jne chain
     test bx,bx
     jz query
-    cmp bx,2
+    cmp bx,3
     ja reply
     cmp WORD PTR cs:gate_busy,0
     jne reply

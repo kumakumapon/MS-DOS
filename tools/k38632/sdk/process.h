@@ -5,10 +5,14 @@
 static inline K32Io k32_process_request(unsigned op){return (K32Io){.version=1,.size=sizeof(K32Io),.operation=op};}
 static inline int k32_process_call(K32Io *r){return k32_call(18,(unsigned)r,sizeof *r);}
 static inline int k32_process_info(K32Io *r){*r=k32_process_request(KP_INFO);return k32_process_call(r);}
-static inline int k32_spawn(const char *command,unsigned input,unsigned output){
+static inline int k32_spawn_flags(const char *command,unsigned input,unsigned output,unsigned flags){
  unsigned n=0;while(n<127&&command[n])n++;if(n==127)return -22;
- K32Io r=k32_process_request(KP_SPAWN);r.data=(unsigned)command;r.bytes=n+1;r.flags=(input?1:0)|(output?2:0);r.offset=input;r.exists=output;int e=k32_process_call(&r);return e<0?e:(int)r.token;
+ K32Io r=k32_process_request(KP_SPAWN);r.data=(unsigned)command;r.bytes=n+1;r.flags=flags|(input?1:0)|(output?2:0);r.offset=input;r.exists=output;int e=k32_process_call(&r);return e<0?e:(int)r.token;
 }
+static inline int k32_spawn(const char *command,unsigned input,unsigned output){return k32_spawn_flags(command,input,output,0);}
+/* Request an extra PM32 slot only on exhaustion of the existing directory.
+ * The same validation and parent ownership apply in fixed and dynamic modes. */
+static inline int k32_spawn_expand(const char *command,unsigned input,unsigned output){return k32_spawn_flags(command,input,output,KP_EXPAND);}
 static inline int k32_process_wait(unsigned child,unsigned *code,unsigned *reason){K32Io r=k32_process_request(KP_WAIT);r.token=child;int e=k32_process_call(&r);if(!e){if(code)*code=r.length;if(reason)*reason=r.hash;}return e;}
 static inline int k32_process_cancel(unsigned child){K32Io r=k32_process_request(KP_CANCEL);r.token=child;return k32_process_call(&r);}
 /* The receiver alone admits one live peer token. Zero revokes admission. */

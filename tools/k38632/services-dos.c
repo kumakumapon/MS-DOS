@@ -270,7 +270,12 @@ static int app_open(const char *input){
  if(bare){if(!k32_filename(input,n,root))return -3;for(unsigned i=0;i<=n+3;i++)path[i]=root[i];}
  else for(unsigned i=0;i<=n;i++)path[i]=input[i];
  int h=-2;
- for(unsigned attempt=0;attempt<27;attempt++){
+ unsigned first=0;
+#if defined(K32_HOST) && !defined(K32_GUI)
+ /* Do not let a same-name file on the boot FD shadow an installed app. */
+ if(bare&&k32_package_name(input))first=1;
+#endif
+ for(unsigned attempt=first;attempt<27;attempt++){
   if(attempt){
    if(!bare||h!=-2)break;
    unsigned drive=attempt-1;if(!work_hdd(drive))continue;
@@ -431,10 +436,13 @@ static int io_dispatch(u32 pointer,unsigned n){
  if(!k32_user_access(loader_map,pointer,n,1))return -14;
  K32Io r;if(!transfer(pointer-K32_BASE,&r,n,0))return -5;
  if(r.bytes>4096)return -22;
- #ifdef K32_GUI
+ #ifndef K32_GUI
+ /* Installing code is a desktop capability, never a Work file operation. */
+ if(r.operation==K32_IO_PACKAGE)return -13;
+ #else
  /* The desktop can persist its own state, with the same broker ownership
   * and revision checks as a client. It cannot use the general Work API. */
- if(r.operation<K32_IO_STAT||r.operation>K32_IO_ABORT||r.flags>1)return -13;
+ if(r.operation!=K32_IO_PACKAGE&&(r.operation<K32_IO_STAT||r.operation>K32_IO_ABORT||r.flags>1))return -13;
  if((r.operation<=K32_IO_OPEN||r.operation==K32_IO_BEGIN)&&
     !gui_state_name(r.name,KG_PREFERENCES_FILE)&&!gui_state_name(r.name,KG_LAYOUT_FILE)&&
     !gui_state_name(r.name,KG_PINS_FILE)&&!gui_state_name(r.name,KG_HISTORY_FILE)&&!gui_capture(&r))return -13;

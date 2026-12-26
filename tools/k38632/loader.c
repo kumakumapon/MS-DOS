@@ -48,7 +48,12 @@ int loader_open(void){
  if(loader_args.budget)put(492,loader_args.budget);
  while(loader_args.arg[0][length]){name[length]=loader_args.arg[0][length];length++;}
  name[length]=0;
- for(unsigned i=0;i<=length;i++)results[704+i]=(u8)name[i];
+ const char *label=name;
+#if defined(K32_HOST) && !defined(K32_GUI)
+ const char *package=k32_package_name(name);
+ if(package)label=package;
+#endif
+ for(unsigned i=0;;i++){results[704+i]=(u8)label[i];if(!label[i])break;}
  int opened=k32_app_open(name);if(opened<0)return 1;
  file=opened;put(604,1);
  u32 a;

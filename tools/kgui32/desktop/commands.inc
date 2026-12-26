@@ -169,11 +169,61 @@ static void reclaim(void){
   (void)resize_windows(target);
  scene_damage(&scene,(Rect){0,0,info.width,info.height});
 }
+/* Only the desktop receives package authority. Hold the exact state shown
+ * at confirmation so an intervening disk change cannot be acknowledged. */
+static K32Io packages[PKG_COUNT];
+static void scan_packages(void){
+ static unsigned present;
+ for(unsigned i=0;i<PKG_COUNT;i++){
+  K32Io r={.version=1,.size=sizeof r,.operation=K32_IO_PACKAGE,.offset=i};
+  /* An extended distribution catalog keeps precedence over optional IDs. */
+  scene.package[i]=0;
+  if(!registry_available(i)||k32_io(&r)<0)continue;
+  packages[i]=r;scene.package[i]=r.exists;
+  /* A failed rescan does not constitute removal. Keep existing pins and
+   * history until we can read the installed state again. */
+  present=(present&~(1u<<i))|((r.exists&1)<<i);
+ }
+ registry_packages(present);
+}
+static int change_package(void){
+ unsigned i=scene.package_index;
+ if(i>=PKG_COUNT||!scene.package[i])return -22;
+ refresh();
+ const char *program=registry_package(i)->command;
+ for(int id=0;id<scene.slots;id++){
+  if(!views[id].state||views[id].state>3)continue;
+  unsigned j=0;
+  while(program[j]&&program[j]==views[id].program[j])j++;
+  if(!program[j]&&!views[id].program[j])return -16;
+ }
+ K32Io r=packages[i];r.flags=scene.package_operation;
+ return k32_io(&r);
+}
+static void manage_packages(int apply){
+ int result=apply?change_package():0;
+ scan_packages();
+ unsigned pins=scene.app_pins;
+ shell_restore_settings(&scene,shell_settings(&scene));
+ if(pins!=scene.app_pins)save_pins();
+ unsigned count=0;
+ for(unsigned i=0;i<scene.history.recent_apps;i++){
+  unsigned slot=scene.history.app_recent[i];
+  if(registry_at(slot))scene.history.app_recent[count++]=slot;
+ }
+ if(count!=scene.history.recent_apps){
+  scene.history.recent_apps=count;scene.history_dirty=1;save_history();
+ }
+ scene.action_result=result;
+ scene.package_result=result<0?result:apply&&!scene.package[scene.package_index]&&scene.package_operation!=3?-5:apply;
+ shell_packages(&scene);
+}
 static unsigned key_modifiers;
 static void action(int act){
  unsigned id=scene.slot;
  int new_dos=act==ACT_MORE_DOS;
  if(act==ACT_NOTICE_INPUT)return;
+ if(act==ACT_PACKAGES||act==ACT_PACKAGE_CHANGE){manage_packages(act==ACT_PACKAGE_CHANGE);return;}
  if(act==ACT_RECLAIM){refresh();reclaim();return;}
  if(act==ACT_TASK_RECOVER){
   refresh();

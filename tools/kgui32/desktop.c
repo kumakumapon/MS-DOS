@@ -1130,7 +1130,7 @@ int main(int argc,char **argv){
  sample_memory();
  layout_available=!kg_state_read(KG_LAYOUT_FILE,&layout,sizeof layout,&layout_revision);
  if(!layout_validate(&layout)&&layout_revision.exists)layout_available=0;
- registry_load();load_pins();load_history();
+ registry_load();scan_packages();load_pins();load_history();
  for(int id=0;id<2;id++)layout_restore(&layout,&scene,id,0);
  gui_state.x0=scene.window[0].r.x;gui_state.y0=scene.window[0].r.y;
  gui_state.x1=scene.window[1].r.x;gui_state.y1=scene.window[1].r.y;

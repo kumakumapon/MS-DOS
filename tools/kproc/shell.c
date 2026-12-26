@@ -1,4 +1,4 @@
-/* Deliberately bounded grammar: three executables, two pipes, Work redirections. */
+/* Bounded grammar for pipelines and Work redirections. */
 #include "shell.h"
 static unsigned upper(unsigned c){return c>='a'&&c<='z'?c-32:c;}
 static int name(const char *s,unsigned n,char out[13]){
@@ -35,4 +35,39 @@ int kp_shell_parse(const char *line,KpShell *out){
    out->command[which][length]=0;
  for(unsigned n=0;n<=which;n++)for(unsigned i=0;out->command[n][i]&&out->command[n][i]!=' ';i++)out->command[n][i]=(char)upper((unsigned char)out->command[n][i]);
  out->count=which+1;return 0;
+}
+
+/* Retain a finished job for wait until a new launch needs its slot.
+ * Tokens never wrap. Never evict a live child. */
+int kp_job_slot(const KpJob *jobs){
+ int oldest=-1;
+ for(unsigned i=0;i<KP_SHELL_JOBS;i++){
+  if(!jobs[i].token)return (int)i;
+  if(jobs[i].done&&(oldest<0||jobs[i].token<jobs[oldest].token))oldest=(int)i;
+ }
+ return oldest;
+}
+
+/* Only a single running child can be selected implicitly. A decimal token
+ * refers to this shell's retained job, never to a reusable manager slot. */
+int kp_job_target(const KpJob *jobs,const char *arg){
+ while(*arg==' ')arg++;
+ if(!*arg){
+  int current=-10;
+  for(unsigned i=0;i<KP_SHELL_JOBS;i++)if(jobs[i].token&&!jobs[i].done){
+   if(current>=0)return -16;
+   current=(int)i;
+  }
+  return current;
+ }
+ unsigned token=0;
+ while(*arg>='0'&&*arg<='9'){
+  unsigned digit=(unsigned)(*arg++-'0');
+  if(token>(0x7fffffffu-digit)/10)return -22;
+  token=token*10+digit;
+ }
+ while(*arg==' ')arg++;
+ if(!token||*arg)return -22;
+ for(unsigned i=0;i<KP_SHELL_JOBS;i++)if(jobs[i].token==token)return (int)i;
+ return -10;
 }

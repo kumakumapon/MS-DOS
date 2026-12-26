@@ -6,6 +6,7 @@
 #include <string.h>
 #include "driver.c"
 typedef struct {char name[DOS_PATH];unsigned char *data;unsigned bytes,position,attr;int opened;} MockFile;
+static unsigned corrupt_write;
 static MockFile disk[24];static unsigned fail_rename,renames,short_write,fail_close,rename_mask,fail_remove;
 static int find(const char *p){for(unsigned i=0;i<24;i++)if(!strcmp(disk[i].name,p))return (int)i;return -1;}
 static int attributes(const char *p){int i=find(p);return i<0?-2:(int)disk[i].attr;}
@@ -34,7 +35,7 @@ static int remove_path(const char *p){if(fail_remove)return -5;int i=find(p);if(
 static int open_path(const char *p,int create){int i=find(p);if(create&&i>=0)return -17;if(!create&&i<0)return -2;if(i<0){for(i=0;i<24&&disk[i].name[0];i++);assert(i<24);strcpy(disk[i].name,p);disk[i].data=calloc(1,K32_IO_LIMIT);}assert(!disk[i].opened);disk[i].opened=1;disk[i].position=0;return i;}
 static int seek_handle(int h,unsigned at){assert(at<=disk[h].bytes);disk[h].position=at;return 0;}
 static int size_handle(int h,unsigned *n){*n=disk[h].bytes;return 0;}
-static int data_io(int h,unsigned n,int write){assert(n<=4096);MockFile *f=&disk[h];assert(f->opened);if(write){if(short_write){n/=2;short_write=0;}assert(n<=K32_IO_LIMIT-f->position);memcpy(f->data+f->position,buffer,n);if(f->bytes<f->position+n)f->bytes=f->position+n;}else{if(n>f->bytes-f->position)n=f->bytes-f->position;memcpy(buffer,f->data+f->position,n);}f->position+=n;return (int)n;}
+static int data_io(int h,unsigned n,int write){assert(n<=4096);MockFile *f=&disk[h];assert(f->opened);if(write){if(short_write){n/=2;short_write=0;}assert(n<=K32_IO_LIMIT-f->position);memcpy(f->data+f->position,buffer,n);if(corrupt_write&&n){f->data[f->position+n-1]^=1;corrupt_write=0;}if(f->bytes<f->position+n)f->bytes=f->position+n;}else{if(n>f->bytes-f->position)n=f->bytes-f->position;memcpy(buffer,f->data+f->position,n);}f->position+=n;return (int)n;}
 static unsigned digest(const void *p,unsigned n){const unsigned char *s=p;unsigned h=2166136261u;for(unsigned i=0;i<n;i++)h=(h^s[i])*16777619u;return h;}
 static K32Io request(unsigned op,const char *name){K32Io r={.version=1,.size=sizeof r,.operation=op};if(name)strcpy(r.name,name);return r;}
 static int commit(Owner *o,K32Io *r){int e;r->operation=K32_IO_COMMIT;do{e=dispatch(o,r);}while(e==-11);return e;}
@@ -145,7 +146,97 @@ static void test_folders(void){
  r=fs_request(K32_FS_LIST,"COPY","");r.flags=K32_FS_LIST_TMP_CONTENT;
  assert(filesystem(o,&r)==-2);
 }
+/* Only this test drive models a verified HDD. */
+int fd_hdd_verified(unsigned drive){return drive==1;}
+static unsigned package_fixture(const char *path,const char *id,unsigned bytes,unsigned revision){
+ int h=open_path(path,1);assert(h>=0);
+ unsigned char *p=disk[h].data;disk[h].bytes=bytes;
+ memcpy(p,"MZ",2);p[8]=6;p[24]=96;
+ memcpy(p+28,"K386APP1",8);p[37]=1;p[38]=3;memcpy(p+40,id,8);
+ memcpy(p+72,"K32EXE01",8);p[80]=1;p[81]=1;p[82]=24;
+ unsigned at=144,size=bytes-at;
+ memcpy(p+84,&at,4);memcpy(p+88,&size,4);
+ memcpy(p+at,"\177ELF",4);p[bytes-1]=revision;
+ snprintf((char *)p+48,9,"%08X",digest(p+96,bytes-96));
+ assert(!close_handle(h));
+ return digest(p,bytes);
+}
+static void test_packages(void){
+ const char *src="B:\\APPS\\KGTIMER.KGP",*exe="B:\\APPS\\KGTIMER.EXE";
+ const char *tmp="B:\\APPS\\KGTIMER.TMP",*bak="B:\\APPS\\KGTIMER.BAK";
+ clear();Owner *o=owners;
+ K32Io r=request(K32_IO_PACKAGE,0);
+ assert(dispatch(o,&r)==-13);
+ o->hdd=1;assert(dispatch(o,&r)==-13);
+ o->drive=1;
+ r.offset=2;assert(dispatch(o,&r)==-22);
+ r.offset=0;r.name[0]='X';assert(dispatch(o,&r)==-22);
+ r.name[0]=0;r.flags=5;assert(dispatch(o,&r)==-22);
+ r.flags=0;assert(!dispatch(o,&r)&&!r.exists);
+ r.flags=PK_INSTALL;assert(dispatch(o,&r)==-2);
+ /* A wrong ID, malformed overlay, oversized file or corrupt payload cannot
+  * be promoted into APPS. No fallback to the first drive is allowed. */
+ package_fixture(src,"KGNOTES ",1024,1);
+ r.flags=0;assert(dispatch(o,&r)==-22&&!handles(o));assert(!remove_path(src));
+ package_fixture(src,"KGTIMER ",65537,1);
+ assert(dispatch(o,&r)==-22&&!handles(o));assert(!remove_path(src));
+ unsigned a=package_fixture(src,"KGTIMER ",65536,1);
+ MockFile *f=disk+find(src);f->attr=33;f->data[65535]^=1;
+ assert(dispatch(o,&r)==-22&&!handles(o));f->data[65535]^=1;
+ f->data[84]=48;assert(dispatch(o,&r)==-22);f->data[84]=144;
+ memset(f->data+56,' ',16);
+ assert(dispatch(o,&r)==-22&&!handles(o)&&find(exe)<0);
+ f->data[71]=0;f->data[70]=31;
+ assert(dispatch(o,&r)==-22&&!handles(o));
+ memset(f->data+56,0,16);
+ assert(!dispatch(o,&r)&&r.exists==PK_SOURCE&&!r.length&&!r.hash);
+ r.flags=PK_INSTALL;
+ short_write=1;assert(dispatch(o,&r)==-28&&!handles(o)&&find(tmp)<0&&find(exe)<0);
+ corrupt_write=1;assert(dispatch(o,&r)==-22&&!handles(o)&&find(tmp)<0&&find(exe)<0);
+ assert(!dispatch(o,&r));assert(dispatch(o,&r)==-116);
+ r.flags=0;assert(!dispatch(o,&r)&&r.exists==3&&r.length==65536&&r.hash==a);
+ r.flags=PK_REPLACE;assert(!dispatch(o,&r));
+ /* Replacing only the distribution package invalidates a pending command. */
+ assert(!remove_path(src));unsigned b=package_fixture(src,"KGTIMER ",8193,2);
+ assert(dispatch(o,&r)==-116);
+ r.flags=0;assert(!dispatch(o,&r)&&r.exists==(3|PK_UPDATE)&&r.hash==a);
+ r.flags=PK_REPLACE;
+ renames=0;fail_rename=2;
+ assert(dispatch(o,&r)==-5&&find(bak)<0&&find(tmp)<0);
+ assert(digest(disk[find(exe)].data,65536)==a);
+ renames=fail_rename=0;rename_mask=(1u<<2)|(1u<<3);
+ assert(dispatch(o,&r)==-117&&find(exe)<0&&find(tmp)>=0&&find(bak)>=0);
+ rename_mask=0;r.flags=0;assert(!dispatch(o,&r)&&r.exists==(PK_BACKUP|PK_SOURCE|PK_TEMP));
+ r.flags=PK_INSTALL;assert(dispatch(o,&r)==-117);
+ r.flags=PK_RECOVER;assert(!dispatch(o,&r)&&find(tmp)<0&&find(bak)<0);
+ r.flags=0;assert(!dispatch(o,&r)&&r.hash==a);
+ r.flags=PK_REPLACE;fail_remove=1;
+ assert(dispatch(o,&r)==-117&&find(bak)>=0&&find(exe)>=0);
+ fail_remove=0;r.flags=0;assert(!dispatch(o,&r)&&r.hash==b&&r.exists==7);
+ r.flags=PK_RECOVER;assert(!dispatch(o,&r)&&find(bak)<0);
+ r.flags=0;assert(!dispatch(o,&r)&&r.hash==b&&r.length==8193);
+ r.flags=PK_REMOVE;assert(!dispatch(o,&r)&&find(exe)<0&&find(src)>=0);
+ package_fixture(tmp,"KGTIMER ",8193,2);
+ r.flags=0;assert(!dispatch(o,&r)&&r.exists==(PK_SOURCE|PK_TEMP));
+ r.flags=PK_RECOVER;assert(!dispatch(o,&r)&&find(tmp)<0&&find(exe)>=0);
+ /* Neither an unrelated namesake nor a reserved backup may be erased. */
+ package_fixture(bak,"KGNOTES ",8193,3);
+ r.flags=0;assert(dispatch(o,&r)==-22&&find(bak)>=0&&find(exe)>=0);
+ assert(!remove_path(bak));
+ disk[find(exe)].data[40]='X';r.flags=PK_REMOVE;
+ assert(dispatch(o,&r)==-22&&find(exe)>=0);
+ r.offset=1;r.flags=0;
+ package_fixture("B:\\APPS\\KGNOTES.KGP","KGNOTES ",4096,0);
+ assert(!dispatch(o,&r)&&r.exists==PK_SOURCE);
+ r.flags=PK_INSTALL;assert(!dispatch(o,&r)&&find("B:\\APPS\\KGNOTES.EXE")>=0);
+ fail_close=1;r.flags=0;
+ assert(dispatch(o,&r)==-117&&handles(o)==1);
+ assert(!cleanup(o)&&!handles(o)&&find("B:\\APPS\\KGNOTES.EXE")>=0);
+ clear();
+ puts("verified packages: two IDs, stale updates, readback, rollback, recovery and removal PASS");
+}
 int main(void){
+ test_packages();
  test_preview();
  test_folders();
  clear();

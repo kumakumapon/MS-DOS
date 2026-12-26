@@ -607,3 +607,32 @@ Free RAM M	メモリ解放 M
 DOS max	DOS 最大
 XMS max/free	XMS 最大／空き
 96 KiB apps (est.) +	96 KiB アプリ目安 +
+HDD packages	HDDアプリ
+Confirm change	操作の確認
+Packages P	追加 P
+Close this app first	先にアプリを終了してください
+Failed. Check HDD and retry	HDDを確認し再試行してください
+Package changes saved	アプリの変更を保存しました
+Requires a package HDD	対応するHDDが必要です
+Choose a package	アプリを選択してください
+Manage apps on this HDD	HDDの追加アプリを管理します
+Ctrl+K finds installed apps	Ctrl+K でアプリを検索
+Work files will be kept	作業ファイルは保持されます
+Install	インストール
+Update	更新
+Remove	削除
+Update available	更新あり
+Installed	導入済み
+Available	未導入
+Unavailable	利用不可
+Clear	クリア
+Time is up	時間です
+Counting down	計測中
+Adjust with - / +	-／+で分を変更
+-1m	-1分
++1m	+1分
+Save changes before closing?	保存して閉じますか？
+Type a note / Ctrl+S saves	半角英数字を入力、Ctrl+S で保存
+Save failed - original kept	保存に失敗。原本は保持しました
+Saved in Work	作業フォルダに保存しました
+File unavailable - read only	読み取り専用です

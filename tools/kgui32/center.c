@@ -11,7 +11,8 @@ unsigned shell_settings(const Scene *s){
  return s->app_pins|((unsigned)s->preferred[0]<<20)|((unsigned)s->preferred[1]<<25);
 }
 void shell_restore_settings(Scene *s,unsigned data){
- s->app_pins=data&((1u<<registry_count())-1);
+ s->app_pins=0;
+ for(unsigned i=0;i<SHELL_APP_LIMIT;i++)if(registry_at(i))s->app_pins|=data&(1u<<i);
  for(unsigned i=0;i<2;i++){
   s->preferred[i]=(data>>(20+5*i))&31;
   if(!shell_default(s,i))s->preferred[i]=0;

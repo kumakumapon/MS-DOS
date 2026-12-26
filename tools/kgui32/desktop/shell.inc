@@ -47,9 +47,11 @@ static void draw_shell(void){
  Rect close=shell_close(&scene);
  chrome_icon(close.x+10,close.y+5,KG_ICON_CLOSE,16,color(7));
  const char *title=scene.shell_page==SHELL_DESKTOP?"Desktop":scene.shell_page==SHELL_TASKS?"Task manager":scene.shell_page==SHELL_END?(scene.task_fault?"Recover app?":"End task?"):scene.shell_page==SHELL_NOTICES?"Notifications":
+  scene.shell_page==SHELL_PACKAGES?"HDD packages":scene.shell_page==SHELL_PACKAGE_CONFIRM?"Confirm change":
   scene.shell_page==SHELL_APPS?"App manager":scene.shell_page>=SHELL_TXT?"Default / tap again to clear":
   scene.shell_page==SHELL_OPEN?"Open with":scene.shell_page==SHELL_KUMA?"Kuma":scene.shell_page==SHELL_SEARCH?"Find apps":scene.shell_page==SHELL_SWITCH?"Switch windows":scene.shell_page==SHELL_RECENT?"Recent items":scene.shell_page==SHELL_REBOOT?"Restart computer":"About KGUI32";
  ui_label(r.x+8,r.y+5,title,color(7));
+ if(scene.shell_page==SHELL_APPS)desktop_button((Rect){160,34,116,26},KU("Packages P"),DESKTOP_BUTTON_SECONDARY);
  if(scene.shell_page==SHELL_KUMA)desktop_button((Rect){140,34,136,26},KU("Desktop D"),DESKTOP_BUTTON_SECONDARY);
  if(scene.shell_page==SHELL_DESKTOP){
   if(scene.active>=2)desktop_button((Rect){138,34,140,26},KU(scene.space?"Move to 1":"Move to 2"),DESKTOP_BUTTON_SECONDARY);
@@ -104,6 +106,18 @@ static void draw_shell(void){
   if(current&&scene.task_fault){ui_label(178,67,"Faulted",ink());number(250,67,views[id].fault,ink());}
  }
  if(scene.shell_page==SHELL_KUMA){button(16,62,92,"Recent");button(112,62,120,"Restart");button(236,62,76,"Manage");}
+ if(scene.shell_page==SHELL_PACKAGES){
+  const char *message=scene.package_result==-16?"Close this app first":scene.package_result<0?"Failed. Check HDD and retry":
+   scene.package_result?"Package changes saved":!(scene.package[0]|scene.package[1])?"Requires a package HDD":"Choose a package";
+  ui_label(18,68,message,ink());
+  ui_label(20,190,"Manage apps on this HDD",ink());
+  ui_label(20,216,"Ctrl+K finds installed apps",ink());
+ }else if(scene.shell_page==SHELL_PACKAGE_CONFIRM){
+  const ShellApp *app=registry_package(scene.package_index);
+  text(20,68,ku_language?app->japanese:app->name,ink());
+  text(180,68,app->command,ink());
+  ui_label(20,106,"Work files will be kept",ink());
+ }
  if(scene.shell_page>=SHELL_APPS){
   button(16,62,64,"All");button(84,62,64,"TXT");button(152,62,64,"BMP");
   box(20+68*(scene.shell_page-SHELL_APPS),89,56,3,accent());
@@ -121,8 +135,20 @@ static void draw_shell(void){
  if(count>SHELL_ROWS)button(224,62,88,"Next page");
  for(unsigned i=0;i<SHELL_ROWS&&i+scene.shell_top<count;i++){
   unsigned at=i+scene.shell_top;Rect row=shell_row(i);
+  if(scene.shell_page==SHELL_PACKAGE_CONFIRM)row.y+=68;
   int item=shell_item(&scene,at);
   const char *label=shell_label(&scene,at);
+  if(scene.shell_page==SHELL_PACKAGES){
+   unsigned flags=scene.package[at];
+   const ShellApp *app=registry_package(at);
+   int focus=at==scene.shell_selected;
+   u32 fg=focus?color(7):ink();
+   keycap(row,focus?accent():paper(),hairline());
+   text(row.x+8,row.y+8,ku_language?app->japanese:app->name,fg);
+   const char *status=(flags&12)?"Recovery":(flags&16)?"Update available":(flags&1)?"Installed":flags?"Available":"Unavailable";
+   ui_label(164,row.y+8,status,fg);continue;
+  }
+  if(scene.shell_page==SHELL_PACKAGE_CONFIRM&&at==1&&(scene.package[scene.package_index]&13)!=1)continue;
   if(scene.shell_page==SHELL_TASKS){
    GuiSessionView *v=&views[at];
    int active=at==scene.shell_selected;

@@ -173,11 +173,11 @@ $(BUILD)/test-resources4: resources4-test.c ../k386/resources.c ../k386/resource
 $(BUILD)/services-dos.host.o $(BUILD)/services-dos.o: ../kproc/process.h
 
 $(BUILD)/tool.ext.elf: $(BUILD)/tool.ext.o $(BUILD)/io.app.o $(BUILD)/libc.app.o $(BUILD)/crt1.o sdk/app.ld
-	ld -m elf_i386 -T sdk/app.ld $(filter %.o,$^) -o $@
+	ld -m elf_i386 --gc-sections -T sdk/app.ld $(filter %.o,$^) -o $@
 $(BUILD)/KTOOL32.EXE: $(BUILD)/tool.ext.elf package.py
 	python3 package.py $< $@ --abi 258 --features 783 --process --compact --stack-bytes 16384
 $(BUILD)/process-test.ext.elf: $(BUILD)/process-test.ext.o $(BUILD)/io.app.o $(BUILD)/libc.app.o $(BUILD)/crt1.o sdk/app.ld
-	ld -m elf_i386 -T sdk/app.ld $(filter %.o,$^) -o $@
+	ld -m elf_i386 --gc-sections -T sdk/app.ld $(filter %.o,$^) -o $@
 $(BUILD)/PROCTEST.EXE: $(BUILD)/process-test.ext.elf package.py
 	python3 package.py $< $@ --abi 258 --features 783 --process --compact --stack-bytes 16384
 apps: $(BUILD)/KTOOL32.EXE $(BUILD)/PROCTEST.EXE
@@ -186,7 +186,7 @@ $(BUILD)/tool.ext.o $(BUILD)/process-test.ext.o $(BUILD)/io.app.o: sdk/process.h
 $(BUILD)/shell-parse.app.o: ../kproc/shell.c ../kproc/shell.h | $(BUILD)
 	$(CC) -m32 $(CFLAGS) -c $< -o $@
 $(BUILD)/shell.ext.elf: $(BUILD)/shell.ext.o $(BUILD)/shell-parse.app.o $(BUILD)/io.app.o $(BUILD)/libc.app.o $(BUILD)/crt1.o sdk/app.ld
-	ld -m elf_i386 -T sdk/app.ld $(filter %.o,$^) -o $@
+	ld -m elf_i386 --gc-sections -T sdk/app.ld $(filter %.o,$^) -o $@
 $(BUILD)/KSH32.EXE: $(BUILD)/shell.ext.elf package.py
 	python3 package.py $< $@ --abi 258 --features 783 --process --compact --stack-bytes 16384 --min-heap 65536
 apps: $(BUILD)/KSH32.EXE

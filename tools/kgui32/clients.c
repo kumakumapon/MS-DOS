@@ -20,15 +20,34 @@ int kg_take_notice(void){
 int kg_clients_command(unsigned,char *,unsigned);
 int kg_image_clip_request(KgRequest *,unsigned,u32);
 void kg_image_clip_drop(unsigned,u32);
-/* Pump process work only after returning from K32HOST, never inside INT 2F. */
+int kg_clients_grow(void);
+static int trim_clients(unsigned);
+static unsigned process_pump(unsigned seg,unsigned off,unsigned op){
+ unsigned a=0xd3a0;
+ __asm__ volatile("pushw %%es; int $0x2f; popw %%es":"+a"(a):"b"(op):"ecx","edx","esi","edi","cc","memory");
+ return mem_get(seg,off+40)|(unsigned)mem_get(seg,off+41)<<8;
+}
+/* Pump process work only after returning from K32HOST. On a growth request
+ * allocate host + GUI pages together, then resume the exact queued child.
+ * A failed load gives the speculative slot back before the next GUI frame. */
 void kg_process_tick(void){
  unsigned a=0xd3a0,b=0,di;u16 es;
  __asm__ volatile("pushw %%es; int $0x2f; movw %%es,%1; popw %%es":"+a"(a),"=c"(es),"=D"(di):"b"(b):"edx","esi","cc","memory");
  if((a&65535)!=0x3a0d)return;
- unsigned segment=es,offset=di&65535;a=0xd3a0;b=2;
- __asm__ volatile("pushw %%es; int $0x2f; popw %%es":"+a"(a):"b"(b):"ecx","edx","esi","edi","cc","memory");
- unsigned mask=mem_get(segment,offset+40);
- for(unsigned id=0;id<8&&id<k386_capacity();id++)if(mask&(1u<<id)){K386Usage u;if(k386_usage(id,&u)){kg_claim(id,1,u.generation);kg_clients_command(id,"",1);}}
+ unsigned segment=es,offset=di&65535;
+ unsigned start=process_pump(segment,offset,2);
+ if(!start)return;
+ if(mem_get(segment,offset+8)==1)start=__builtin_ctz(start)+1;
+ if(start==65535){
+  unsigned old=k386_capacity();
+  int grown=kg_clients_grow();
+  start=process_pump(segment,offset,3);
+  if(!start&&grown>0)trim_clients(old);
+ }
+ unsigned id=start-1;
+ if(id<k386_capacity()){
+  K386Usage u;if(k386_usage(id,&u)){kg_claim(id,1,u.generation);kg_clients_command(id,"",1);}
+ }
 }
 
 /* The request and client staging record share the loader page. Reload this
