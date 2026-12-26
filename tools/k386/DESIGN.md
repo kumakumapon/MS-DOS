@@ -71,8 +71,15 @@ the real DOS kernel and the other VM remain inaccessible to V86 code.
 D38B grows the V86 pool in pairs. Each extra conventional-memory bank
 owns its link to the preceding pair and its saved contexts. Capacity grows
 only after all allocations succeed. An idle trailing pair may be released.
-The last release also returns the shared swap buffer and two extension page
-directories to DOS. The original D38B view layout still exposes four slots.
+The last release returns the 12 KiB block holding two aligned extension
+page directories to DOS. The original D38B view layout still exposes four slots.
+
+While the API is busy, the monitor exchanges the selected pair's private
+records with the resident pair in place. The second exchange saves changes
+and restores the resident pair, including after an error or a rejected
+release. The chain link, shared event log and request header remain in
+place throughout. This removes one 9,472-byte temporary bank whenever
+the pool has four or more slots.
 
 The first four slots retain distinct CR3 values. Every extension reuses the
 two extension page directories and points them at the original pair's low

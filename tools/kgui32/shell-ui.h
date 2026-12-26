@@ -16,6 +16,8 @@ const ShellApp *shell_default(const Scene *,unsigned);
 unsigned shell_settings(const Scene *);
 void shell_restore_settings(Scene *,unsigned);
 Rect shell_panel(const Scene *);
+unsigned shell_app_room(const GuiStatus *,unsigned dos_kib,unsigned empty,unsigned grow);
+unsigned shell_block_share(const GuiStatus *);
 Rect shell_row(unsigned row);
 Rect shell_close(const Scene *);
 void shell_tasks(Scene *);

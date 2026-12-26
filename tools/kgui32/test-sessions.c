@@ -15,7 +15,12 @@ static char launched[128],programs[4][16],commands[4][128];
 static unsigned process_pumps;
 void kg_process_tick(void){process_pumps++;}
 int kg_clients_command(unsigned id,char *path,unsigned write){assert(id<capacity);if(write){assert(strlen(path)<128);strcpy(commands[id],path);}else{strcpy(path,commands[id]);if(!path[0])return -22;}return 0;}
-int kg_clients_grow(void){return -16;}
+static int can_grow;
+int kg_clients_grow(void){if(!can_grow)return -16;assert(capacity<4);return ++capacity;}
+int kg_clients_capacity(unsigned op,unsigned keep){
+ assert(op==3&&keep+1==capacity&&!states[keep]&&!owned[keep]);
+ capacity=keep;return keep;
+}
 
 unsigned k386_capacity(void){return capacity;}
 extern int gui_session(u32,unsigned),gui_snapshot(u32,unsigned),gui_open_document(unsigned,u32,unsigned,const char *);
@@ -84,6 +89,12 @@ int main(void){
  request.key=0;assert(op(GS_FOCUS)==0&&!session_focus);
  owned[0]=1;owned_generation[0]=generation[0]=9;states[0]=1;owned[1]=0;generation[1]=4;states[1]=2;
  count=calls;assert(gui_open_document(0,9,1,"NOTE.TXT")==-16&&calls==count&&states[1]==2);
+ can_grow=1;fail=8;
+ for(unsigned i=0;i<64;i++){
+  assert(gui_open_document(0,9,1,"NOTE.TXT")==-8&&capacity==2);
+  assert(owned[0]&&owned_generation[0]==9&&states[1]==2);
+ }
+ can_grow=fail=0;count=calls;
  states[1]=3;assert(gui_open_document(0,9,1,"NOTE.TXT")==-16&&calls==count);
  states[1]=4;assert(gui_open_document(0,9,1,"NOTE.TXT")==-16&&calls==count);
  states[1]=0;assert(gui_open_document(0,8,1,"NOTE.TXT")==-116&&calls==count);

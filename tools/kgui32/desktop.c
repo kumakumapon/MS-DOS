@@ -30,7 +30,9 @@ typedef struct {u32 magic,version,frames,events,mx,my,x0,y0,x1,y1,active,drag,pr
  u32 window_magic,window_table,window_stride,window_count,window_result;
  u32 layers_magic,layers,layers_stride,layers_capacity,primary_frames,layer_focus;
  u32 cache_magic,cache_bytes,cache_hits,cache_builds,cache_evictions,cursor_updates,scene_paints;
+ u32 memory_magic,xms_free_kib,xms_largest_kib,dos_largest_kib,estimated_apps;
 } GuiState;
+_Static_assert(__builtin_offsetof(GuiState,memory_magic)==328,"memory debugger ABI");
 volatile GuiState gui_state __attribute__((used,section(".data.gui_state")))={.magic=0x3147554b,.version=1,.terminal_magic=0x3254474b};
 static GuiInfo info;static Scene scene;static u8 font[95*16];
 static WindowLayout layout,exit_layout;
@@ -41,7 +43,6 @@ static unsigned preference_revision;
 static K32Revision pins_revision,history_revision;
 static unsigned history_available,history_serial;
 static unsigned pins_available;
-static unsigned dos_free_kib;
 static GuiStatus desktop_status;
 static unsigned desktop_slots,desktop_ime,input_pending,input_sample;
 static KgPreferences preferences;
@@ -1102,7 +1103,7 @@ int main(int argc,char **argv){
  if(argc>1&&equal(argv[1],"ja"))preferences.language=1;
  apply_preferences();
  desktop_status.free_kib=desktop_status.volume=~0u;
- k32_call(GUI_STATUS,(u32)&desktop_status,sizeof desktop_status);
+ sample_memory();
  layout_available=!kg_state_read(KG_LAYOUT_FILE,&layout,sizeof layout,&layout_revision);
  if(!layout_validate(&layout)&&layout_revision.exists)layout_available=0;
  registry_load();load_pins();load_history();

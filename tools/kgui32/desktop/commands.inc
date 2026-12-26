@@ -10,6 +10,7 @@ static void release_dos_tables(void){
   scene.dynamic=first;free_terminal_pair(first);
  }
 }
+static void reclaim(void);
 static void launch_app(int act,const char *document){
  /* An app can finish between GUI timer events. Decide from the monitor's
   * current state rather than rejecting an available slot from the cache. */
@@ -21,6 +22,7 @@ static void launch_app(int act,const char *document){
   int grown=scene.dynamic&&id<K386_SLOT_LIMIT?reserve_windows(id+1):-16;
   if(!grown)grown=k32_call(GUI_CAPACITY,1,0);
   if(grown<0){
+   if(grown==-8)reclaim();
    scene.action_result=grown;scene_damage(&scene,scene.window[0].r);
    scene_notice_set(&scene,grown==-8?GN_NO_MEMORY:GN_SLOTS_FULL);return;
   }
@@ -37,7 +39,10 @@ static void launch_app(int act,const char *document){
   scene_damage(&scene,scene.window[0].r);
   scene_notice_set(&scene,tasks[id].error==-2?GN_APP_MISSING:tasks[id].error==-8?GN_NO_MEMORY:GN_START_FAILED);
  }
+ /* On refusal, release the speculative client page and host view.
+  * Reclaim consults the monitor and will not trim a live peer. */
  refresh();
+ if(scene.action_result==-8)reclaim();
 }
 static int open_using(const ShellDocument *d,const ShellApp *app){
  if(!app||!(app->types&(d->bitmap?2:1))||!shell_valid_document(d))return -22;
@@ -167,6 +172,7 @@ static void reclaim(void){
 static unsigned key_modifiers;
 static void action(int act){
  unsigned id=scene.slot;
+ int new_dos=act==ACT_MORE_DOS;
  if(act==ACT_NOTICE_INPUT)return;
  if(act==ACT_RECLAIM){refresh();reclaim();return;}
  if(act==ACT_MORE_DOS){
@@ -219,6 +225,9 @@ static void action(int act){
   if(!views[id].state&&!clients[id].token){
    const char *p="KSH.EXE";for(int i=0;i<8;i++)tasks[id].path[i]=p[i];
    tasks[id].error=session_command(id,GS_CREATE,0);
+   if(new_dos&&tasks[id].error==-8){
+    scene_close(&scene,id+2);refresh();reclaim();scene_notice_set(&scene,GN_NO_MEMORY);return;
+   }
    if(tasks[id].error)scene_notice_set(&scene,tasks[id].error==-2?GN_APP_MISSING:GN_SESSION_FAILED);
   }
  }else {

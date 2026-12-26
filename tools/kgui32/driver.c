@@ -23,11 +23,13 @@ volatile GuiPerformance gui_performance={
 };
 static u32 startup_tick;
 static unsigned us_keyboard;
-static unsigned xms_free(void){
+static void xms_space(GuiStatus *status){
  unsigned a=0x0800,b=0,c=0,d=0;
  __asm__ volatile("pushw %%ds; pushw %%es; lcallw *%4; popw %%es; popw %%ds; cld"
                   :"+a"(a),"+b"(b),"+c"(c),"+d"(d):"m"(xms_entry):"esi","edi","cc","memory");
- return (b&255)?~0u:d&65535;
+ /* Function 08h returns largest block in AX and total free in DX. */
+ status->free_kib=(b&255)?~0u:d&65535;
+ status->largest_kib=(b&255)||(a&65535)>(d&65535)?~0u:a&65535;
 }
 static int performance_sample(u32 pointer,unsigned bytes){
  GuiPaintSample sample;
@@ -229,10 +231,11 @@ static int dispatch(void){
  }
  case GUI_STATUS:{
   extern unsigned kg_clients_time(void),kg_clients_date(void);
-  if(c!=sizeof(GuiStatus)){error=-22;break;}
+  if(c!=GUI_STATUS_V1_BYTES&&c!=sizeof(GuiStatus)){error=-22;break;}
   unsigned volume=gui_record.reserved[25]&255;
-  GuiStatus status={kg_clients_date(),kg_clients_time()/60,xms_free(),volume>=1&&volume<=101?volume-1:~0u};
-  error=gui_copy(b,&status,sizeof status,1);break;
+  GuiStatus status={.date=kg_clients_date(),.minutes=kg_clients_time()/60,.volume=volume>=1&&volume<=101?volume-1:~0u};
+  xms_space(&status);
+  error=gui_copy(b,&status,c,1);break;
  }
  case GUI_NOTICE:{extern int kg_take_notice(void);error=b||c?-22:kg_take_notice();break;}
  case GUI_TICKS:error=b||c?-22:(int)input_ticks();break;
@@ -244,9 +247,7 @@ static int dispatch(void){
  case GUI_CAPACITY:
   if(b==7&&!c){
    /* DOS 48h with an impossible size returns the largest free block. */
-   unsigned a=0x4800,paragraphs=65535;
-   __asm__ volatile("int $0x21":"+a"(a),"+b"(paragraphs)::"cc","memory");
-   error=(paragraphs&65535)/64;
+   error=largest()/64;
   }else error=kg_clients_capacity(b,c);
   break;
  case GUI_DISK_ACTIVITY:{

@@ -10,7 +10,7 @@ typedef struct {
  u32 cookie;char path[128];K32HostView task[2];u8 failure[1024];
 } K32HostMailbox;
 _Static_assert(sizeof(K32HostMailbox)==7584,"K32HOST1 diagnostics ABI");
-typedef struct {u16 state,tables;u32 generation;} K32HostSlot;
+typedef struct {u16 state,tables;u32 generation;u16 snapshot_xms;} K32HostSlot;
 extern u16 host_box,host_dynamic_tables;
 extern unsigned host_owner,host_key;
 extern K32HostSlot host_slots[4];
@@ -23,6 +23,9 @@ int host_operate(unsigned,unsigned);
 int host_bank_capacity(unsigned);
 int host_bank_grow(unsigned);
 int host_bank_start(void);
+int host_bank_active(void);
+unsigned host_tables_acquire(void);
+void host_tables_release(void);
 void host_bank_trim(unsigned,unsigned);
 void host_bank_close(unsigned);
 u32 host_task_address(unsigned);

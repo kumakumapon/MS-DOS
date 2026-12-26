@@ -9,7 +9,7 @@ extern int gui_output_range(u32,unsigned);
 #include "ownership.h"
 extern unsigned manager,session_focus;
 extern int kg_clients_command(unsigned,char *,unsigned);
-extern int kg_clients_grow(void);
+extern int kg_clients_grow(void),kg_clients_capacity(unsigned,unsigned);
 extern void kg_process_tick(void);
 /* Shared wire scratch: snapshot copies never schedule or call DOS. */
 extern u8 loader_buffer[4096];
@@ -33,7 +33,10 @@ int gui_open_document(unsigned requestor,u32 generation,unsigned work,const char
   return launch(id,command);
  }
  int count=kg_clients_grow();
- return count<0?count:launch(count-1,command);
+ if(count<0)return count;
+ e=launch(count-1,command);
+ if(e)kg_clients_capacity(3,count-1);
+ return e;
 }
 int gui_session(u32 pointer,unsigned bytes){
  GuiSessionCommand r;

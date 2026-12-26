@@ -36,7 +36,10 @@ typedef struct {u32 version,size,code,columns;u8 bitmap[32];} GuiGlyph;
 _Static_assert(sizeof(GuiGlyph)==48,"CG-ROM glyph ABI");
 #define GUI_HOST_TAG 0x314c4f56u /* Tail bytes: volume, absolute pointer, gesture tag, wheel counter. */
 #define GUI_GESTURE_TAG 0x80u
-typedef struct {u32 date,minutes,free_kib,volume;} GuiStatus;
+/* GUI_STATUS keeps its original four words as a writable prefix. */
+typedef struct {u32 date,minutes,free_kib,volume,largest_kib;} GuiStatus;
+enum { GUI_STATUS_V1_BYTES=16 };
+_Static_assert(__builtin_offsetof(GuiStatus,largest_kib)==GUI_STATUS_V1_BYTES&&sizeof(GuiStatus)==20,"status ABI");
 typedef struct {u32 elapsed,pixels,input,has_input;} GuiPaintSample;
 typedef struct {
  char signature[8];u32 version,size,owner,cookie,hz,ready;
