@@ -102,7 +102,7 @@ int kg_gradient(int x,int y,int w,int h,u32 top,u32 bottom){
  return draw_v2?emit(&(KgDraw){.op=KG_GRADIENT,.x=x,.y=y,.w=w,.h=h,.color=top,.id=bottom}):-38;
 }
 int kg_document_window(const char *path,unsigned volume,unsigned bitmap){
- char name[KG_RECENT_PATH]={0};if(k32_len(path)>=sizeof name||volume>26||bitmap>1)return -22;
+ char name[KG_RECENT_PATH]={0};if(k32_len(path)>=sizeof name||volume>26||bitmap>2)return -22;
  copy(name,path,sizeof name);
  return v2_request(KG_WINDOW_DOCUMENT,0,volume|(bitmap<<8),name,sizeof name);
 }

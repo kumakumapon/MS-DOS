@@ -65,7 +65,26 @@ static int peer_probe(int argc,char **argv){
   k32_wait(K32_WAIT_TIME,100);
  }
 }
+/* Occupy multiple XMS pages without consuming any input. The real-mode
+ * observer sends q after all children are concurrently alive. */
+static int pressure(void){
+ unsigned records,descriptors,ends[2];
+ CHECK(!k32_process_limits(&records,&descriptors)&&records>=14&&descriptors>=16);
+ for(unsigned i=0;i<8;i++){
+  CHECK(!k32_pipe(ends));
+  CHECK(k32_pipe_write(ends[1],&i,sizeof i)==sizeof i);
+ }
+ for(unsigned i=0;i<12;i++){
+  int child=k32_spawn_expand("KTOOL32.EXE wait",0,0);
+  CHECK(child>0);
+  for(unsigned j=0;j<2;j++)CHECK(!k32_message_send((unsigned)child,&j,sizeof j));
+ }
+ process_stats[1]=50;
+ CHECK(k32_getchar()=='q');
+ return 0;
+}
 int main(int argc,char **argv){
+ if(argc==2&&!k32_strcmp(argv[1],"grow"))return pressure();
  if(argc>1&&argv[1][0]=='n'){K32Io denied=k32_process_request(KP_INFO);CHECK(k32_process_call(&denied)==-38);process_stats[1]=30;for(;;){int key=k32_poll_key();if(key>=0&&(key&255)=='q')return 0;k32_wait(K32_WAIT_TIME,100);}}
  if(argc>1&&(!k32_strcmp(argv[1],"send")||!k32_strcmp(argv[1],"receive")))return peer_probe(argc,argv);
  if(boundaries())return 1;

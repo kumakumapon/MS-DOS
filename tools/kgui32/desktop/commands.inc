@@ -45,13 +45,13 @@ static void launch_app(int act,const char *document){
  if(scene.action_result==-8)reclaim();
 }
 static int open_using(const ShellDocument *d,const ShellApp *app){
- if(!app||!(app->types&(d->bitmap?2:1))||!shell_valid_document(d))return -22;
+ if(!app||!shell_valid_document(d)||!(app->types&(1u<<d->bitmap)))return -22;
  char command[64];const char *program=app->command;unsigned n=0;
  while(*program)command[n++]=*program++;
  command[n++]=' ';command[n++]='@';command[n++]=d->volume?'A'+d->volume-1:'-';command[n++]=' ';
  for(unsigned i=0;i<KG_RECENT_PATH;i++){
   char ch=d->path[i];command[n++]=ch;
-  if(!ch){scene.action_result=-16;launch_app(app->action,command);return scene.action_result;}
+  if(!ch){scene.action_result=-16;launch_app(app_action(app),command);return scene.action_result;}
  }
  return -22;
 }
@@ -65,31 +65,78 @@ static void launch_recent(void){
  const ShellDocument *d=shell_document(&scene,scene.document_index);
  if(d&&shell_valid_document(d))launch_document(d);
 }
-enum { PINS_MAGIC=0x3150474b };
+/* KGP1 is preserved until a nonlegacy pin or handler is selected. KGP2
+ * stores IDs, never the scan order of files in the FAT directory. */
+enum { PINS_MAGIC=0x3150474b, PINS_V2=0x3250474b };
+static u32 *pin_buffer(void){return k32_alloc(4096);}
 static void load_pins(void){
- u32 data[2]={0};
- pins_available=layout_available&&!kg_state_read(KG_PINS_FILE,data,sizeof data,&pins_revision);
- if(pins_available&&data[0]==PINS_MAGIC)shell_restore_settings(&scene,data[1]);
+ if(!layout_available)return;
+ unsigned data[2]={0};
+ int e=kg_state_read(KG_PINS_FILE,data,sizeof data,&pins_revision);
+ if(!e){
+  pins_available=!pins_revision.exists||data[0]==PINS_MAGIC;
+  if(pins_available)shell_restore_settings(&scene,data[1]);
+  return;
+ }
+ if(e!=-22||k32_io_revision(KG_PINS_FILE,0,&pins_revision)<0)return;
+ unsigned bytes=pins_revision.length;
+ if(bytes<20||bytes>4096||bytes%4)return;
+ u32 *buf=pin_buffer();if(!buf)return;
+ if(!kg_state_read(KG_PINS_FILE,buf,bytes,&pins_revision)&&buf[0]==PINS_V2){
+  pins_available=1;shell_restore_settings(&scene,buf[1]);
+  for(unsigned i=0;i<3;i++){
+   unsigned j=registry_find(buf[2+i]);
+   if(buf[2+i]&&j>=SHELL_APP_LIMIT&&registry_at(j)){
+    scene.preferred[i]=j+1;
+    if(!shell_default(&scene,i))scene.preferred[i]=0;
+   }
+  }
+  for(unsigned i=5;i<bytes/4;i++){
+   unsigned j=registry_find(buf[i]);
+   PackageEntry *p=registry_external(j-SHELL_APP_LIMIT);
+   if(p&&registry_at(j))p->pinned=1;
+  }
+ }
+ k32_free(buf);
 }
 static void save_pins(void){
  if(!pins_available)return;
- u32 data[]={PINS_MAGIC,shell_settings(&scene)},hash=2166136261u;
- int e=k32_io_save(KG_PINS_FILE,data,sizeof data,&pins_revision);
+ u32 *buf=pin_buffer();if(!buf){scene_notice_set(&scene,GN_NO_MEMORY);return;}
+ unsigned n=5;
+ buf[0]=PINS_V2;buf[1]=shell_settings(&scene);
+ for(unsigned i=0;i<3;i++)buf[i+2]=scene.preferred[i]>SHELL_APP_LIMIT?registry_key(scene.preferred[i]-1):0;
+ for(unsigned j=SHELL_APP_LIMIT;j<registry_limit();j++)
+  if(registry_at(j)&&registry_external(j-SHELL_APP_LIMIT)->pinned)buf[n++]=registry_key(j);
+ if(n==5&&!buf[2]&&!buf[3]&&!buf[4]){n=2;buf[0]=PINS_MAGIC;}
+ int e=k32_io_save(KG_PINS_FILE,buf,n*4,&pins_revision);
  if(e>=0){
-  for(unsigned i=0;i<sizeof data;i++)hash=(hash^((const u8 *)data)[i])*16777619u;
-  pins_revision=(K32Revision){1,sizeof data,hash};
+  u32 hash=2166136261u;
+  for(unsigned i=0;i<n*4;i++)hash=(hash^((const u8 *)buf)[i])*16777619u;
+  pins_revision=(K32Revision){1,n*4,hash};
  }else scene_notice_set(&scene,GN_LAYOUT_SAVE_FAILED);
+ k32_free(buf);
 }
 static void load_history(void){
  ShellHistory saved={0};
  history_available=!kg_state_read(KG_HISTORY_FILE,&saved,sizeof saved,&history_revision);
  if(!history_available||!history_revision.exists)return;
+ if(saved.version==2&&saved.recent_apps<=SHELL_MRU){
+  unsigned n=0;
+  for(unsigned i=0;i<saved.recent_apps;i++){
+   unsigned slot=registry_find(saved.app_recent[i]);
+   if(registry_at(slot))saved.app_recent[n++]=slot;
+  }
+  saved.version=1;saved.recent_apps=n;
+ }
  history_available=shell_restore_history(&scene,&saved);
 }
 static void save_history(void){
  if(!scene.history_dirty||!history_available)return;
  ShellHistory saved={.version=1,.recent_apps=scene.history.recent_apps};
- for(unsigned i=0;i<saved.recent_apps;i++)saved.app_recent[i]=scene.history.app_recent[i];
+ for(unsigned i=0;i<saved.recent_apps;i++){
+  saved.app_recent[i]=registry_key(scene.history.app_recent[i]);
+  if(saved.app_recent[i]>=SHELL_APP_LIMIT)saved.version=2;
+ }
  for(unsigned i=0;i<scene.history.document_count;i++){
   ShellDocument *doc=&scene.history.documents[i];
   if(!doc->volume)saved.documents[saved.document_count++]=*doc;
@@ -172,6 +219,26 @@ static void reclaim(void){
 /* Only the desktop receives package authority. Hold the exact state shown
  * at confirmation so an intervening disk change cannot be acknowledged. */
 static K32Io packages[PKG_COUNT];
+/* Discover the APPS directory once per mounted disk. Refresh statuses
+ * before each confirmation without changing a running desktop's actions. */
+static void discover_packages(void){
+ char *ids=k32_alloc(4096);if(!ids)return;
+ K32Io r={.version=1,.size=sizeof r,.operation=K32_IO_PACKAGE,.flags=6,.bytes=4096,.data=(u32)ids};
+ int bytes=k32_io(&r);
+ if(bytes>0&&bytes<=4096&&!(bytes%8)){
+  unsigned n=bytes/8;
+  PackageEntry *p=k32_alloc(n*sizeof *p);
+  if(p){
+   for(unsigned i=0;i<n;i++){
+    p[i]=(PackageEntry){0};
+    for(unsigned j=0;j<8;j++)p[i].status.name[j]=ids[i*8+j];
+    registry_describe(p+i,i);
+   }
+   registry_publish(p,n);
+  }else scene_notice_set(&scene,GN_NO_MEMORY);
+ }
+ k32_free(ids);
+}
 static void scan_packages(void){
  static unsigned present;
  for(unsigned i=0;i<PKG_COUNT;i++){
@@ -185,10 +252,25 @@ static void scan_packages(void){
   present=(present&~(1u<<i))|((r.exists&1)<<i);
  }
  registry_packages(present);
+ for(unsigned i=0;i<package_count()-PKG_COUNT;i++){
+  PackageEntry *p=registry_external(i);
+  /* Never take over an EXE name reserved by the legacy distribution. */
+  if(!registry_available(PKG_COUNT+i))continue;
+  K32Package meta={0};
+  K32Io r=k32_io_name(K32_IO_PACKAGE,p->status.name);
+  r.data=(u32)&meta;r.bytes=sizeof meta;
+  if(k32_io(&r)!=(int)sizeof meta){
+   if(!(p->status.exists&1))p->status.exists=64;
+   continue;
+  }
+  p->status=r;p->status.data=p->status.bytes=0;p->meta=meta;
+  registry_describe(p,i);
+ }
+
 }
 static int change_package(void){
  unsigned i=scene.package_index;
- if(i>=PKG_COUNT||!scene.package[i])return -22;
+ if(!package_flags(&scene,i))return -22;
  refresh();
  const char *program=registry_package(i)->command;
  for(int id=0;id<scene.slots;id++){
@@ -197,15 +279,25 @@ static int change_package(void){
   while(program[j]&&program[j]==views[id].program[j])j++;
   if(!program[j]&&!views[id].program[j])return -16;
  }
- K32Io r=packages[i];r.flags=scene.package_operation;
+ K32Io r=i<PKG_COUNT?packages[i]:registry_external(i-PKG_COUNT)->status;r.flags=scene.package_operation;
  return k32_io(&r);
 }
 static void manage_packages(int apply){
  int result=apply?change_package():0;
  scan_packages();
- unsigned pins=scene.app_pins;
- shell_restore_settings(&scene,shell_settings(&scene));
- if(pins!=scene.app_pins)save_pins();
+ unsigned dirty=0;
+ for(unsigned i=0;i<registry_limit();i++)if(!registry_at(i)){
+  if(i<SHELL_APP_LIMIT){
+   dirty|=scene.app_pins&(1u<<i);scene.app_pins&=~(1u<<i);
+  }else{
+   PackageEntry *p=registry_external(i-SHELL_APP_LIMIT);
+   dirty|=p->pinned;p->pinned=0;
+  }
+ }
+ for(unsigned i=0;i<3;i++)if(scene.preferred[i]&&!shell_default(&scene,i)){
+  scene.preferred[i]=0;dirty=1;
+ }
+ if(dirty)save_pins();
  unsigned count=0;
  for(unsigned i=0;i<scene.history.recent_apps;i++){
   unsigned slot=scene.history.app_recent[i];
@@ -215,7 +307,7 @@ static void manage_packages(int apply){
   scene.history.recent_apps=count;scene.history_dirty=1;save_history();
  }
  scene.action_result=result;
- scene.package_result=result<0?result:apply&&!scene.package[scene.package_index]&&scene.package_operation!=3?-5:apply;
+ scene.package_result=result<0?result:apply&&!package_flags(&scene,scene.package_index)&&scene.package_operation!=3?-5:apply;
  shell_packages(&scene);
 }
 static unsigned key_modifiers;
@@ -224,6 +316,13 @@ static void action(int act){
  int new_dos=act==ACT_MORE_DOS;
  if(act==ACT_NOTICE_INPUT)return;
  if(act==ACT_PACKAGES||act==ACT_PACKAGE_CHANGE){manage_packages(act==ACT_PACKAGE_CHANGE);return;}
+ if(act==ACT_TASK_TREE||act==ACT_TASK_PRIORITY){
+  if(act==ACT_TASK_PRIORITY&&id<(unsigned)scene.slots&&views[id].generation==scene.task_expected){
+   int e=session_command(id,GS_PRIORITY,65535);
+   if(e)scene_notice_set(&scene,GN_SESSION_FAILED);
+  }
+  tree_sample=0;refresh();return;
+ }
  if(act==ACT_RECLAIM){refresh();reclaim();return;}
  if(act==ACT_TASK_RECOVER){
   refresh();

@@ -28,7 +28,9 @@ class Services(unittest.TestCase):
   for path in (b'kgtimer.exe',b'B:\\APPS\\KGTIMER.EXE',b'a:/apps/KgTimer.Exe'):
    self.assertEqual(L.k32_package_name(path),b'KGTIMER.EXE')
   self.assertEqual(L.k32_package_name(b'B:kgnotes.exe'),b'KGNOTES.EXE')
-  for path in (b'KGTIMER.KGP',b'KGNOTES.TMP',b'KGTIMERX.EXE',b'KGTIMER.EXE/OTHER.EXE',b''):
+  for path in (b'KXCSV001.EXE',b'b:\\APPS\\Kxcsv001.Exe'):
+   self.assertEqual(L.k32_package_name(path),b'KXCSV001.EXE')
+  for path in (b'KXCSV001.KGP',b'KXCSV01.EXE',b'KXCSV00_.EXE',b'KGTIMER.KGP',b'KGNOTES.TMP',b'KGTIMERX.EXE',b'KGTIMER.EXE/OTHER.EXE',b''):
    self.assertIsNone(L.k32_package_name(path))
  def span(self,at,n):
   p=U();return (p.value if L.loader_span(at,n,c.byref(p)) else None)

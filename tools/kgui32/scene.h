@@ -30,11 +30,13 @@ typedef struct {
  Rect restored;
  unsigned space_of,pan_x,pan_y,task_generation,faulted;
  int scroll_x,scroll_y,graphical,menu,shell,command,placement;
+ unsigned tree_slot,tree_depth,tree_seen,priority,reason,last_runs,idle_samples;
+ KpStatus proc;
  unsigned task_group; /* one-based leader index, zero for ungrouped tasks */
 } SceneSlot;
 typedef struct {
  int width,height,mx,my,buttons,active,drag,dx,dy;
- unsigned space,timeline;
+ unsigned space,timeline,tree;
  int last_focus[2];
  Rect drag_origin,preview;
  int dragging;
@@ -57,11 +59,11 @@ typedef struct {
  unsigned task_menu;
  ShellHistory history;
  unsigned char notices[NOTICE_LIMIT],notice_count;
- unsigned char preferred[2]; /* One-based catalog slot, zero asks the user. */
+ unsigned preferred[3]; /* One-based catalog slot, zero asks the user. */
  ShellDocument pending_document;
  int pending_action;
 } Scene;
-enum {ACT_NONE,ACT_EXIT,ACT_START,ACT_STOP,ACT_NEW,ACT_RUN,ACT_KEY,ACT_END,ACT_PAUSE,ACT_RESUME,ACT_RESTART,ACT_SCROLL,ACT_CALCULATOR,ACT_CLOCK,ACT_SHELL,ACT_FILES,ACT_EDITOR,ACT_IMAGE,ACT_WORDS,ACT_SHELL32,ACT_CALENDAR,ACT_SETTINGS,ACT_MEMO,ACT_EXTRA,ACT_OPEN_WITH=ACT_CALCULATOR+SHELL_APP_LIMIT,ACT_NOTICE_INPUT,ACT_REBOOT,ACT_OPEN_RECENT,ACT_PIN_CHANGED,ACT_HISTORY_CHANGED,ACT_TASK_END,ACT_CAPTURE_SCREEN,ACT_CAPTURE_WINDOW,ACT_MORE_DOS,ACT_RECLAIM,ACT_TASK_RECOVER,ACT_PACKAGES,ACT_PACKAGE_CHANGE};
+enum {ACT_NONE,ACT_EXIT,ACT_START,ACT_STOP,ACT_NEW,ACT_RUN,ACT_KEY,ACT_END,ACT_PAUSE,ACT_RESUME,ACT_RESTART,ACT_SCROLL,ACT_CALCULATOR,ACT_CLOCK,ACT_SHELL,ACT_FILES,ACT_EDITOR,ACT_IMAGE,ACT_WORDS,ACT_SHELL32,ACT_CALENDAR,ACT_SETTINGS,ACT_MEMO,ACT_EXTRA,ACT_OPEN_WITH=1024,ACT_NOTICE_INPUT,ACT_REBOOT,ACT_OPEN_RECENT,ACT_PIN_CHANGED,ACT_HISTORY_CHANGED,ACT_TASK_END,ACT_CAPTURE_SCREEN,ACT_CAPTURE_WINDOW,ACT_MORE_DOS,ACT_RECLAIM,ACT_TASK_RECOVER,ACT_PACKAGES,ACT_PACKAGE_CHANGE,ACT_TASK_TREE,ACT_TASK_PRIORITY};
 void place_window(Scene *,int,int);
 void scene_space(Scene *,unsigned,int);
 Rect app_canvas(const Scene *,unsigned);

@@ -136,6 +136,20 @@ $(BUILD)/KGTIMER.EXE: $(BUILD)/timer.elf $(K32)/package.py
 	python3 $(K32)/package.py $< $@ --abi 257 --features 39 --client --compact --heap-budget 65536
 $(BUILD)/KGNOTES.EXE: $(BUILD)/notes.elf $(K32)/package.py
 	python3 $(K32)/package.py $< $@ --abi 257 --features 295 --client --compact --heap-budget 65536
+# External SDK sample. Its package can be built without relinking the desktop.
+$(BUILD)/csv.elf: $(BUILD)/csv.app.o $(BUILD)/fs.sdk.o $(BUILD)/io.sdk.o $(BUILD)/libc.sdk.o $(BUILD)/sdk.o $(BUILD)/i18n.o $(BUILD)/crt.o $(K32)/sdk/app.ld
+	$(LINK_CLIENT) $(filter %.o,$^) -o $@
+$(BUILD)/KXCSV001.EXE: $(BUILD)/csv.elf $(K32)/package.py
+	python3 $(K32)/package.py $< $@ --abi 257 --features 295 --client --compact --heap-budget 65536
+$(BUILD)/KXCSV001.KGP: $(BUILD)/KXCSV001.EXE kgp.py
+	python3 kgp.py $< $@ --title 'CSV Viewer' --icon 4 --extension CSV
+$(BUILD)/test-csv: test-csv.c apps/csv-model.h sdk/text.h | $(BUILD)
+	$(CC) -Wall -Wextra -Werror -fsanitize=address,undefined $< -o $@
+.PHONY: csv test-csv-run
+csv: $(BUILD)/KXCSV001.KGP
+test-csv-run: $(BUILD)/test-csv csv
+	$(BUILD)/test-csv
+test: test-csv-run
 $(BUILD)/boundary.elf: $(BUILD)/boundary.app.o $(BUILD)/crt.o $(K32)/sdk/app.ld
 	ld -m elf_i386 --gc-sections -T $(K32)/sdk/app.ld $(filter %.o,$^) -o $@
 $(BUILD)/KGBAD.EXE: $(BUILD)/boundary.elf $(K32)/package.py
@@ -320,7 +334,7 @@ $(BUILD)/menu-popup.o: sdk/menu-popup.c sdk/menu.h sdk/kgui.h $(UI_HEADERS) Make
 $(BUILD)/editor.elf $(BUILD)/image.elf $(BUILD)/files.elf $(BUILD)/words.elf: $(BUILD)/menu-popup.o
 $(BUILD)/menu-draw.o: sdk/menu-draw.c sdk/menu.h ../desktop-style.h $(UI_HEADERS) Makefile | $(BUILD)
 	$(CC) $(CFLAGS) -m32 -c $< -o $@
-$(BUILD)/timer.elf $(BUILD)/notes.elf $(BUILD)/calculator.elf $(BUILD)/clock.elf $(BUILD)/files.elf $(BUILD)/editor.elf $(BUILD)/image.elf $(BUILD)/words.elf: $(BUILD)/menu.o $(BUILD)/menu-draw.o $(BUILD)/widgets.o $(BUILD)/widgets-draw.o
+$(BUILD)/csv.elf $(BUILD)/timer.elf $(BUILD)/notes.elf $(BUILD)/calculator.elf $(BUILD)/clock.elf $(BUILD)/files.elf $(BUILD)/editor.elf $(BUILD)/image.elf $(BUILD)/words.elf: $(BUILD)/menu.o $(BUILD)/menu-draw.o $(BUILD)/widgets.o $(BUILD)/widgets-draw.o
 $(BUILD)/test-menu: test-menu.c sdk/menu.c sdk/menu.h sdk/protocol.h sdk/stopwatch.h ../desktop-style.h | $(BUILD)
 	$(CC) -Wall -Wextra -Werror -fsanitize=address,undefined test-menu.c sdk/menu.c -o $@
 test: test-menu-run

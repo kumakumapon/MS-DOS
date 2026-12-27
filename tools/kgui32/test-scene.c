@@ -635,6 +635,49 @@ static void memory_pressure(void){
  status.free_kib=status.largest_kib=~0u;
  assert(shell_block_share(&status)==~0u&&shell_app_room(&status,8,1,2)==~0u);
 }
+static void external_catalog(void){
+ Scene s;scene_init(&s,640,400);
+ static PackageEntry pkg[260];
+ for(unsigned i=0;i<260;i++){
+  PackageEntry *p=pkg+i;
+  strcpy(p->status.name,"KX000000");
+  p->status.name[5]+=(i/100)%10;p->status.name[6]+=(i/10)%10;p->status.name[7]+=i%10;
+  p->status.exists=3;strcpy(p->meta.extension,"CSV");registry_describe(p,i);
+ }
+ registry_publish(pkg,260);
+ assert(registry_limit()==280&&package_count()==262);
+ assert(registry_nth(270)==&pkg[259].app);
+ shell_search(&s);strcpy(s.shell_query,"KX000259");
+ int action=shell_item(&s,0);assert(action==ACT_CALCULATOR+279&&shell_count(&s)==1);
+ assert(shell_key(&s,&(GuiEvent){.key=16})==ACT_PIN_CHANGED&&shell_pinned(&s,action));
+ assert(shell_app(action)==&pkg[259].app&&registry_handler(2,259)==&pkg[259].app);
+ s.preferred[2]=280;assert(shell_default(&s,2)==&pkg[259].app);
+ assert(shell_valid_document(&(ShellDocument){.path="TABLE.CSV",.bitmap=2}));
+ assert(!shell_valid_document(&(ShellDocument){.path="TABLE.TXT",.bitmap=2}));
+ shell_record_launch(&s,action);assert(s.history.app_recent[0]==279);
+ unsigned id=registry_key(279);
+ PackageEntry temp=pkg[0];pkg[0]=pkg[259];pkg[259]=temp;
+ registry_describe(pkg,0);registry_describe(pkg+259,259);
+ assert(registry_find(id)==20&&registry_key(20)==id&&registry_find(~0u)==~0u);
+ pkg[0].status.exists=35;
+ shell_packages(&s);s.shell_selected=2;
+ assert(shell_key(&s,&(GuiEvent){.key=13})==ACT_NOTICE_INPUT&&s.shell_selected==2);
+ assert(shell_count(&s)==4);
+ s.shell_selected=3;assert(shell_key(&s,&(GuiEvent){.key=13})==ACT_PACKAGE_CHANGE&&s.package_operation==5);
+ registry_publish(0,0);
+}
+static void process_tree(void){
+ Scene s;scene_init(&s,640,400);shell_tasks(&s);
+ s.task[0].task_generation=2;s.task[0].proc=(KpStatus){.token=8,.parent=5,.parent_slot=1};
+ s.task[1].task_generation=3;s.task[1].proc=(KpStatus){.token=5};
+ assert(shell_key(&s,&(GuiEvent){.key='p'})==ACT_TASK_TREE);
+ shell_tree_order(&s);
+ assert(shell_item(&s,0)==1&&shell_item(&s,1)==0&&s.task[0].tree_depth==1);
+ s.shell_selected=1;
+ assert(shell_key(&s,&(GuiEvent){.key='+'})==ACT_TASK_PRIORITY&&s.slot==0&&s.task_expected==2);
+ s.task[1].proc.token=9;shell_tree_order(&s);
+ assert(shell_item(&s,0)==0&&s.task[0].tree_depth==0);
+}
 static void packages(void){
  Scene s;scene_init(&s,640,400);
  assert(registry_available(0)&&registry_available(1)&&!registry_available(2));
@@ -661,7 +704,7 @@ static void packages(void){
  registry_packages(0);
 }
 int main(void){
- packages();
+ external_catalog();process_tree();packages();
  memory_pressure();
  workspaces(640,400);workspaces(800,600);meter_samples();drag_layout(640,400);drag_layout(800,600);
  many_tasks(640,400);many_tasks(800,600);task_manager();centers();

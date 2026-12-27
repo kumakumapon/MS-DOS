@@ -3,12 +3,12 @@
 /* Keep the 8-byte KGUIPINS record. Older desktops only set bits 0..11. */
 _Static_assert(SHELL_APP_LIMIT<=20,"two five-bit defaults above the pin mask");
 const ShellApp *shell_default(const Scene *s,unsigned bitmap){
- if(bitmap>1)return 0;
+ if(bitmap>2)return 0;
  const ShellApp *app=registry_at((unsigned)s->preferred[bitmap]-1);
  return app&&(app->types&(1u<<bitmap))?app:0;
 }
 unsigned shell_settings(const Scene *s){
- return s->app_pins|((unsigned)s->preferred[0]<<20)|((unsigned)s->preferred[1]<<25);
+ return s->app_pins|((s->preferred[0]<=SHELL_APP_LIMIT?s->preferred[0]:0)<<20)|((s->preferred[1]<=SHELL_APP_LIMIT?s->preferred[1]:0)<<25);
 }
 void shell_restore_settings(Scene *s,unsigned data){
  s->app_pins=0;

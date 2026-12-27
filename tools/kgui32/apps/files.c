@@ -46,11 +46,11 @@ static void refresh(void){close_cursor();files_stats.error=0;count=work_stage=0;
 static int enumerate(void){
  if(!loading||(holding&&count))return 0;
  for(unsigned i=0;i<4;i++){
-  K32Work first=k32_work_name(K32_WORK_FIRST,"");if(work_stage)first.flags=K32_WORK_BMP;first.data=(unsigned)&entry;first.bytes=sizeof entry;
+  K32Work first=k32_work_name(K32_WORK_FIRST,"");if(work_stage)first.flags=work_stage==1?K32_WORK_BMP:K32_WORK_CSV;first.data=(unsigned)&entry;first.bytes=sizeof entry;
   int e=cursor?k32_dir_next(cursor,&entry):work?k32_work(&first):k32_dir_first(&entry);
   if(e<0){files_stats.error=-e;message=work?"Cannot read Work":"Cannot read A: root";close_cursor();break;}
   cursor=entry.cursor;
-  if(!e){close_cursor();if(work&&!work_stage){work_stage=loading=1;}break;}
+  if(!e){close_cursor();if(work&&work_stage<2){work_stage++;loading=1;}break;}
   if(count==ENTRIES){message="Root entry limit reached";close_cursor();break;}
   entries[count++]=entry;
  }
@@ -111,10 +111,11 @@ static void switch_root(void){
  refresh();
 }
 static void edit_selected(void){
- if(loading||!list.count){message="Select a TXT or BMP file";return;}
+ if(loading||!list.count){message="Select TXT, BMP or CSV";return;}
  K32DirEntry *d=&entries[matches[list.selected]];unsigned n=k32_len(d->name);
  int bitmap=n>=5&&d->name[n-4]=='.'&&upper(d->name[n-3])=='B'&&upper(d->name[n-2])=='M'&&upper(d->name[n-1])=='P';
- if((d->attributes&16)||n<5||d->name[n-4]!='.'||(!bitmap&&(upper(d->name[n-3])!='T'||upper(d->name[n-2])!='X'||upper(d->name[n-1])!='T'))){message="Select a TXT or BMP file";return;}
+ if(n>=5&&upper(d->name[n-3])=='C'&&upper(d->name[n-2])=='S'&&upper(d->name[n-1])=='V')bitmap=2;
+ if((d->attributes&16)||n<5||d->name[n-4]!='.'||(!bitmap&&(upper(d->name[n-3])!='T'||upper(d->name[n-2])!='X'||upper(d->name[n-1])!='T'))){message="Select TXT, BMP or CSV";return;}
  if(!bitmap&&d->bytes>65536){message="Editor limit: 64 KiB";return;}
  int e=kg_document_window(d->name,work?0:1,bitmap);
  files_stats.error=e<0?-e:0;

@@ -2,152 +2,400 @@
 #include "io.h"
 #include "libc.h"
 #include "../../kproc/shell.h"
+
 volatile unsigned shell_stats[16] __attribute__((section(".data.stats")))={0x3248534b,1};
-static unsigned char output[1048576],input[4096],received[256];
+static KpSpool spool;
 static KpShell plan;
-static void finish(unsigned *children,unsigned n){for(unsigned i=0;i<n;i++)if(children[i])k32_process_cancel(children[i]);for(unsigned i=0;i<n;i++)if(children[i])for(unsigned j=0;j<4096;j++){int e=k32_process_wait(children[i],0,0);if(e!=-11)break;k32_wait(K32_WAIT_TIME,16);}}
+static KpJob *jobs;
+static unsigned capacity;
+
+/* A pipeline owns its own pending input, children, stream handles and
+ * unpublished output. No live pointers into the reusable parser survive. */
+typedef struct Pipeline {
+ unsigned children[KP_SHELL_COMMANDS],count,done;
+ unsigned source,length,position,chunk,at,writer,reader,eof,bytes;
+ unsigned char pending[256];
+ unsigned console,closed;
+ char output[13];
+ K32Revision revision;
+ KpBuffer buffer;
+} Pipeline;
+static unsigned char bulk[4096];
+static void refresh_jobs(int notify);
 static int spawn(const char *command,unsigned in,unsigned out){
  int token=k32_spawn_expand(command,in,out);
- /* Older brokers reject the opt-in expansion flag before queuing a child. */
  return token==-22?k32_spawn(command,in,out):token;
+}
+static int close_pipe(unsigned *token){
+ if(!*token)return 0;
+ int e=k32_pipe_close(*token);
+ if(!e)*token=0;
+ return e;
+}
+static void finish(unsigned *children,unsigned n){
+ for(unsigned i=0;i<n;i++)if(children[i])k32_process_cancel(children[i]);
+ for(unsigned i=0;i<n;i++)if(children[i])for(unsigned j=0;j<4096;j++){
+  int e=k32_process_wait(children[i],0,0);
+  if(e!=-11)break;
+  k32_wait(K32_WAIT_TIME,16);
+ }
+}
+static int publish(Pipeline *p){
+ K32Io tx;
+ int e=k32_io_begin(p->output,&p->revision,&tx);
+ if(e<0)return e;
+ unsigned remaining=p->buffer.bytes;
+ for(unsigned at=p->buffer.head;remaining;at=spool.next[at]){
+  unsigned n=remaining>KP_SPOOL_PAGE?KP_SPOOL_PAGE:remaining;
+  int wrote=k32_io_write(&tx,spool.data[at-1],n);
+  if(wrote!=(int)n){e=wrote<0?wrote:-28;break;}
+  remaining-=n;
+ }
+ if(!e)e=k32_io_commit(&tx);
+ if(e<0){
+  int closed=k32_io_abort(&tx,1);
+  if(closed<0)return closed;
+ }
+ return e;
+}
+static int release(Pipeline *p,int error){
+ int e=close_pipe(&p->writer);if(!error)error=e;
+ e=close_pipe(&p->reader);if(!error)error=e;
+ if(p->source){e=k32_io_close(p->source);if(!error)error=e;}
+ if(error)finish(p->children,p->count);
+ else if(p->output[0])error=publish(p);
+ kp_discard(&spool,&p->buffer);
+ return error;
+}
+/* Parent keeps only the input writer and the final reader. Close each
+ * transferred end immediately after the child has inherited its copy. */
+static int launch(Pipeline *p,int background){
+ p->count=plan.count;
+ k32_memcpy(p->output,plan.output,sizeof p->output);
+ int e=0;
+ if(p->output[0]&&(e=k32_io_revision(p->output,0,&p->revision)))return e;
+ if(plan.input[0]){
+  int h=k32_io_open(plan.input,0,&p->length);
+  if(h<0)return h;
+  p->source=(unsigned)h;
+ }
+ unsigned ends[2];
+ e=k32_pipe(ends);if(e)return e;
+ p->reader=ends[0];p->writer=ends[1];
+ /* Background pipelines never consume keystrokes belonging to the prompt. */
+ if(background&&!p->source&&(e=close_pipe(&p->writer)))return e;
+ for(unsigned i=0;i<p->count;i++){
+  e=k32_pipe(ends);if(e)return e;
+  int child=spawn(plan.command[i],p->reader,ends[1]);
+  if(child>0)p->children[i]=(unsigned)child;
+  int closed=close_pipe(&ends[1]);
+  if(child<0||closed||(e=close_pipe(&p->reader))){
+   close_pipe(&ends[0]);
+   return child<0?child:closed?closed:e;
+  }
+  p->reader=ends[0];
+ }
+ return 0;
+}
+static int keyboard(Pipeline *p,int key){
+ unsigned size=sizeof p->pending;
+ if(!p->console&&!p->closed&&p->chunk<size){
+  unsigned char byte;
+  int n=k32_pipe_read(0,&byte,1);
+  if(n==-38)p->console=1;
+  else if(!n)p->closed=1;
+  else if(n==1)p->pending[(p->at+p->chunk++)%size]=byte;
+  else if(n!=-11)return n;
+ }
+ if(p->console&&key>=0&&(key&255)){
+  unsigned c=key&255;
+  if(c==4)p->closed=1;
+  else if(!p->closed&&p->chunk+2<=size){
+   p->pending[(p->at+p->chunk++)%size]=(unsigned char)c;
+   if(c==13)p->pending[(p->at+p->chunk++)%size]=10;
+  }
+ }
+ if(p->chunk){
+  int n=k32_pipe_write(p->writer,p->pending+p->at,1);
+  if(n>0){p->at=(p->at+1)%size;p->chunk--;}
+  else if(n==-32)return close_pipe(&p->writer);
+  else if(n!=-11)return n;
+ }
+ return p->closed&&!p->chunk?close_pipe(&p->writer):0;
+}
+static int feed(Pipeline *p,int background){
+ unsigned char *buf=background?p->pending:bulk;
+ unsigned cap=background?sizeof p->pending:sizeof bulk;
+ if(p->at==p->chunk&&p->position<p->length){
+  unsigned size=p->length-p->position;
+  int n=k32_io_read(p->source,buf,size>cap?cap:size);
+  if(n<=0)return n<0?n:-5;
+  p->chunk=(unsigned)n;p->at=0;p->position+=(unsigned)n;
+ }
+ if(p->at<p->chunk){
+  unsigned size=p->chunk-p->at;
+  int n=k32_pipe_write(p->writer,buf+p->at,size>256?256:size);
+  if(n==-32)return close_pipe(&p->writer);
+  if(n>0)p->at+=(unsigned)n;
+  else if(n!=-11)return n;
+ }
+ return p->position==p->length&&p->at==p->chunk?close_pipe(&p->writer):0;
+}
+/* One bounded turn per job. Zero means still running, one means success;
+ * any negative result aborts the complete chain before publication. */
+static int pump(Pipeline *p,int key,int background,unsigned *reason){
+ if(p->writer){
+  int e=p->source?feed(p,background):keyboard(p,key);
+  if(e)return e;
+ }
+ if(!p->eof){
+  unsigned char bytes[256];
+  int n=k32_pipe_read(p->reader,bytes,sizeof bytes);
+  if(n>0){
+   if(p->output[0]){
+    int e=kp_append(&spool,&p->buffer,bytes,(unsigned)n);
+    if(e)return e;
+   }else{
+    int e=k32_stream_write(bytes,(unsigned)n);
+    if(e!=n)return e<0?e:-5;
+   }
+   p->bytes+=(unsigned)n;
+  }else if(!n)p->eof=1;
+  else if(n!=-11)return n;
+ }
+ for(unsigned i=0;i<p->count;i++)if(p->children[i]){
+  unsigned code,why;
+  int e=k32_process_wait(p->children[i],&code,&why);
+  if(!e){
+   p->children[i]=0;p->done++;
+   if(code||why){*reason=why;return code?-(int)code:-5;}
+  }else if(e!=-11)return e;
+ }
+ return p->done==p->count&&p->eof;
 }
 static int execute(const char *line){
  shell_stats[4]=shell_stats[5]=shell_stats[6]=0;
- int error=kp_shell_parse(line,&plan);if(error)return error;
- unsigned children[KP_SHELL_COMMANDS]={0},ends[KP_SHELL_COMMANDS+1][2]={{0}},pipes=0,source=0,source_bytes=0,source_at=0,chunk=0,chunk_at=0,destination=0,bytes=0,eof=0,done=0,keyboard_head=0,keyboard_count=0,stdin_eof=0,console_input=0;
- unsigned char keyboard[64];
- K32Revision revision={0};
- if(plan.output[0]){error=k32_io_revision(plan.output,0,&revision);if(error)return error;}
- if(plan.input[0]){int h=k32_io_open(plan.input,0,&source_bytes);if(h<0)return h;source=(unsigned)h;}
- unsigned in_pipe=0,out_pipe=plan.count;
- /* Keep only the input pump and the downstream reader between stages.
-  * Each queued child owns both copies before we drop the parent's copies. */
- error=k32_pipe(ends[0]);if(error)goto cleanup;
- pipes++;
- for(unsigned i=0;i<plan.count;i++){
-  error=k32_pipe(ends[i+1]);if(error)goto cleanup;
-  pipes++;
-  int child=spawn(plan.command[i],ends[i][0],ends[i+1][1]);
-  if(child<0){error=child;goto cleanup;}
-  children[i]=(unsigned)child;
-  error=k32_pipe_close(ends[i][0]);if(error)goto cleanup;ends[i][0]=0;
-  error=k32_pipe_close(ends[i+1][1]);if(error)goto cleanup;ends[i+1][1]=0;
- }
- destination=ends[out_pipe][0];
- shell_stats[1]=2;shell_stats[2]=children[0];shell_stats[3]=children[1];
- while(done<plan.count||!eof){
-  int key=k32_poll_key();if(key>=0){shell_stats[9]++;shell_stats[11]=(unsigned)key;}if(key>=0&&(key&255)==3){error=-130;goto cleanup;}
-  if(!plan.input[0]&&ends[in_pipe][1]){
-   if(!console_input&&!stdin_eof&&keyboard_count<sizeof keyboard){unsigned char byte;int n=k32_pipe_read(0,&byte,1);if(n==-38)console_input=1;else if(!n)stdin_eof=1;else if(n==1){keyboard[(keyboard_head+keyboard_count++)%sizeof keyboard]=byte;}else if(n!=-11){error=n;goto cleanup;}}
-   if(console_input&&key>=0&&(key&255)){unsigned c=key&255;if(c==4)stdin_eof=1;else if(keyboard_count+2<=sizeof keyboard){keyboard[(keyboard_head+keyboard_count++)%sizeof keyboard]=(unsigned char)c;if(c==13)keyboard[(keyboard_head+keyboard_count++)%sizeof keyboard]=10;}}
-   if(keyboard_count){int n=k32_pipe_write(ends[in_pipe][1],keyboard+keyboard_head,1);if(n>0){keyboard_head=(keyboard_head+1)%sizeof keyboard;keyboard_count--;}else if(n==-32){error=k32_pipe_close(ends[in_pipe][1]);if(error)goto cleanup;ends[in_pipe][1]=0;keyboard_count=0;}else if(n!=-11){error=n;goto cleanup;}}
-   if(stdin_eof&&!keyboard_count&&ends[in_pipe][1]){error=k32_pipe_close(ends[in_pipe][1]);if(error)goto cleanup;ends[in_pipe][1]=0;}
+ int e=kp_shell_parse(line,&plan);if(e)return e;
+ Pipeline p={0};
+ e=launch(&p,0);if(e)return release(&p,e);
+ shell_stats[1]=2;shell_stats[2]=p.children[0];shell_stats[3]=p.children[1];
+ for(;;){
+  int key=k32_poll_key();
+  if(key>=0){
+   shell_stats[9]++;shell_stats[11]=(unsigned)key;
+   if((key&255)==3){e=-130;break;}
   }
-
-  if(source&&ends[in_pipe][1]){
-   if(chunk_at==chunk&&source_at<source_bytes){unsigned remaining=source_bytes-source_at;if(remaining>sizeof input)remaining=sizeof input;int n=k32_io_read(source,input,remaining);if(n<=0){error=n<0?n:-5;goto cleanup;}chunk=(unsigned)n;chunk_at=0;source_at+=(unsigned)n;}
-   if(chunk_at<chunk){unsigned n=chunk-chunk_at;if(n>256)n=256;int e=k32_pipe_write(ends[in_pipe][1],input+chunk_at,n);if(e==-32){k32_pipe_close(ends[in_pipe][1]);ends[in_pipe][1]=0;}else if(e>0)chunk_at+=(unsigned)e;else if(e!=-11){error=e;goto cleanup;}}
-   if(source_at==source_bytes&&chunk_at==chunk&&ends[in_pipe][1]){error=k32_pipe_close(ends[in_pipe][1]);if(error)goto cleanup;ends[in_pipe][1]=0;}
-  }
-  if(destination&&!eof){int n=k32_pipe_read(destination,received,sizeof received);if(n>0){if(plan.output[0]){if((unsigned)n>sizeof output-bytes){error=-27;goto cleanup;}k32_memcpy(output+bytes,received,(unsigned)n);}else{int e=k32_stream_write(received,(unsigned)n);if(e!=n){error=e<0?e:-5;goto cleanup;}}bytes+=(unsigned)n;}else if(!n)eof=1;else if(n!=-11){error=n;goto cleanup;}}
-  for(unsigned i=0;i<plan.count;i++)if(children[i]){unsigned code,why;int e=k32_process_wait(children[i],&code,&why);if(!e){children[i]=0;done++;if(code||why){error=code?-(int)code:-5;goto cleanup;}}else if(e!=-11){error=e;goto cleanup;}}
-  shell_stats[4]=bytes;shell_stats[5]=source_at;shell_stats[6]=done;if(done<plan.count||!eof)k32_wait(K32_WAIT_TIME,1);
+  unsigned reason;
+  e=pump(&p,key,0,&reason);
+  shell_stats[4]=p.bytes;shell_stats[5]=p.position;shell_stats[6]=p.done;
+  if(e)break;
+  refresh_jobs(0);
+  k32_wait(K32_WAIT_TIME,1);
  }
- if(plan.output[0])error=k32_io_save(plan.output,output,bytes,&revision);
- cleanup:
- if(source){int e=k32_io_close(source);if(!error)error=e;}
- for(unsigned i=0;i<pipes;i++)for(unsigned j=0;j<2;j++)if(ends[i][j]){int e=k32_pipe_close(ends[i][j]);if(!error)error=e;}
- if(error)finish(children,plan.count);
- shell_stats[1]=1;shell_stats[4]=bytes;return error;
+ return release(&p,e<0?e:0);
 }
-static int run_line(const char *line){int e=execute(line);shell_stats[1]=1;shell_stats[7]=(unsigned)e;shell_stats[8]++;return e;}
-static KpJob jobs[KP_SHELL_JOBS];
-static void refresh_jobs(void){
+static int run_line(const char *line){
+ int e=execute(line);
+ shell_stats[1]=1;shell_stats[7]=(unsigned)e;shell_stats[8]++;
+ return e;
+}
+static void report_job(KpJob *job){
+ job->pending=0;
+ const char *label=job->service?"Service":"Job";
+ if(job->done)k32_printf("%s %u exit %u, reason %u  %s (%u B)\r\n",label,job->token,job->code,job->reason,job->command,job->bytes);
+ else{
+  k32_printf("%s %u running  %s\r\n",label,job->token,job->command);
+  Pipeline *p=job->pipeline;
+  if(p)k32_printf("  %u/%u stages, read %u/%u B, wrote %u B\r\n",p->done,p->count,p->position,p->length,p->bytes);
+ }
+}
+static void complete(KpJob *job,int error,unsigned reason){
+ if(job->pipeline){
+  job->bytes=job->pipeline->bytes;
+  error=release(job->pipeline,error);
+  k32_free_memory(job->pipeline);job->pipeline=0;
+ }
+ job->code=(unsigned)-error;job->reason=reason;job->done=job->pending=1;
+ shell_stats[13]=job->code;shell_stats[14]=reason;shell_stats[15]++;
+}
+static void refresh_jobs(int notify){
  unsigned first=0;
- for(unsigned i=0;i<KP_SHELL_JOBS;i++){
-  KpJob *job=&jobs[i];
+ for(unsigned i=0;i<capacity;i++){
+  KpJob *job=jobs+i;
   if(!job->token||job->done)continue;
-  int e=k32_process_wait(job->token,&job->code,&job->reason);
-  if(e==-11){if(!first)first=job->token;continue;}
-  if(e){job->code=(unsigned)-e;job->reason=KP_REPLACED;}
-  job->done=1;
-  shell_stats[13]=job->code;shell_stats[14]=job->reason;shell_stats[15]++;
+  if(job->pipeline){
+   unsigned reason=0;
+   int e=pump(job->pipeline,-1,1,&reason);
+   if(e)complete(job,e<0?e:0,reason);
+  }else{
+   unsigned code,why;
+   int e=k32_process_wait(job->token,&code,&why);
+   if(!e)complete(job,-(int)code,why);
+   else if(e!=-11)complete(job,e,KP_REPLACED);
+  }
+  if(!job->done){if(!first)first=job->token;}
+  else if(notify){k32_printf("\r\n");report_job(job);k32_printf("K32> ");}
  }
  shell_stats[12]=first;
 }
-static void start_job(const char *command){
- refresh_jobs();
- int index=kp_job_slot(jobs);
- if(index<0){k32_printf("All %u background jobs active\r\n",(unsigned)KP_SHELL_JOBS);return;}
- if(kp_shell_parse(command,&plan)||plan.count!=1||plan.input[0]||plan.output[0]){
-  k32_printf("bg requires one command without redirection\r\n");return;
+static int reserve_job(void){
+ int index=kp_job_slot(jobs,capacity);
+ if(index>=0)return index;
+ unsigned count=capacity?capacity*2:KP_JOB_INITIAL;
+ if(count>0x400000/sizeof(KpJob))return -12;
+ KpJob *more=k32_realloc(jobs,count*sizeof *jobs);
+ if(!more)return -12;
+ jobs=more;index=(int)capacity;
+ k32_memset(jobs+capacity,0,(count-capacity)*sizeof *jobs);
+ capacity=count;
+ return index;
+}
+static int start_job(const char *command,unsigned service){
+ int e=kp_shell_parse(command,&plan);if(e)return e;
+ refresh_jobs(0);
+ int index=reserve_job();if(index<0)return index;
+ KpJob job={.service=service};
+ if(plan.count==1&&!plan.input[0]&&!plan.output[0]){
+  int token=spawn(plan.command[0],0,0);
+  if(token<0)return token;
+  job.token=(unsigned)token;
+ }else{
+  Pipeline *p=k32_calloc(1,sizeof *p);
+  if(!p)return -12;
+  e=launch(p,1);
+  if(e){e=release(p,e);k32_free_memory(p);return e;}
+  job.token=p->children[0];job.pipeline=p;
  }
- int token=spawn(plan.command[0],0,0);
- if(token<0){k32_printf("bg error %d\r\n",token);return;}
- KpJob *job=&jobs[index];
- *job=(KpJob){.token=(unsigned)token};
- unsigned n=k32_strlen(plan.command[0]);
- if(n>=sizeof job->command)n=sizeof job->command-1;
- k32_memcpy(job->command,plan.command[0],n);
- if(!shell_stats[12])shell_stats[12]=job->token;
- k32_printf("Background job %u\r\n",job->token);
+ /* Keep the first stage token as the chain's immutable identifier even
+  * when it is reaped before the final reader sees EOF. */
+ while(*command==' ')command++;
+ unsigned n=k32_strlen(command);
+ if(n>=sizeof job.command)n=sizeof job.command-1;
+ k32_memcpy(job.command,command,n);
+ jobs[index]=job;
+ if(!shell_stats[12])shell_stats[12]=job.token;
+ k32_printf("%s %u\r\n",service?"Service":"Background job",job.token);
+ return 0;
 }
-static void report_job(const KpJob *job){
- if(job->done)k32_printf("Job %u exit %u, reason %u  %s\r\n",job->token,job->code,job->reason,job->command);
- else k32_printf("Job %u running  %s\r\n",job->token,job->command);
-}
-static void list_jobs(void){
- refresh_jobs();unsigned found=0;
- for(unsigned i=0;i<KP_SHELL_JOBS;i++)if(jobs[i].token){report_job(&jobs[i]);found++;}
+static void list_jobs(unsigned services){
+ refresh_jobs(0);unsigned found=0;
+ for(unsigned i=0;i<capacity;i++)if(jobs[i].token&&(!services||jobs[i].service)){
+  report_job(jobs+i);found++;
+ }
  if(!found)k32_printf("No background job\r\n");
 }
 static int builtin(const char *line,const char *name){
  while(*name)if(*line++!=*name++)return 0;
  return !*line||*line==' ';
 }
-static void select_job(const char *arg,int cancel){
- refresh_jobs();
- int index=kp_job_target(jobs,arg);
- if(index<0){
+static void select_job(const char *arg,int cancel,int service){
+ refresh_jobs(0);
+ int index=kp_job_target(jobs,capacity,arg);
+ if(index<0|| (service&&!jobs[index].service)){
   if(index==-16)k32_printf("Specify a job token from jobs\r\n");
   else if(index==-22)k32_printf("Invalid job token\r\n");
   else k32_printf("No background job\r\n");
   return;
  }
- KpJob *job=&jobs[index];
+ KpJob *job=jobs+index;
  if(cancel&&!job->done){
-  int e=k32_process_cancel(job->token);
-  if(e){k32_printf("cancel error %d\r\n",e);return;}
+  if(job->pipeline){complete(job,-130,KP_CANCELLED);refresh_jobs(0);}
+  else{
+   int e=k32_process_cancel(job->token);
+   if(e){k32_printf("cancel error %d\r\n",e);return;}
+  }
  }
  /* Ctrl+C interrupts a wait without killing the selected background job. */
  while(!job->done){
   int key=cancel?-1:k32_poll_key();
   if(key>=0&&(key&255)==3){k32_printf("^C\r\n");return;}
   k32_wait(K32_WAIT_TIME,16);
-  refresh_jobs();
+  refresh_jobs(0);
  }
  report_job(job);
- if(!cancel){shell_stats[7]=0u-job->code;*job=(KpJob){0};}
+ if(!cancel){
+  shell_stats[7]=0u-job->code;*job=(KpJob){0};
+  for(unsigned i=0;i<capacity;i++)if(jobs[i].token)return;
+  k32_free_memory(jobs);jobs=0;capacity=0;
+ }
 }
 static void close_jobs(void){
- unsigned children[KP_SHELL_JOBS],n=0;
- for(unsigned i=0;i<KP_SHELL_JOBS;i++)if(jobs[i].token&&!jobs[i].done)children[n++]=jobs[i].token;
- finish(children,n);
+ for(unsigned i=0;i<capacity;i++){
+  KpJob *job=jobs+i;
+  if(!job->token||job->done)continue;
+  if(job->pipeline)complete(job,-130,KP_CANCELLED);
+  else finish(&job->token,1);
+ }
+ k32_free_memory(jobs);
+}
+/* Wake periodically only when a background job needs a turn. Check an
+ * inherited stdin first, just as k32_getchar does on the idle path. */
+static int read_key(unsigned used){
+ while(shell_stats[12]){
+  unsigned char byte;
+  int n=k32_pipe_read(0,&byte,1);
+  if(n==1)return byte;
+  if(n==-38){
+   int key=k32_poll_key();
+   if(key>=0&&(key&255))return key&255;
+   if(key<0&&key!=-11)return key;
+  }else if(n!=-11)return n<0?n:-1;
+  k32_wait(K32_WAIT_TIME|K32_WAIT_KEY,16);
+  refresh_jobs(!used);
+ }
+ return k32_getchar();
+}
+static int batch(int argc,char **argv,char line[128]){
+ unsigned used=0;
+ for(int i=2;i<argc;i++){
+  unsigned n=k32_strlen(argv[i]);
+  if(used+n+(used?1:0)>=128)return 22;
+  if(used)line[used++]=' ';
+  k32_memcpy(line+used,argv[i],n);used+=n;
+ }
+ line[used]=0;
+ int e=run_line(line);
+ k32_printf("KSH32 status %d\r\n",e);
+ return e<0?-e:e;
 }
 int main(int argc,char **argv){
  if(!(k32_query()&K32_FEATURE_PROCESS))return 38;
  k32_printf("KSH32: protected processes, up to four pipes, Work <input >output\r\n");
- char line[128];unsigned used=0;
- if(argc>1&&!k32_strcmp(argv[1],"/C")){for(int i=2;i<argc;i++){unsigned n=k32_strlen(argv[i]);if(used+n+(used?1:0)>=sizeof line)return 22;if(used)line[used++]=' ';k32_memcpy(line+used,argv[i],n);used+=n;}line[used]=0;int e=run_line(line);k32_printf("KSH32 status %d\r\n",e);return e<0?-e:e;}
- for(;;){refresh_jobs();k32_printf("K32> ");used=0;shell_stats[10]=0;for(;;){int c=k32_getchar();if(c<0){close_jobs();return 1;}shell_stats[9]++;shell_stats[11]=(unsigned)c;if(c==3){used=0;line[0]=0;k32_write("^C\r\n",4);break;}if(c=='\r'||c=='\n'){line[used]=0;k32_write("\r\n",2);break;}if(c==8){if(used){used--;k32_write("\b \b",3);}continue;}if(c>=32&&c<127&&used<126){line[used++]=(char)c;shell_stats[10]=used;k32_putchar((unsigned)c);}}
+ char line[128];
+ if(argc>1&&!k32_strcmp(argv[1],"/C"))return batch(argc,argv,line);
+ for(;;){
+  refresh_jobs(0);
+  /* Completions while typing or running another command wait until the
+   * next prompt so they cannot corrupt the current input line. */
+  for(unsigned i=0;i<capacity;i++)if(jobs[i].pending)report_job(jobs+i);
+  k32_printf("K32> ");
+  unsigned used=0;shell_stats[10]=0;
+  for(;;){
+   int c=read_key(used);
+   if(c<0){close_jobs();return 1;}
+   shell_stats[9]++;shell_stats[11]=(unsigned)c;
+   if(c==3){used=0;line[0]=0;k32_write("^C\r\n",4);break;}
+   if(c=='\r'||c=='\n'){line[used]=0;k32_write("\r\n",2);break;}
+   if(c==8){if(used){used--;k32_write("\b \b",3);}continue;}
+   if(c>=32&&c<127&&used<126){
+    line[used++]=(char)c;shell_stats[10]=used;k32_putchar((unsigned)c);
+   }
+  }
   if(!used)continue;
   if(!k32_strcmp(line,"exit")){close_jobs();return 0;}
-  if(line[0]=='b'&&line[1]=='g'&&line[2]==' '){start_job(line+3);continue;}
-  if(!k32_strcmp(line,"jobs")){list_jobs();continue;}
-  if(builtin(line,"wait")){select_job(line+4,0);continue;}
-  if(builtin(line,"cancel")){select_job(line+6,1);continue;}
+  if(builtin(line,"bg")||builtin(line,"service start")){
+   unsigned service=line[0]=='s';
+   int e=start_job(line+(service?13:2),service);
+   if(e)k32_printf("Start error %d\r\n",e);
+   continue;
+  }
+  if(!k32_strcmp(line,"jobs")){list_jobs(0);continue;}
+  if(!k32_strcmp(line,"service list")){list_jobs(1);continue;}
+  if(builtin(line,"service stop")){select_job(line+12,1,1);continue;}
+  if(builtin(line,"wait")){select_job(line+4,0,0);continue;}
+  if(builtin(line,"cancel")){select_job(line+6,1,0);continue;}
   if(!k32_strcmp(line,"status")){k32_printf("KSH32 status %d\r\n",(int)shell_stats[7]);continue;}
-  if(!k32_strcmp(line,"help")){k32_printf("KTOOL32.EXE echo text | KTOOL32.EXE upper >OUT.TXT\r\nKTOOL32.EXE cat <IN.TXT >COPY.TXT\r\nbg COMMAND (up to 4 jobs), jobs, wait TOKEN, cancel TOKEN, status, exit\r\nCtrl+C cancels foreground; End closes shell and children\r\n");continue;}
+  if(!k32_strcmp(line,"help")){k32_printf("KTOOL32.EXE echo text | KTOOL32.EXE upper >OUT.TXT\r\nbg COMMAND [| COMMAND] [<IN.TXT] [>OUT.TXT]\r\nservice start COMMAND, service list, service stop TOKEN\r\njobs, wait TOKEN, cancel TOKEN, status, exit\r\nCtrl+C cancels foreground\r\n");continue;}
   int e=run_line(line);if(e)k32_printf("KSH32 error %d; output original retained\r\n",e);
  }
 }

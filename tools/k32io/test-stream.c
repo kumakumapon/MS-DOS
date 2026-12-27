@@ -24,7 +24,15 @@ static int change_dir(const char *p,unsigned remove){
 }
 static int set_dir_attributes(const char *p,unsigned attrs){int i=find(p);if(i<0)return -5;disk[i].attr=16|attrs;return 0;}
 static int hide_dir(const char *p){int i=find(p);if(i<0)return -5;disk[i].attr|=2;return 0;}
-static int find_entry(const char *p,unsigned char *dta,int next){(void)p;(void)dta;(void)next;return -18;}
+static int find_entry(const char *p,unsigned char *dta,int next){
+ if(!next){if(strcmp(p,"B:\\APPS\\KX*.*"))return -18;memset(dta,0,43);}
+ while(dta[0]<24){
+  MockFile *f=disk+dta[0]++;
+  if(strncmp(f->name,"B:\\APPS\\KX",10))continue;
+  dta[21]=f->attr;strcpy((char *)dta+30,f->name+8);return 0;
+ }
+ return -18;
+}
 static int close_handle(int h){if(fail_close){fail_close--;return -5;}assert(h>=0&&h<24&&disk[h].opened);disk[h].opened=0;return 0;}
 static int rename_path(const char *a,const char *b){renames++;if(renames==fail_rename||(rename_mask&(1u<<renames)))return -5;int i=find(a);if(i<0||find(b)>=0)return -5;unsigned n=strlen(a);
  for(unsigned j=0;j<24;j++)if(!strncmp(a,disk[j].name,n)&&disk[j].name[n]=='\\'){
@@ -235,7 +243,85 @@ static void test_packages(void){
  clear();
  puts("verified packages: two IDs, stale updates, readback, rollback, recovery and removal PASS");
 }
-int main(void){
+static K32Package package_status(Owner *o,K32Io *r){
+ r->flags=0;r->data=1;r->bytes=sizeof(K32Package);
+ assert(dispatch(o,r)==sizeof(K32Package));
+ K32Package meta;memcpy(&meta,buffer,sizeof meta);r->data=r->bytes=0;
+ return meta;
+}
+static void tag(MockFile *f){
+ unsigned h=digest(f->data,48);
+ for(unsigned i=56;i<f->bytes;i++)h=(h^f->data[i])*16777619u;
+ snprintf((char *)f->data+48,9,"%08X",h);
+}
+static void test_external(const char *fixture){
+ const char *src="B:\\APPS\\KXCSV001.KGP",*exe="B:\\APPS\\KXCSV001.EXE";
+ const char *tmp="B:\\APPS\\KXCSV001.TMP",*bak="B:\\APPS\\KXCSV001.BAK",*old="B:\\APPS\\KXCSV001.OLD";
+ clear();
+ Owner *o=owners;o->owner=1;o->hdd=1;o->drive=1;
+ K32Io list=request(K32_IO_PACKAGE,0);list.flags=PK_LIST;list.data=1;
+ list.bytes=4097;assert(dispatch(o,&list)==-22);
+ list.bytes=4096;assert(!dispatch(o,&list));
+ int h=open_path(src,1);assert(h>=0);
+ MockFile *f=disk+h;FILE *kgp=fopen(fixture,"rb");assert(kgp);
+ f->bytes=fread(f->data,1,65536,kgp);assert(feof(kgp)&&f->bytes>4096&&f->bytes<65536);
+ fclose(kgp);
+ assert(!close_handle(h));f->attr=33;
+ unsigned first=digest(f->data,f->bytes);
+ /* A malformed ID, unsupported ABI, invalid extension and foreign EXE
+  * cannot grant permission to overwrite any file. */
+ K32Io r=request(K32_IO_PACKAGE,"KX/../AB");assert(dispatch(o,&r)==-22);
+ r=request(K32_IO_PACKAGE,"KXCSV001");r.bytes=4096;r.data=1;assert(dispatch(o,&r)==-22);
+ r.data=r.bytes=0;
+ f->data[80]=3;tag(f);assert(dispatch(o,&r)==-22);
+ f->data[80]=2;memcpy(f->data+192,"EXE",3);tag(f);assert(dispatch(o,&r)==-22);
+ memcpy(f->data+192,"CSV",3);f->data[92]|=16;tag(f);assert(dispatch(o,&r)==-22);
+ f->data[92]&=~16;tag(f);assert(digest(f->data,f->bytes)==first);
+ int collision=open_path(exe,1);assert(!close_handle(collision));
+ assert(dispatch(o,&r)==-22);assert(!remove_path(exe));
+ K32Package m=package_status(o,&r);
+ assert(!m.installed&&m.version==1&&!m.previous&&m.abi==258&&m.features==295&&m.icon==4);
+ assert(m.bytes==f->bytes&&!strcmp(m.title,"CSV Viewer")&&!strcmp(m.extension,"CSV"));
+ assert(r.exists==PK_SOURCE);
+ r.flags=PK_INSTALL;
+ short_write=1;assert(dispatch(o,&r)==-28&&find(tmp)<0&&find(exe)<0);
+ assert(!dispatch(o,&r)&&!handles(o));
+ assert(dispatch(o,&list)==8&&!memcmp(buffer,"KXCSV001",8));
+ int second=open_path("B:\\APPS\\KXCSV002.KGP",1);assert(!close_handle(second));
+ list.bytes=8;assert(dispatch(o,&list)==-28);
+ list.bytes=4096;assert(dispatch(o,&list)==16);
+ assert(!remove_path("B:\\APPS\\KXCSV002.KGP"));
+ m=package_status(o,&r);assert(r.hash==first&&m.installed==1);
+ f->data[164]=2;r.flags=PK_REPLACE;assert(dispatch(o,&r)==-116);
+ m=package_status(o,&r);assert(r.exists==(PK_EXE|PK_INVALID)&&m.installed==1&&!m.version);
+ tag(f);
+ m=package_status(o,&r);assert(r.exists==(PK_EXE|PK_SOURCE|PK_UPDATE)&&m.installed==1&&m.version==2);
+ r.flags=PK_REPLACE;
+ /* Two failed renames leave the old program recoverable through BAK. */
+ renames=0;rename_mask=(1u<<2)|(1u<<3);
+ assert(dispatch(o,&r)==-117&&find(bak)>=0&&find(tmp)>=0&&find(exe)<0);
+ rename_mask=0;m=package_status(o,&r);r.flags=PK_RECOVER;
+ assert(!dispatch(o,&r)&&find(bak)<0&&find(tmp)<0);
+ m=package_status(o,&r);assert(m.installed==1&&r.hash==first);
+ /* Failure during backup rotation leaves EXE published and BAK intact. */
+ renames=0;fail_rename=3;r.flags=PK_REPLACE;
+ assert(dispatch(o,&r)==-117&&find(bak)>=0&&find(exe)>=0);
+ fail_rename=0;m=package_status(o,&r);r.flags=PK_RECOVER;assert(!dispatch(o,&r));
+ m=package_status(o,&r);assert(m.previous==1&&m.installed==2);
+ assert(!remove_path(src)); /* Independent of the installation source. */
+ assert(dispatch(o,&list)==8);
+ m=package_status(o,&r);assert(m.previous==1&&!m.version&&m.installed==2);
+ r.flags=PK_ROLLBACK;renames=0;fail_rename=2;
+ assert(dispatch(o,&r)==-5&&find(old)>=0&&find(exe)>=0);
+ fail_rename=0;assert(!dispatch(o,&r));
+ m=package_status(o,&r);assert(m.installed==1&&m.previous==2&&r.hash==first);
+ r.flags=PK_REMOVE;assert(!dispatch(o,&r)&&!handles(o)&&find(old)<0&&find(exe)<0);
+ assert(!dispatch(o,&list));
+ clear();puts("KGP2: packer, enumeration, install, update failures, explicit recovery, rollback, removal PASS");
+}
+int main(int argc,char **argv){
+ assert(argc==2);
+ test_external(argv[1]);
  test_packages();
  test_preview();
  test_folders();

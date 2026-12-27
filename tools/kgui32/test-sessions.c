@@ -8,6 +8,7 @@ u8 loader_buffer[4096];
 unsigned owned[4],manager=1,session_focus;u32 owned_generation[4];
 static GuiSessionCommand request;static GuiSessionView snapshot;
 static GuiTaskSnapshot task;
+static GuiProcessSnapshot process;
 static GuiTerminalView terminal_request,terminal_result;static unsigned terminal_test,bad_chunk;
 static unsigned states[4],generation[4],kinds[4],last_command,last_key,calls,fail;
 static unsigned capacity=2;
@@ -26,6 +27,11 @@ unsigned k386_capacity(void){return capacity;}
 extern int gui_session(u32,unsigned),gui_snapshot(u32,unsigned),gui_open_document(unsigned,u32,unsigned,const char *);
 int gui_copy(u32 p,void *v,unsigned n,int write){
  if(p==99)return -14;
+ if(p==97){
+  if(write){assert(n==sizeof process);memcpy(&process,v,n);}
+  else{assert(n==8);memcpy(v,&process,n);}
+  return 0;
+ }
  if(p==98){
   if(write){assert(n==sizeof task);memcpy(&task,v,n);}
   else {assert(n==16);memcpy(v,&task,n);}
@@ -71,10 +77,15 @@ int main(void){
  assert(op(GS_CREATE)==0&&owned[0]&&owned_generation[0]==1);request.generation=1;
  task.session=(GuiSessionView){.version=3,.size=sizeof task};
  assert(!gui_snapshot(98,sizeof task)&&task.session.generation==1&&task.session.owned);
+ process.process.generation=1;assert(!gui_snapshot(97,sizeof process)&&process.process.generation==1);
+ process.process.generation=2;assert(gui_snapshot(97,sizeof process)==-116);
+ process.process.slot=100;assert(gui_snapshot(97,sizeof process)==-22);
  assert(task.memory_kb==716&&task.session.cpu_ticks==307200);
  task.session.version=1;assert(gui_snapshot(98,sizeof task)==-22);
  request.key=1;assert(op(GS_FOCUS)==0&&session_focus==1);
  assert(op(GS_PAUSE)==0&&states[0]==3);assert(op(GS_RESUME)==0&&states[0]==1);
+ request.key=65535;assert(op(GS_PRIORITY)==0&&last_command==K386_PRIORITY&&last_key==65535);
+ request.key=3;assert(op(GS_PRIORITY)==-22);request.key=0;
  request.key=256;assert(op(GS_KEY)==-22);kinds[0]=1;assert(op(GS_KEY)==0&&last_key==0x3a00);
  request.key=3;assert(op(GS_KEY)==0&&last_command==K386_INTERRUPT);
  strcpy(programs[0],"KSH32.EXE");assert(op(GS_KEY)==0&&last_command==K386_KEY&&last_key==3);strcpy(programs[0],"COUNT32.EXE");assert(process_pumps>0);

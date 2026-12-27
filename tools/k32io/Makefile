@@ -26,5 +26,6 @@ $(BUILD)/K32IO.EXE: $(BUILD)/driver.elf ../mz/build.py
 $(BUILD)/test-stream: test-stream.c driver.c filesystem.inc package.inc ../k386/extended.h ../k38632/boot-settings.c ../k38632/boot-settings.h ../k38632/io-policy.c ../k38632/services.c | $(BUILD)
 	$(CC) -Wall -Wextra -Werror -Wno-unused-function -Wno-unused-variable -fsanitize=address,undefined test-stream.c ../k38632/boot-settings.c ../k38632/io-policy.c ../k38632/services.c -o $@
 test: all $(BUILD)/test-stream
-	$(BUILD)/test-stream
+	python3 test-kgp.py $(BUILD)/KXCSV001.KGP
+	$(BUILD)/test-stream $(BUILD)/KXCSV001.KGP
 .PHONY: all test

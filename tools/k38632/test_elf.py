@@ -75,7 +75,10 @@ class ElfValidation(unittest.TestCase):
             changed=bytearray(data);struct.pack_into('<I',changed,92,527);self.assertNotEqual(parse(changed,host)[0],0)
         path=ROOT.parent/'kproc/build';syms={x.split()[2]:int(x.split()[0],16) for x in subprocess.check_output(['nm','-n',str(path/'driver.elf')],text=True).splitlines() if len(x.split())==3}
         self.assertLess(syms['__bss_end'],0x4000);self.assertEqual(syms['__mz_sp'],0x5ff0)
-        data=(path/'K32PROC.EXE').read_bytes();h=struct.unpack_from('<14H',data);self.assertEqual(((len(data)-h[4]*16+15)//16+h[5])*16,24576)
+        data=(path/'K32PROC.EXE').read_bytes()
+        h=struct.unpack_from('<14H',data)
+        self.assertEqual(((len(data)-h[4]*16+15)//16+h[5])*16,24576)
+        self.assertEqual(data.count(struct.pack('<8sHH',b'K32PROC3',3,48)),1)
     def test_real_sdk_applications(self):
         for name in ('HELLO32','MEM32','BADPTR32','SPIN32','FAULT32'):
             with self.subTest(name=name):self.assertEqual(parse((ROOT/f'build/{name}.EXE').read_bytes())[0],0)

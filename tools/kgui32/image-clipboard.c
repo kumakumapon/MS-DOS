@@ -70,7 +70,7 @@ int kg_image_clip_request(KgRequest *r,unsigned owner,u32 generation){
   if(r->operation==KG_RECENT_MOVE){
    if(!n||!recent_path(doc.destination,path+KG_RECENT_PATH))return -22;
   }else{
-   if(n<5||r->width>26||r->height>1)return -22;
+   if(n<5||r->width>26||r->height>2)return -22;
    doc.volume=r->width;doc.bitmap=r->height;
   }
   doc.serial=++document_serial;

@@ -2,8 +2,8 @@
 #define KGUI32_SHELL_UI_H
 #include "scene.h"
 
-enum { SHELL_CLOSED, SHELL_KUMA, SHELL_SEARCH, SHELL_SWITCH, SHELL_ABOUT, SHELL_RECENT, SHELL_REBOOT, SHELL_OPEN, SHELL_TASKS, SHELL_END, SHELL_NOTICES, SHELL_DESKTOP, SHELL_PACKAGES, SHELL_PACKAGE_CONFIRM, SHELL_APPS, SHELL_TXT, SHELL_BMP };
-enum { SHELL_ROWS=6, DOCUMENT_ITEM=100 };
+enum { SHELL_CLOSED, SHELL_KUMA, SHELL_SEARCH, SHELL_SWITCH, SHELL_ABOUT, SHELL_RECENT, SHELL_REBOOT, SHELL_OPEN, SHELL_TASKS, SHELL_END, SHELL_NOTICES, SHELL_DESKTOP, SHELL_PACKAGES, SHELL_PACKAGE_CONFIRM, SHELL_APPS, SHELL_TXT, SHELL_BMP, SHELL_CSV };
+enum { SHELL_ROWS=6, DOCUMENT_ITEM=2048 };
 #include "registry.h"
 void shell_choose(Scene *,const ShellDocument *);
 Rect desktop_choice(unsigned);
@@ -21,6 +21,7 @@ unsigned shell_block_share(const GuiStatus *);
 Rect shell_row(unsigned row);
 Rect shell_close(const Scene *);
 void shell_tasks(Scene *);
+void shell_tree_order(Scene *);
 void shell_packages(Scene *);
 const char *shell_package_action(unsigned);
 void shell_search(Scene *);

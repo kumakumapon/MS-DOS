@@ -2,8 +2,9 @@
 #define KGUI32_PROTOCOL_H
 #include "../k38632/elf.h"
 #include "../k386/extended.h"
+#include "../kproc/status.h"
 enum {GUI_INFO=64,GUI_EVENT,GUI_PRESENT,GUI_FONT,GUI_PROOF,GUI_SESSION,GUI_SNAPSHOT,GUI_CLIENT_VIEW,GUI_CLIENT_EVENT,GUI_SURFACE_ACK,GUI_LANGUAGE,GUI_VIDEO_READ,GUI_PREFERENCES_REV,GUI_IMAGE_CLIP,GUI_REBOOT,GUI_DESKTOP_CLOCK,GUI_DISK_ACTIVITY,GUI_OPTIONS,GUI_STATUS,GUI_NOTICE,GUI_TICKS,GUI_PERFORMANCE,GUI_CAPACITY,GUI_CURSOR};
-enum {GS_CREATE=1,GS_END,GS_PAUSE,GS_RESUME,GS_KEY,GS_RESTART,GS_FOCUS=8,GS_RECOVER};
+enum {GS_CREATE=1,GS_END,GS_PAUSE,GS_RESUME,GS_KEY,GS_RESTART,GS_FOCUS=8,GS_RECOVER,GS_PRIORITY};
 typedef struct {u32 version,size,slot,generation,operation,key;char path[128];} GuiSessionCommand;
 typedef struct {
  u32 version,size,slot,generation,state,kind,exit_code,fault,counter,column,row,keys,cpu_ticks,runs,owned,text_revision;
@@ -11,6 +12,8 @@ typedef struct {
 } GuiSessionView;
 /* Snapshot version 3 preserves the version 1 layout as its prefix. */
 typedef struct {GuiSessionView session;u32 memory_kb;} GuiTaskSnapshot;
+/* Read only while the process tree is visible. Older snapshots are unchanged. */
+typedef struct {KpStatus process;u32 priority,reason;} GuiProcessSnapshot;
 _Static_assert(sizeof(GuiSessionCommand)==152,"session command ABI");
 _Static_assert(sizeof(GuiSessionView)==2080,"session view ABI");
 /* GUI_SNAPSHOT v2 is a fixed read-only 80x25 PC-98 text/attribute snapshot.

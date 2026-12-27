@@ -36,27 +36,27 @@ static int contains(const char *text,const char *query){
  return 0;
 }
 int shell_item(const Scene *s,unsigned index){
- if(s->shell_page==SHELL_TASKS)return index<(unsigned)s->slots?(int)index:-1;
+ if(s->shell_page==SHELL_TASKS)return index<(unsigned)s->slots?(int)(s->tree?s->task[index].tree_slot:index):-1;
  if(s->shell_page==SHELL_END)return index<2+s->task_fault?(int)index:-1;
  if(s->shell_page==SHELL_NOTICES)return index<s->notice_count?(int)index:-1;
- if(s->shell_page==SHELL_APPS){const ShellApp *app=registry_nth(index);return app?app->action:-1;}
- if(s->shell_page==SHELL_PACKAGES)return index<PKG_COUNT?(int)index:-1;
- if(s->shell_page==SHELL_PACKAGE_CONFIRM)return index<3?(int)index:-1;
- if(s->shell_page==SHELL_TXT||s->shell_page==SHELL_BMP){
-  const ShellApp *app=registry_handler(s->shell_page==SHELL_BMP,index);
-  return app?app->action:-1;
+ if(s->shell_page==SHELL_APPS){const ShellApp *app=registry_nth(index);return app?(int)app_action(app):-1;}
+ if(s->shell_page==SHELL_PACKAGES)return index<package_count()?(int)index:-1;
+ if(s->shell_page==SHELL_PACKAGE_CONFIRM)return index<3u+!!(package_flags(s,s->package_index)&32)?(int)index:-1;
+ if(s->shell_page>=SHELL_TXT){
+  const ShellApp *app=registry_handler(s->shell_page-SHELL_TXT,index);
+  return app?(int)app_action(app):-1;
  }
  if(s->shell_page==SHELL_OPEN){
   const ShellApp *app=registry_handler(s->pending_document.bitmap,index);
-  return app?app->action:-1;
+  return app?(int)app_action(app):-1;
  }
  if(s->shell_page==SHELL_KUMA)return index<SHELL_ROWS?(int)index:-1;
  if(s->shell_page==SHELL_SEARCH){
-  for(int pinned=1;pinned>=0;pinned--)for(unsigned i=0;i<SHELL_APP_LIMIT;i++){
+  for(int pinned=1;pinned>=0;pinned--)for(unsigned i=0;i<registry_limit();i++){
    if(!registry_at(i))continue;
-   if(pinned!=(int)!!(s->app_pins&(1u<<i)))continue;
+   if(pinned!=shell_pinned(s,ACT_CALCULATOR+i))continue;
    if(!contains(registry_at(i)->name,s->shell_query)&&!contains(registry_at(i)->command,s->shell_query))continue;
-   if(!index)return registry_at(i)->action;
+   if(!index)return ACT_CALCULATOR+i;
    index--;
   }
  }else if(s->shell_page==SHELL_SWITCH){
@@ -67,7 +67,7 @@ int shell_item(const Scene *s,unsigned index){
     if(!index)return DOCUMENT_ITEM+i;
     index--;
    }
-  if(index<s->history.recent_apps)return registry_at(s->history.app_recent[index])->action;
+  if(index<s->history.recent_apps)return ACT_CALCULATOR+s->history.app_recent[index];
  }else if(s->shell_page==SHELL_REBOOT)return index<2?(int)index:-1;
  return -1;
 }
@@ -75,7 +75,7 @@ unsigned shell_count(const Scene *s){
  unsigned n=0;while(shell_item(s,n)>=0)n++;return n;
 }
 const char *shell_package_action(unsigned operation){
- return operation==1?"Install":operation==2?"Update":operation==3?"Remove":operation==4?"Recover":"Unavailable";
+ return operation==1?"Install":operation==2?"Update":operation==3?"Remove":operation==4?"Recover":operation==5?"Restore previous":"Unavailable";
 }
 static unsigned package_op(unsigned flags){
  if(flags&12)return 4;
@@ -85,8 +85,8 @@ static unsigned package_op(unsigned flags){
 const char *shell_label(const Scene *s,unsigned index){
  int i=shell_item(s,index);if(i<0)return "";
  if(s->shell_page==SHELL_PACKAGE_CONFIRM){
-  if(!i)return shell_package_action(package_op(s->package[s->package_index]));
-  return i==1?"Remove":"Cancel";
+  if(!i)return shell_package_action(package_op(package_flags(s,s->package_index)));
+  return i==1?"Remove":i==3?"Restore previous":"Cancel";
  }
  if(s->shell_page==SHELL_END){
   if(!i&&s->task_fault)return "Run (no args)";
@@ -101,6 +101,7 @@ const char *shell_label(const Scene *s,unsigned index){
 }
 static void open_page(Scene *s,unsigned page){
  if(s->shell_page==SHELL_TASKS)scene_damage(s,shell_panel(s));
+ if(page!=SHELL_TASKS)s->tree=0;
  s->shell_page=page;s->shell_alt=0;s->shell_selected=s->shell_top=s->shell_length=0;s->shell_query[0]=0;
  if(page==SHELL_REBOOT)s->shell_selected=1;
  if(page==SHELL_END)s->shell_selected=1+s->task_fault;
@@ -129,13 +130,52 @@ static int workspace(Scene *s,unsigned target,int move){
  scene_space(s,target,move);
  return ACT_NOTICE_INPUT;
 }
+/* Preorder the live tree, then append unused slots. A parent must still
+ * own the exact token recorded at spawn, even after the slot is recycled. */
+static unsigned parent(const Scene *s,unsigned id){
+ const KpStatus *p=&s->task[id].proc;
+ if(p->token&&p->parent&&p->parent_slot<(unsigned)s->slots&&
+    s->task[p->parent_slot].proc.token==p->parent)return p->parent_slot;
+ return ~0u;
+}
+void shell_tree_order(Scene *s){
+ unsigned n=s->slots,count=0;
+ for(unsigned i=0;i<n;i++)s->task[i].tree_seen=0;
+ for(unsigned root=0;root<n;root++){
+  if(!s->task[root].task_generation||parent(s,root)!=~0u)continue;
+  unsigned id=root,depth=0;
+  for(;;){
+   SceneSlot *t=s->task+id;
+   if(!t->tree_seen){t->tree_seen=1;t->tree_depth=depth;s->task[count++].tree_slot=id;}
+   unsigned child=0;
+   while(child<n&&(s->task[child].tree_seen||parent(s,child)!=id))child++;
+   if(child<n){id=child;depth++;continue;}
+   if(!depth)break;
+   id=parent(s,id);depth--;
+  }
+ }
+ for(unsigned i=0;i<n;i++)if(!s->task[i].tree_seen){
+  s->task[i].tree_depth=0;s->task[count++].tree_slot=i;
+ }
+}
+static int toggle_tree(Scene *s){
+ s->tree^=1;s->timeline=0;s->shell_selected=s->shell_top=0;
+ scene_damage(s,shell_panel(s));return ACT_TASK_TREE;
+}
+static int priority_action(Scene *s){
+ unsigned id=shell_item(s,s->shell_selected);
+ if(id>=(unsigned)s->slots||!s->task[id].task_generation||s->task[id].faulted)return ACT_NOTICE_INPUT;
+ s->slot=id;s->task_expected=s->task[id].task_generation;
+ return ACT_TASK_PRIORITY;
+}
 static int toggle_timeline(Scene *s){
+ s->tree=0;
  s->timeline^=1;scene_damage(s,shell_panel(s));return ACT_NOTICE_INPUT;
 }
 void shell_packages(Scene *s){open_page(s,SHELL_PACKAGES);}
 void shell_tasks(Scene *s){open_page(s,SHELL_TASKS);}
 static int confirm_task(Scene *s){
- unsigned id=s->shell_selected;
+ unsigned id=shell_item(s,s->shell_selected);
  if(id<(unsigned)s->slots&&s->task[id].task_generation){
   /* Freeze the choices, including the default Cancel, for this generation. */
   s->task_target=id;s->task_expected=s->task[id].task_generation;
@@ -147,7 +187,7 @@ void shell_search(Scene *s){open_page(s,SHELL_SEARCH);}
 static void select_row(Scene *s,int step){
  unsigned n=shell_count(s);if(!n)return;
  s->shell_selected=(s->shell_selected+n+step)%n;
- if(s->shell_page==SHELL_PACKAGE_CONFIRM&&s->shell_selected==1&&(s->package[s->package_index]&13)!=1)
+ if(s->shell_page==SHELL_PACKAGE_CONFIRM&&s->shell_selected==1&&(package_flags(s,s->package_index)&13)!=1)
   s->shell_selected=step>0?2:0;
  if(s->shell_page==SHELL_TASKS)s->shell_top=s->shell_selected/SHELL_ROWS*SHELL_ROWS;
  else if(s->shell_selected<s->shell_top)s->shell_top=s->shell_selected;
@@ -171,15 +211,15 @@ static int activate(Scene *s){
  if(item<0)return ACT_NOTICE_INPUT;
  if(page==SHELL_PACKAGES){
   s->package_index=item;
-  if(!s->package[item])return ACT_NOTICE_INPUT;
+  if(!(package_flags(s,item)&47))return ACT_NOTICE_INPUT;
   open_page(s,SHELL_PACKAGE_CONFIRM);s->shell_selected=2;
   return ACT_NOTICE_INPUT;
  }
  if(page==SHELL_PACKAGE_CONFIRM){
-  unsigned flags=s->package[s->package_index];
+  unsigned flags=package_flags(s,s->package_index);
   if(item==2){shell_packages(s);return ACT_NOTICE_INPUT;}
   if(item==1&&(!(flags&1)||(flags&12)))return ACT_NOTICE_INPUT;
-  s->package_operation=item?3:package_op(flags);
+  s->package_operation=item==3?5:item?3:package_op(flags);
   if(!s->package_operation)return ACT_NOTICE_INPUT;
   shell_packages(s);return ACT_PACKAGE_CHANGE;
  }
@@ -197,8 +237,8 @@ static int activate(Scene *s){
   return !item&&s->task_fault?ACT_TASK_RECOVER:ACT_TASK_END;
  }
  if(page==SHELL_NOTICES)return notice_action(s,0);
- if(page==SHELL_TXT||page==SHELL_BMP){
-  unsigned char *p=&s->preferred[page==SHELL_BMP];
+ if(page>=SHELL_TXT){
+  unsigned *p=&s->preferred[page-SHELL_TXT];
   unsigned slot=item-ACT_CALCULATOR+1;
   *p=*p==slot?0:slot;
   scene_damage(s,shell_panel(s));return ACT_PIN_CHANGED;
@@ -231,8 +271,11 @@ static int toggle_pin(Scene *s){
   s->shell_selected=s->shell_top=0;scene_damage(s,shell_panel(s));
   return ACT_HISTORY_CHANGED;
  }
- for(unsigned i=0;i<SHELL_APP_LIMIT;i++)if(registry_at(i)&&registry_at(i)->action==action){
-  s->app_pins^=1u<<i;s->shell_selected=s->shell_top=0;scene_damage(s,shell_panel(s));return ACT_PIN_CHANGED;
+ unsigned i=action-ACT_CALCULATOR;
+ if(registry_at(i)){
+  PackageEntry *p=registry_external(i-SHELL_APP_LIMIT);
+  if(p)p->pinned^=1;else s->app_pins^=1u<<i;
+  s->shell_selected=s->shell_top=0;scene_damage(s,shell_panel(s));return ACT_PIN_CHANGED;
  }
  return ACT_NOTICE_INPUT;
 }
@@ -245,7 +288,7 @@ static int forget_recent(Scene *s){
   for(unsigned i=action-DOCUMENT_ITEM;i+1<h->document_count;i++)h->documents[i]=h->documents[i+1];
   h->document_count--;
  }else{
-  unsigned i=0;while(i<h->recent_apps&&registry_at(h->app_recent[i])->action!=action)i++;
+  unsigned i=0;while(i<h->recent_apps&&(int)(ACT_CALCULATOR+h->app_recent[i])!=action)i++;
   if(i==h->recent_apps)return ACT_NOTICE_INPUT;
   for(;i+1<h->recent_apps;i++)h->app_recent[i]=h->app_recent[i+1];
   h->recent_apps--;
@@ -277,6 +320,8 @@ int shell_key(Scene *s,const GuiEvent *e){
   }
   if(upper(e->key)=='M')return ACT_RECLAIM;
   if(upper(e->key)=='D'){open_page(s,SHELL_CLOSED);return ACT_MORE_DOS;}
+  if(upper(e->key)=='P')return toggle_tree(s);
+  if(s->tree&&e->key=='+')return priority_action(s);
   if(upper(e->key)=='H')return toggle_timeline(s);
   if(upper(e->key)=='T')return ACT_START;
   if(upper(e->key)=='S')return ACT_STOP;
@@ -292,7 +337,7 @@ int shell_key(Scene *s,const GuiEvent *e){
  if(s->shell_page==SHELL_KUMA&&(e->key=='n'||e->key=='N')){open_page(s,SHELL_NOTICES);return ACT_NOTICE_INPUT;}
  if(s->shell_page==SHELL_NOTICES&&(e->key==264||e->key=='d'||e->key=='D'))return notice_action(s,1);
  if(s->shell_page>=SHELL_APPS&&(e->key==258||e->key==259)){
-  open_page(s,SHELL_APPS+(s->shell_page-SHELL_APPS+(e->key==258?2:1))%3);return ACT_NOTICE_INPUT;
+  open_page(s,SHELL_APPS+(s->shell_page-SHELL_APPS+(e->key==258?3:1))%4);return ACT_NOTICE_INPUT;
  }
  if(s->shell_page==SHELL_KUMA&&(e->key=='r'||e->key=='R')){open_page(s,SHELL_RECENT);return ACT_NOTICE_INPUT;}
  if(s->shell_page==SHELL_KUMA&&(e->key=='b'||e->key=='B')){open_page(s,SHELL_REBOOT);return ACT_NOTICE_INPUT;}
@@ -333,6 +378,7 @@ int shell_mouse(Scene *s,const GuiEvent *e,int down){
  if(s->shell_page==SHELL_TASKS){
   if(inside((Rect){16,298,120,28},e->x,e->y)){open_page(s,SHELL_CLOSED);return ACT_MORE_DOS;}
   if(inside((Rect){144,298,148,28},e->x,e->y))return ACT_RECLAIM;
+  if(inside((Rect){322,61,124,28},e->x,e->y))return toggle_tree(s);
   if(inside((Rect){156,34,132,26},e->x,e->y))return toggle_timeline(s);
   if(inside((Rect){320,34,110,26},e->x,e->y))return ACT_START;
   if(inside((Rect){438,34,102,26},e->x,e->y))return ACT_STOP;
@@ -344,7 +390,7 @@ int shell_mouse(Scene *s,const GuiEvent *e,int down){
  }
  if(s->shell_page==SHELL_APPS&&inside((Rect){160,34,116,26},e->x,e->y))return ACT_PACKAGES;
  if(s->shell_page>=SHELL_APPS){
-  for(unsigned i=0;i<3;i++)if(inside((Rect){16+68*(int)i,61,64,28},e->x,e->y)){
+  for(unsigned i=0;i<4;i++)if(inside((Rect){16+51*(int)i,61,49,28},e->x,e->y)){
    open_page(s,SHELL_APPS+i);return ACT_NOTICE_INPUT;
   }
  }
@@ -352,6 +398,12 @@ int shell_mouse(Scene *s,const GuiEvent *e,int down){
   if(inside((Rect){236,61,76,28},e->x,e->y)){open_page(s,SHELL_APPS);return ACT_NOTICE_INPUT;}
   if(inside((Rect){16,61,92,28},e->x,e->y)){open_page(s,SHELL_RECENT);return ACT_NOTICE_INPUT;}
   if(inside((Rect){112,61,120,28},e->x,e->y)){open_page(s,SHELL_REBOOT);return ACT_NOTICE_INPUT;}
+ }
+ if(s->shell_page==SHELL_TASKS&&s->tree){
+  for(unsigned i=0;i<SHELL_ROWS;i++)if(inside((Rect){476,shell_row(i).y,104,32},e->x,e->y)){
+   if(i+s->shell_top>=(unsigned)s->slots)return ACT_NOTICE_INPUT;
+   s->shell_selected=i+s->shell_top;return priority_action(s);
+  }
  }
  for(unsigned i=0;i<SHELL_ROWS;i++)if(inside(shell_row(i),e->x,e->y-(s->shell_page==SHELL_PACKAGE_CONFIRM?68:0))){
   if(s->shell_top+i>=shell_count(s))return ACT_NOTICE_INPUT;

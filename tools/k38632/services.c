@@ -45,8 +45,16 @@ int k32_filename(const char *in,unsigned n,char out[16]){
 const char *k32_package_name(const char *path){
  const char *name=path;
  for(;*path;path++)if(*path==':'||*path=='\\'||*path=='/')name=path+1;
- char canonical[16];
+ /* The caller copies this result before the next serialized lookup. */
+ static char canonical[16];
  if(!k32_filename(name,path-name,canonical))return 0;
+ if(path-name==12&&canonical[3]=='K'&&canonical[4]=='X'&&same(canonical+11,".EXE")){
+  for(unsigned i=5;i<11;i++){
+   unsigned c=canonical[i];
+   if(!(c>='A'&&c<='Z')&&!(c>='0'&&c<='9'))return 0;
+  }
+  return canonical+3;
+ }
  if(same(canonical+3,"KGTIMER.EXE"))return "KGTIMER.EXE";
  if(same(canonical+3,"KGNOTES.EXE"))return "KGNOTES.EXE";
  return 0;

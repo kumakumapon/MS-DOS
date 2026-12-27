@@ -42,7 +42,7 @@ int gui_session(u32 pointer,unsigned bytes){
  GuiSessionCommand r;
  if(bytes!=sizeof r)return -22;
  int e=gui_copy(pointer,&r,sizeof r,0);if(e)return e;
- if(r.version!=1||r.size!=sizeof r||r.slot>=k386_capacity()||r.operation<1||r.operation>GS_RECOVER||r.operation==7)return -22;
+ if(r.version!=1||r.size!=sizeof r||r.slot>=k386_capacity()||r.operation<1||r.operation>GS_PRIORITY||r.operation==7)return -22;
  if(r.operation==GS_FOCUS&&!r.key){session_focus=0;return 0;}
  /* The GUI command editor may receive Escape even with no owned task. This
   * affects GUI input only and grants no monitor operation. F10 always exits. */
@@ -65,6 +65,9 @@ int gui_session(u32 pointer,unsigned bytes){
  unsigned command;
  switch(r.operation){
  case GS_END:command=K386_END;break;
+ case GS_PRIORITY:
+  if(!live(s)||(r.key>2&&r.key!=65535))return -22;
+  command=K386_PRIORITY;break;
  case GS_PAUSE:command=K386_STOP;break;
  case GS_RESUME:command=K386_RESUME;break;
  case GS_RESTART:
@@ -101,6 +104,22 @@ int gui_session(u32 pointer,unsigned bytes){
  e=k386_command(command,id,r.key,0);return e?-e:0;
 }
 int gui_snapshot(u32 pointer,unsigned bytes){
+ if(bytes==sizeof(GuiProcessSnapshot)){
+  GuiProcessSnapshot status={0};
+  int e=gui_copy(pointer,&status,8,0);if(e)return e;
+  if(status.process.slot>=k386_capacity())return -22;
+  K386Usage u;
+  if(!manager||!k386_usage(status.process.slot,&u))return -5;
+  if(u.generation!=status.process.generation)return -116;
+  status.priority=u.priority;status.reason=u.reason;
+#ifdef DOS
+  if(k386_kind(status.process.slot)){
+   unsigned a=0xd3a0,b=4,di=(unsigned)&status.process;
+   __asm__ volatile("pushw %%es;pushw %%ds;popw %%es;int $0x2f;popw %%es":"+a"(a),"+D"(di):"b"(b):"ecx","edx","esi","cc","memory");
+  }
+#endif
+  return gui_copy(pointer,&status,bytes,1);
+ }
  u32 header[4];if(bytes!=sizeof view&&bytes!=sizeof(GuiTaskSnapshot)&&bytes!=sizeof(GuiTerminalView))return -22;
  int e=gui_copy(pointer,header,sizeof header,0);if(e)return e;
  if(header[0]==2){

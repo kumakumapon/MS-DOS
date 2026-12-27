@@ -7,12 +7,17 @@ const ShellDocument *shell_document(const Scene *s,int item){
 int shell_pinned(const Scene *s,int action){
  const ShellDocument *doc=shell_document(s,action);
  if(doc)return doc->pinned;
- for(unsigned i=0;i<SHELL_APP_LIMIT;i++)if(registry_at(i)&&registry_at(i)->action==action)return !!(s->app_pins&(1u<<i));
+  unsigned i=action-ACT_CALCULATOR;
+ if(registry_at(i)){
+  PackageEntry *p=registry_external(i-SHELL_APP_LIMIT);
+  return p?p->pinned:!!(s->app_pins&(1u<<i));
+ }
  return 0;
 }
 void shell_record_launch(Scene *s,int action){
  ShellHistory *history=&s->history;
- for(unsigned i=0;i<SHELL_APP_LIMIT;i++)if(registry_at(i)&&registry_at(i)->action==action){
+ unsigned i=action-ACT_CALCULATOR;
+ if(registry_at(i)){
   unsigned at=0;
   while(at<history->recent_apps&&history->app_recent[at]!=i)at++;
   if(!at&&history->recent_apps)return;
@@ -32,13 +37,13 @@ static int same_document(const ShellDocument *a,const ShellDocument *b){
  return 0;
 }
 int shell_valid_document(const ShellDocument *d){
- if(d->bitmap>1||d->volume>26||d->pinned>1)return 0;
+ if(d->bitmap>2||d->volume>26||d->pinned>1)return 0;
  unsigned stem=0,ext=0,depth=1,dot=0;
  for(unsigned i=0;i<KG_RECENT_PATH;i++){
   unsigned ch=d->path[i];
   if(!ch)return stem&&ext==3&&
-    upper(d->path[i-3])==(d->bitmap?'B':'T')&&upper(d->path[i-2])==(d->bitmap?'M':'X')&&
-    upper(d->path[i-1])==(d->bitmap?'P':'T');
+    upper(d->path[i-3])=="TBC"[d->bitmap]&&upper(d->path[i-2])=="XMS"[d->bitmap]&&
+    upper(d->path[i-1])=="TPV"[d->bitmap];
   if(ch=='\\'){
    if(!stem||(dot&&!ext)||++depth>3)return 0;
    stem=ext=dot=0;continue;
@@ -52,9 +57,10 @@ int shell_valid_document(const ShellDocument *d){
 }
 int shell_history_valid(const ShellHistory *h){
  if(h->version!=1||h->recent_apps>SHELL_MRU||h->document_count>SHELL_DOC_LIMIT)return 0;
- unsigned seen=0,pins=0;
+ unsigned pins=0;
  for(unsigned i=0;i<h->recent_apps;i++){
-  unsigned app=h->app_recent[i];if(app>=SHELL_APP_LIMIT||(seen&(1u<<app)))return 0;seen|=1u<<app;
+  unsigned app=h->app_recent[i];if(app>=registry_limit())return 0;
+  for(unsigned j=0;j<i;j++)if(app==h->app_recent[j])return 0;
  }
  for(unsigned i=0;i<h->document_count;i++){
   const ShellDocument *doc=&h->documents[i];
