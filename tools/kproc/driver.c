@@ -6,11 +6,30 @@
 extern unsigned short kp_sender_segment,kp_sender_offset,kp_api_kind;
 extern unsigned kp_old_vector;extern void kp_api(void);
 static unsigned self,host_segment,host_offset,indos_segment,indos_offset;
+/* K32HOST has already suspended user execution before this callback.
+ * XMS moves use even, fixed-size records and never call DOS. Handles
+ * belong only to this broker, independently of any one PM32 slot. */
+static unsigned xms_entry;
+static unsigned xms(unsigned function,unsigned d){
+ unsigned a=function;
+ __asm__ volatile("pushw %%ds; pushw %%es; lcallw *%2; popw %%es; popw %%ds; cld":"+a"(a),"+d"(d):"m"(xms_entry):"ebx","ecx","esi","edi","cc","memory");
+ return (a&65535)==1?(function==0x0900?d&65535:1):0;
+}
+unsigned kp_alloc(unsigned kib){return xms(0x900,kib);}
+int kp_free(unsigned handle){return xms(0xa00,handle);}
+int kp_transfer(unsigned handle,unsigned offset,void *data,unsigned bytes,int write){
+ unsigned local=(self<<16)|(unsigned)data;
+ struct __attribute__((packed)){unsigned n;unsigned short from;unsigned at;unsigned short to;unsigned dest;} move=
+  {bytes,write?0:handle,write?local:offset,write?handle:0,write?offset:local};
+ unsigned a=0xb00,si=(unsigned)&move;
+ __asm__ volatile("pushw %%ds; pushw %%es; lcallw *%3; popw %%es; popw %%ds; cld":"+a"(a),"+S"(si):"m"(move),"m"(xms_entry):"ebx","ecx","edx","edi","cc","memory");
+ return (a&65535)==1;
+}
 static KpState model;
 volatile struct {
  char signature[8];unsigned short version,size,ready,busy;
  unsigned owner,manager,calls,rejected,stack_ok,state,started,launches;
-} kp_record={.signature={'K','3','2','P','R','O','C','2'},.version=2,.size=sizeof kp_record};
+} kp_record={.signature={'K','3','2','P','R','O','C','3'},.version=3,.size=sizeof kp_record};
 static unsigned read16(unsigned address){return mem_get(address>>4,address&15)|(unsigned)mem_get(address>>4,(address&15)+1)<<8;}
 static unsigned read32(unsigned address){return read16(address)|read16(address+2)<<16;}
 static unsigned host_at(unsigned offset){return host_segment*16+host_offset+offset;}
@@ -44,7 +63,7 @@ static int inspect(void *unused,unsigned slot,KpIdentity *id){
  if(!view)return 0;
  unsigned state=read16(view),fault=read16(view+4),cancelled=read32(record+12)==5;
  unsigned held=read16(record+40)||read32(record+820)||read16(record+142);
- *id=(KpIdentity){slot,generation,read32(record+28),read32(record+56),state==K386_RUNNING||state==K386_WAITING||state==K386_STOPPED?KP_RUNNING:held?KP_RECLAIMING:cancelled?KP_DONE:0,fault?128+(fault&255):cancelled?130:read16(view+2),fault};return 1;
+ *id=(KpIdentity){slot,generation,read32(record+28),read32(record+56),state==K386_RUNNING||state==K386_WAITING||state==K386_STOPPED?KP_RUNNING:held?KP_RECLAIMING:state==K386_FAULTED?KP_FAULTED:cancelled?KP_DONE:0,fault?128+(fault&255):cancelled?130:read16(view+2),fault};return 1;
 }
 static int command(unsigned operation,unsigned slot,const char *path){
  struct {char signature[8];unsigned short version,size,ready,error,command,session,key,busy;char path[128];} previous;
@@ -63,7 +82,9 @@ static int launch(void *unused,const char *path,unsigned streams,KpIdentity *id)
  (void)unused;
  for(unsigned slot=0;slot<capacity;slot++){
   unsigned state=read16(view_at(slot));
-  if(state==K386_RUNNING||state==K386_WAITING||state==K386_STOPPED)continue;
+  /* A faulted root is still owned by its desktop recovery window.
+   * The pump retires faulted children only after full resource closure. */
+  if(state!=K386_ENDED)continue;
   int e=command(K386_CREATE,slot,path);if(e)return e;
   if(!inspect(0,slot,id)||id->state!=KP_RUNNING){command(K386_END,slot,0);return -8;}
   unsigned record=view_at(slot)+RECORD_OFFSET;if((streams&3)&&!(read32(record+772)&K32_FEATURE_PROCESS)){command(K386_END,slot,0);return -38;}
@@ -81,6 +102,17 @@ static int safe(void){
 }
 void kp_dispatch(void){
  kp_record.calls++;
+ /* Read-only real-mode view for task management. This is not a CPL3
+  * syscall and accepts no operation, command or request from the consumer. */
+ if(kp_api_kind==4){
+  if(!safe()||kp_sender_offset>65536-sizeof(KpStatus))return;
+  KpStatus status;
+  mem_copy(self,(unsigned)&status,kp_sender_segment,kp_sender_offset,sizeof status);
+  if(status.slot>=K386_SLOT_LIMIT)return;
+  kp_status(&model,&status);
+  mem_copy(kp_sender_segment,kp_sender_offset,self,(unsigned)&status,sizeof status);
+  return;
+ }
  map_slots();
  if(kp_api_kind>=2){
   kp_record.started=0;
@@ -109,6 +141,8 @@ int kp_install(void){
  a=0xd392;__asm__ volatile("pushw %%es; int $0x2f; movw %%es,%1; popw %%es":"+a"(a),"=c"(es),"=D"(di):"b"(b):"edx","esi","cc","memory");if((a&65535)!=0x392d)return 0;
  host_segment=es;host_offset=di&65535;if(read16(host_at(8))!=2||read16(host_at(10))!=sizeof(K32Manager4))return 0;
  __asm__ volatile("movw %%ds,%w0":"=r"(self));
+ a=0x4300;__asm__ volatile("int $0x2f":"+a"(a)::"ebx","ecx","edx","esi","edi","cc","memory");if((a&255)!=128)return 0;
+ a=0x4310;__asm__ volatile("pushw %%es; int $0x2f; movw %%es,%1; popw %%es":"+a"(a),"=c"(es),"=b"(b)::"edx","esi","edi","cc","memory");xms_entry=(unsigned)es<<16|(b&65535);
  a=0x3400;__asm__ volatile("pushw %%es; int $0x21; movw %%es,%1; popw %%es":"+a"(a),"=c"(es),"=b"(b)::"edx","esi","edi","cc","memory");indos_segment=es;indos_offset=b&65535;
  a=0x352f;__asm__ volatile("pushw %%es; int $0x21; movw %%es,%1; popw %%es":"+a"(a),"=c"(es),"=b"(b)::"edx","esi","edi","cc","memory");kp_old_vector=(unsigned)es<<16|(b&65535);
  a=0x252f;__asm__ volatile("int $0x21":"+a"(a):"d"((unsigned)kp_api):"ebx","ecx","esi","edi","cc","memory");

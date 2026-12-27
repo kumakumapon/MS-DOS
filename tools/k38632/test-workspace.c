@@ -126,6 +126,12 @@ int main(void){
  assert(k32_work_path("NOTE.BMP",path)==-22);
  assert(!k32_work_path_kind_at(1,"note.bmp",K32_WORK_BMP,path)&&!strcmp(path,"B:\\WORK\\NOTE.BMP"));
  assert(k32_work_path_kind_at(0,"NOTE.TXT",K32_WORK_BMP,path)==-22);
+ K32Work csv={.version=1,.size=sizeof csv,.operation=K32_WORK_FIRST,.flags=K32_WORK_CSV,.bytes=64};
+ assert(!k32_work_request(&csv));
+ csv.flags|=K32_WORK_BMP;assert(k32_work_request(&csv)==-22);
+ csv.flags=K32_WORK_CSV;csv.bytes=63;assert(k32_work_request(&csv)==-22);
+ csv.bytes=64;csv.operation=K32_WORK_REC_FIRST_TMP;assert(k32_work_request(&csv)==-22);
+ csv.operation=K32_WORK_SAVE;strcpy(csv.name,"NOTE.TXT");assert(k32_work_request(&csv)==-22);
  r.flags|=K32_WORK_CRLF;assert(k32_work_request(&r)==-22);
  puts("workspace: names, full 64 KiB, Shift-JIS boundaries, conflict and every transaction failure passed");return 0;
 }

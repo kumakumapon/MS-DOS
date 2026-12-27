@@ -39,9 +39,9 @@ int kp_shell_parse(const char *line,KpShell *out){
 
 /* Retain a finished job for wait until a new launch needs its slot.
  * Tokens never wrap. Never evict a live child. */
-int kp_job_slot(const KpJob *jobs){
+int kp_job_slot(const KpJob *jobs,unsigned count){
  int oldest=-1;
- for(unsigned i=0;i<KP_SHELL_JOBS;i++){
+ for(unsigned i=0;i<count;i++){
   if(!jobs[i].token)return (int)i;
   if(jobs[i].done&&(oldest<0||jobs[i].token<jobs[oldest].token))oldest=(int)i;
  }
@@ -50,11 +50,11 @@ int kp_job_slot(const KpJob *jobs){
 
 /* Only a single running child can be selected implicitly. A decimal token
  * refers to this shell's retained job, never to a reusable manager slot. */
-int kp_job_target(const KpJob *jobs,const char *arg){
+int kp_job_target(const KpJob *jobs,unsigned count,const char *arg){
  while(*arg==' ')arg++;
  if(!*arg){
   int current=-10;
-  for(unsigned i=0;i<KP_SHELL_JOBS;i++)if(jobs[i].token&&!jobs[i].done){
+  for(unsigned i=0;i<count;i++)if(jobs[i].token&&!jobs[i].done){
    if(current>=0)return -16;
    current=(int)i;
   }
@@ -68,6 +68,37 @@ int kp_job_target(const KpJob *jobs,const char *arg){
  }
  while(*arg==' ')arg++;
  if(!token||*arg)return -22;
- for(unsigned i=0;i<KP_SHELL_JOBS;i++)if(jobs[i].token==token)return (int)i;
+ for(unsigned i=0;i<count;i++)if(jobs[i].token==token)return (int)i;
  return -10;
+}
+
+/* Interleaved output from different commands must stay separate until each
+ * pipeline has seen EOF and every child has succeeded. A failed append may
+ * have filled its tail page; discard the whole chain on any error. */
+int kp_append(KpSpool *s,KpBuffer *b,const unsigned char *data,unsigned n){
+ while(n){
+  unsigned offset=b->bytes%KP_SPOOL_PAGE;
+  if(!offset){
+   unsigned at=1;
+   while(at<=KP_SPOOL_PAGES&&s->next[at])at++;
+   if(at>KP_SPOOL_PAGES)return -27;
+   if(b->tail)s->next[b->tail]=at;
+   else b->head=at;
+   s->next[at]=KP_SPOOL_END;
+   b->tail=at;
+  }
+  unsigned take=KP_SPOOL_PAGE-offset;
+  if(take>n)take=n;
+  for(unsigned i=0;i<take;i++)s->data[b->tail-1][offset+i]=data[i];
+  b->bytes+=take;data+=take;n-=take;
+ }
+ return 0;
+}
+void kp_discard(KpSpool *s,KpBuffer *b){
+ unsigned at=b->head;
+ while(at&&at!=KP_SPOOL_END){
+  unsigned next=s->next[at];
+  s->next[at]=0;at=next;
+ }
+ *b=(KpBuffer){0};
 }

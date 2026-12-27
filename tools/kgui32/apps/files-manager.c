@@ -126,8 +126,8 @@ static int read_preview(int fd,unsigned char *out,unsigned bytes){
 }
 static void open_preview(const K32DirEntry *entry,const char *relative){
  const char *ext=find_char(entry->name,'.');
- unsigned bitmap=ext&&!k32_strcmp(ext,".BMP");
- if(!bitmap&&(!ext||k32_strcmp(ext,".TXT"))){status="Select a TXT or BMP file";return;}
+ unsigned bitmap=ext&&!k32_strcmp(ext,".CSV")?2:ext&&!k32_strcmp(ext,".BMP");
+ if(!bitmap&&(!ext||k32_strcmp(ext,".TXT"))){status="Select TXT, BMP or CSV";return;}
  K32Fs r=k32_fs_request(K32_FS_TMP_OPEN,preview_stage,relative);
  int e=k32_fs(&r);if(e){status=error_text(e);return;}
  unsigned bytes=r.length;
@@ -450,8 +450,8 @@ static void command(unsigned cmd){
  if(trash){if(cmd==FM_DELETE)action=FM_TRASH;return;}
  if(cmd==FM_OPEN){
   const char *ext=find_char(d->name,'.');
-  unsigned bitmap=ext&&!k32_strcmp(ext,".BMP");
-  if(!bitmap&&(!ext||k32_strcmp(ext,".TXT"))){status="Select a TXT or BMP file";return;}
+  unsigned bitmap=ext&&!k32_strcmp(ext,".CSV")?2:ext&&!k32_strcmp(ext,".BMP");
+  if(!bitmap&&(!ext||k32_strcmp(ext,".TXT"))){status="Select TXT, BMP or CSV";return;}
   int e=kg_document_window(selected,volume,bitmap);
   status=e<0?(e==-16?"No free slot: close a task":"Cannot open this file"):0;
   return;

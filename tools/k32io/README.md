@@ -1,12 +1,14 @@
 # K32IO: shared Work file broker
 
-Install `K32IO.EXE` before K32HOST/KGUILDR (or standalone K32RUN). It is an
-original 32 KiB resident DOS service, including a guarded 16 KiB real-mode
-stack; neither DOS nor the emulator is modified. Its linker rejects code/data
-growth into that stack so the four-owner profile retains conventional memory.
+Install `K32IO.EXE` before K32HOST/KGUILDR (or standalone K32RUN). It is a
+resident DOS service with a guarded 6 KiB real-mode stack. The linker
+sizes the resident block to the code, data and stack, rounded to DOS
+paragraphs. A 40 KiB build limit keeps conventional memory available for
+other residents. See the [desktop package interface](../kgui32/HDD-APPS.md)
+for installation on a verified HDD.
 INT2F/D39F discovers `K32IOV01` version 1. It runs at serialized real-mode
 boundaries, saves/restores the caller PSP and critical-error vector, refuses
-InDOS/protected-mode/reentrant dispatch and retains a checked 16 KiB stack.
+InDOS/protected-mode/reentrant dispatch and checks the stack guard on each call.
 
 PM32 feature 256 and syscall 18 provide the 64-byte version-1 K32Io request.
 This feature is independent of GUI, directory and legacy text-save capabilities.

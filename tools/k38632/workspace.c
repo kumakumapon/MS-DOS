@@ -23,7 +23,9 @@ int k32_work_space(K32WorkInfo *out,unsigned spc,unsigned free,unsigned bps,unsi
  out->free_bytes=free*cluster;out->total_bytes=total*cluster;return 0;
 }
 int k32_work_request(const K32Work *r){
- if(r->version!=1||r->size!=sizeof *r||(r->flags&~(K32_WORK_CRLF|K32_WORK_BMP))||((r->flags&K32_WORK_CRLF)&&(r->operation!=K32_WORK_SAVE||(r->flags&K32_WORK_BMP)))||r->reserved[0]||r->reserved[1]||r->reserved[2])return -22;
+ /* CSV discovery does not authorize the text or bitmap save/recovery APIs. */
+ unsigned csv=r->operation==K32_WORK_FIRST&&r->flags==K32_WORK_CSV;
+ if(r->version!=1||r->size!=sizeof *r||(!csv&&(r->flags&~(K32_WORK_CRLF|K32_WORK_BMP)))||((r->flags&K32_WORK_CRLF)&&(r->operation!=K32_WORK_SAVE||(r->flags&K32_WORK_BMP)))||r->reserved[0]||r->reserved[1]||r->reserved[2])return -22;
  if(r->operation<1||r->operation>K32_WORK_REC_FIRST_BAK)return -38;
  if(r->operation==K32_WORK_INFO){
   if(r->flags||r->bytes!=sizeof(K32WorkInfo)||r->exists||r->length||r->hash)return -22;

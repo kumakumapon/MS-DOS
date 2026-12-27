@@ -339,15 +339,32 @@ static int session_command(unsigned slot,unsigned operation,unsigned key){
  return k32_call(GUI_SESSION,(u32)&c,sizeof c);
 }
 static int equal(const char *,const char *);
+static u32 tree_sample;
 static void refresh(void){
  sync_windows();
+ int poll=scene.tree&&(!tree_sample||((scene.ticks-tree_sample)&0xffffff)>=307200);
+ if(poll)tree_sample=scene.ticks;
+ int reindex=poll;
+
  for(unsigned id=0;id<(unsigned)scene.slots;id++){
   GuiSessionView *v=&session_stage.session;
   v->version=3;v->size=sizeof session_stage;v->slot=id;
   if(k32_call(GUI_SNAPSHOT,(u32)v,sizeof session_stage))continue;
   tasks[id].memory=session_stage.memory_kb;
   task_sample(&tasks[id].meter,v,scene.ticks,tasks[id].memory);
-  scene.task[id].task_generation=v->owned&&v->state?v->generation:0;
+  SceneSlot *row=scene.task+id;
+  if(row->task_generation!=(v->owned&&v->state?v->generation:0)){
+   row->proc=(KpStatus){0};row->idle_samples=row->last_runs=0;reindex=1;
+  }
+  row->task_generation=v->owned&&v->state?v->generation:0;
+  if(scene.tree&&(poll||v->generation!=views[id].generation||v->state!=views[id].state)){
+   GuiProcessSnapshot ps={.process={.slot=id,.generation=v->generation}};
+   if(!k32_call(GUI_SNAPSHOT,(u32)&ps,sizeof ps)){
+    row->proc=ps.process;row->priority=ps.priority;row->reason=ps.reason;
+   }
+   row->idle_samples=v->state==1&&v->runs==row->last_runs?row->idle_samples+1:0;
+   row->last_runs=v->runs;
+  }
   if(v->owned&&v->state==4&&(views[id].state!=4||views[id].generation!=v->generation))scene_notice_set(&scene,GN_APP_FAULTED);
   GuiWindow *w=&scene.window[id+2];
   int cell=preferences.large?16:8,line=cell*2;
@@ -390,6 +407,9 @@ static void refresh(void){
   }
   if(id<K386_DOS_LIMIT)refresh_video(id,v);
   views[id]=*v;refresh_graphical(id);if(tasks[id].following){follow_cursor(id);tasks[id].following--;}
+ }
+ if(scene.tree&&reindex){
+  shell_tree_order(&scene);scene_damage(&scene,shell_panel(&scene));
  }
  for(int i=0;i<scene.slots;i++){
   unsigned group=0;
@@ -1130,7 +1150,7 @@ int main(int argc,char **argv){
  sample_memory();
  layout_available=!kg_state_read(KG_LAYOUT_FILE,&layout,sizeof layout,&layout_revision);
  if(!layout_validate(&layout)&&layout_revision.exists)layout_available=0;
- registry_load();scan_packages();load_pins();load_history();
+ registry_load();discover_packages();scan_packages();load_pins();load_history();
  for(int id=0;id<2;id++)layout_restore(&layout,&scene,id,0);
  gui_state.x0=scene.window[0].r.x;gui_state.y0=scene.window[0].r.y;
  gui_state.x1=scene.window[1].r.x;gui_state.y1=scene.window[1].r.y;

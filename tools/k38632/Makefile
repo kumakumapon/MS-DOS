@@ -192,7 +192,7 @@ $(BUILD)/shell.ext.elf: $(BUILD)/shell.ext.o $(BUILD)/shell-parse.app.o $(BUILD)
 $(BUILD)/KSH32.EXE: $(BUILD)/shell.ext.elf package.py Makefile
 	python3 package.py $< $@ --abi 258 --features 783 --process --compact --stack-bytes 16384 --heap-budget 65536 --min-heap 65536
 apps: $(BUILD)/KSH32.EXE
-$(BUILD)/shell.ext.o: sdk/process.h ../kproc/shell.h
+$(BUILD)/shell.ext.o: sdk/process.h sdk/io.h sdk/libc.h ../kproc/shell.h ../kproc/process.h
 
 $(BUILD)/process-run.o: process-run.c ../window/k386_client.h | $(BUILD)
 	$(CC) -m16 -mpreferred-stack-boundary=2 -mincoming-stack-boundary=2 $(CFLAGS) -Oz -mregparm=3 -DDOS -c $< -o $@

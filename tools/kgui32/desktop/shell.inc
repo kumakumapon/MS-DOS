@@ -39,6 +39,27 @@ static void draw_memory(void){
   number(548,334,share,ink());text(572,334,"%",ink());
  }else text(548,334,"--",ink());
 }
+static void draw_process(unsigned id,int y){
+ const SceneSlot *t=scene.task+id;
+ const KpStatus *p=&t->proc;
+ const GuiSessionView *v=views+id;
+ if(!v->state){
+  if(t->reason){
+   text(328,y,t->reason==2?"Fault":t->reason==6?"Ended":"Exit",ink());
+   number(400,y,v->exit_code,ink());
+  }
+  return;
+ }
+ const char *state=v->state==4?"Fault":v->state==3?"Paused":p->wait==34?"Child wait":
+  p->wait==36?"IPC full":p->wait==37?"IPC wait":p->wait==39?"Pipe read":
+  p->wait==40?"Pipe write":t->idle_samples>=3?"No CPU":v->state==2?"Waiting":"Running";
+ text(322,y,state,ink());
+ if(p->token){
+  text(322,y+16,"I/O",ink());number(354,y+16,p->bytes,ink());
+  if(p->messages){text(419,y+16,"IPC",ink());number(448,y+16,p->messages,ink());}
+ }
+ if(t->task_generation&&v->state!=4)button(476,y+2,104,t->priority==0?"Low":t->priority==2?"High":"Normal");
+}
 static void draw_shell(void){
  if(!scene.shell_page)return;
  Rect r=shell_panel(&scene);if(!in_clip(r))return;
@@ -96,7 +117,9 @@ static void draw_shell(void){
   desktop_button((Rect){16,298,120,28},KU("New DOS D"),DESKTOP_BUTTON_SECONDARY);
   desktop_button((Rect){144,298,148,28},KU("Free RAM M"),DESKTOP_BUTTON_SECONDARY);
   draw_memory();
-  text(328,67,"CPU %",ink());text(456,67,"KiB max",ink());number(522,67,scale,ink());
+  button(322,62,124,scene.tree?"Meters P":"Tree P");
+  if(scene.tree)ui_label(470,67,"Priority +",ink());
+  else{text(452,67,"KiB max",ink());number(518,67,scale,ink());}
  }
  if(scene.shell_page==SHELL_END){
   unsigned id=scene.task_target;
@@ -108,19 +131,25 @@ static void draw_shell(void){
  if(scene.shell_page==SHELL_KUMA){button(16,62,92,"Recent");button(112,62,120,"Restart");button(236,62,76,"Manage");}
  if(scene.shell_page==SHELL_PACKAGES){
   const char *message=scene.package_result==-16?"Close this app first":scene.package_result<0?"Failed. Check HDD and retry":
-   scene.package_result?"Package changes saved":!(scene.package[0]|scene.package[1])?"Requires a package HDD":"Choose a package";
+   scene.package_result?"Package changes saved":package_count()==2&&!(scene.package[0]|scene.package[1])?"Requires a package HDD":"Choose a package";
   ui_label(18,68,message,ink());
-  ui_label(20,190,"Manage apps on this HDD",ink());
-  ui_label(20,216,"Ctrl+K finds installed apps",ink());
+  if(count==2){ui_label(20,190,"Manage apps on this HDD",ink());ui_label(20,216,"Ctrl+K finds installed apps",ink());}
  }else if(scene.shell_page==SHELL_PACKAGE_CONFIRM){
   const ShellApp *app=registry_package(scene.package_index);
   text(20,68,ku_language?app->japanese:app->name,ink());
   text(180,68,app->command,ink());
-  ui_label(20,106,"Work files will be kept",ink());
+  PackageEntry *p=registry_external(scene.package_index-PKG_COUNT);
+  if(p){
+   K32Package *m=&p->meta;
+   text(20,90,"APPS  KGP > EXE",ink());number(165,90,m->bytes,ink());text(233,90,"bytes",ink());
+   text(20,112,"v",ink());number(32,112,m->installed,ink());text(118,112,">",ink());number(134,112,m->version,ink());
+   text(222,112,"ABI",ink());number(258,112,m->abi,ink());
+   ui_label(20,136,"Install trusted files only",ink());
+  }else ui_label(20,106,"Work files will be kept",ink());
  }
  if(scene.shell_page>=SHELL_APPS){
-  button(16,62,64,"All");button(84,62,64,"TXT");button(152,62,64,"BMP");
-  box(20+68*(scene.shell_page-SHELL_APPS),89,56,3,accent());
+  button(16,62,49,"All");button(67,62,49,"TXT");button(118,62,49,"BMP");button(169,62,49,"CSV");
+  box(19+51*(scene.shell_page-SHELL_APPS),89,43,3,accent());
  }
  if(scene.shell_page==SHELL_NOTICES)ui_label(20,67,count?"Tap to mark as read":"No notifications",ink());
  if(scene.shell_page==SHELL_SEARCH){
@@ -139,32 +168,39 @@ static void draw_shell(void){
   int item=shell_item(&scene,at);
   const char *label=shell_label(&scene,at);
   if(scene.shell_page==SHELL_PACKAGES){
-   unsigned flags=scene.package[at];
+   unsigned flags=package_flags(&scene,at);
    const ShellApp *app=registry_package(at);
    int focus=at==scene.shell_selected;
    u32 fg=focus?color(7):ink();
    keycap(row,focus?accent():paper(),hairline());
    text(row.x+8,row.y+8,ku_language?app->japanese:app->name,fg);
-   const char *status=(flags&12)?"Recovery":(flags&16)?"Update available":(flags&1)?"Installed":flags?"Available":"Unavailable";
-   ui_label(164,row.y+8,status,fg);continue;
+   const char *status=(flags&64)?"Invalid package":(flags&12)?"Recovery":(flags&16)?"Update available":(flags&1)?"Installed":flags?"Available":"Unavailable";
+   ui_label(180,row.y+8,status,fg);continue;
   }
-  if(scene.shell_page==SHELL_PACKAGE_CONFIRM&&at==1&&(scene.package[scene.package_index]&13)!=1)continue;
+  if(scene.shell_page==SHELL_PACKAGE_CONFIRM&&at==1&&(package_flags(&scene,scene.package_index)&13)!=1)continue;
   if(scene.shell_page==SHELL_TASKS){
-   GuiSessionView *v=&views[at];
    int active=at==scene.shell_selected;
+   at=item;
+   if(at>=(unsigned)scene.slots)continue;
+   GuiSessionView *v=&views[at];
    u32 fg=active?color(7):ink();
    keycap((Rect){16,row.y,222,32},active?accent():paper(),hairline());
    number(20,row.y,at+1,fg);
-   text(43,row.y,v->state?v->program:KU("Free"),fg);
+   unsigned depth=scene.tree?scene.task[at].tree_depth:0;
+   if(depth){
+    text(45,row.y,"+",fg);number(54,row.y,scene.task[at].proc.parent_slot+1,fg);
+   }
+   text(depth?82:46,row.y,v->state?v->program:KU("Free"),fg);
    if(v->state){
-    if(scene.window[at+2].open)text(145,row.y,scene.task[at].space_of?"D2":"D1",fg);
-    ui_label(169,row.y,v->state==1?"Running":v->state==2?"Waiting":v->state==3?"Stopped":"Faulted",fg);
-    if(!scene.window[at+2].open&&v->counter){
+    if(!scene.tree&&scene.window[at+2].open)text(145,row.y,scene.task[at].space_of?"D2":"D1",fg);
+    if(!scene.tree)ui_label(169,row.y,v->state==1?"Running":v->state==2?"Waiting":v->state==3?"Stopped":"Faulted",fg);
+    if(!scene.tree&&!scene.window[at+2].open&&v->counter){
      text(20,row.y+16,"#",fg);number(34,row.y+16,v->counter,fg);
     }else{
      text(20,row.y+16,"CPU",fg);
      number(50,row.y+16,v->cpu_ticks/3072*10+v->cpu_ticks%3072*10/3072,fg);
     }
+    if(!scene.tree){
     TaskMeter *m=&tasks[at].meter;
     int y=row.y+12;
     if(scene.timeline){
@@ -183,9 +219,11 @@ static void draw_shell(void){
      if(!scene.timeline&&m->percent)box(328,y,(m->percent*80+99)/100,9,accent());
      number(414,y-4,m->percent,ink());
     }else text(414,y-4,"--",ink());
+    }
     text(121,row.y+16,"KiB",fg);
     number(151,row.y+16,tasks[at].memory,fg);
    }
+   if(scene.tree)draw_process(at,row.y);
    if(scene.task[at].task_generation)button(246,row.y+2,64,v->state==4?"Retry":"End");
    continue;
   }
@@ -219,7 +257,7 @@ static void draw_shell(void){
   if(app)app_icon(row.x+6,row.y+4,item,KG_ICON_WINDOW);
   int left=app?36:10;
   if(scene.shell_page>=SHELL_TXT){
-   text(row.x+6,row.y+8,entry==shell_default(&scene,scene.shell_page==SHELL_BMP)?"[x]":"[ ]",selected?color(7):ink());
+   text(row.x+6,row.y+8,entry==shell_default(&scene,scene.shell_page-SHELL_TXT)?"[x]":"[ ]",selected?color(7):ink());
    left=36;
   }
   char clipped[48];unsigned n=kt_prefix(label,k32_len(label),(row.w-left-4)/(preferences.large?16:8));
@@ -367,7 +405,7 @@ static void draw_taskbar(void){
    unsigned count=0;for(int j=0;j<scene.slots;j++)count+=group==scene.task[j].task_group;
    if(count>1){
     const ShellApp *app=0;
-    for(int act=ACT_CALCULATOR;act<ACT_OPEN_WITH;act++){
+    for(int act=ACT_CALCULATOR;act<(int)registry_limit()+ACT_CALCULATOR;act++){
      const ShellApp *candidate=shell_app(act);
      if(!candidate)continue;
      unsigned n=0;while(views[i].program[n]&&views[i].program[n]==candidate->command[n])n++;

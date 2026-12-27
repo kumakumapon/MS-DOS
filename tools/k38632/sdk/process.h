@@ -5,6 +5,16 @@
 static inline K32Io k32_process_request(unsigned op){return (K32Io){.version=1,.size=sizeof(K32Io),.operation=op};}
 static inline int k32_process_call(K32Io *r){return k32_call(18,(unsigned)r,sizeof *r);}
 static inline int k32_process_info(K32Io *r){*r=k32_process_request(KP_INFO);return k32_process_call(r);}
+/* K32PROC3 reports directory guards, not guaranteed free resources.
+ * Older brokers leave both fields zero. */
+static inline int k32_process_limits(unsigned *records,unsigned *endpoints){
+ K32Io r;int e=k32_process_info(&r);
+ if(e<0)return e;
+ if(!r.exists||!r.flags)return -38;
+ if(records)*records=r.exists;
+ if(endpoints)*endpoints=r.flags;
+ return 0;
+}
 static inline int k32_spawn_flags(const char *command,unsigned input,unsigned output,unsigned flags){
  unsigned n=0;while(n<127&&command[n])n++;if(n==127)return -22;
  K32Io r=k32_process_request(KP_SPAWN);r.data=(unsigned)command;r.bytes=n+1;r.flags=flags|(input?1:0)|(output?2:0);r.offset=input;r.exists=output;int e=k32_process_call(&r);return e<0?e:(int)r.token;

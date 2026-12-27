@@ -38,11 +38,13 @@ trusted K32HOST sender and checks its real-mode stack canary on every call.
 
 - Process and endpoint handles are opaque positive tokens from a monotonic
   counter. Exhaustion returns 75 instead of wrapping into an old authority.
-- The broker shares 12 records among independent roots, queued children, live
-  children and completed children awaiting collection. SPAWN leaves one free
-  record for another root. A single root can therefore track up to ten
-  children, subject to available memory. Exhaustion of records returns
-  `-11`. A queued launch owns endpoint copies but consumes no XMS.
+- The broker shares a directory of up to 32 records among roots, queued and
+  live children, and completed children awaiting collection. SPAWN leaves
+  one record for another root, allowing at most 30 children for a single
+  parent. The host's actual slots, XMS and DOS memory can run out earlier.
+  Record exhaustion returns `-11`. INFO reports the directory guard in
+  `exists` and per-owner endpoint budget in `flags`. The SDK helper
+  `k32_process_limits` returns `-38` on older brokers without these fields.
 - `k32_spawn` uses existing slots. `k32_spawn_expand` also sets SPAWN bit 2
   to request a new PM32 slot when a dynamic desktop has no free slot.
   A failed launch returns START_FAILED through WAIT. Fixed profiles report
@@ -59,13 +61,17 @@ trusted K32HOST sender and checks its real-mode stack canary on every call.
 - Parent exit, fault or forced End cancels descendants and closes their stream
   copies. Cancellation rechecks generation/physical/epoch before stopping a
   slot. Failed resource closure retains ownership for retry. A zombie keeps
-  only its bounded result until its parent waits or exits.
-- Each recipient can queue up to eight FIFO messages of 1–64 bytes. The
-  shared pool has 16 payloads. Only parents, children and one explicitly
+  only its bounded result until its parent waits or exits. Faulted independent
+  roots retain their host slot for desktop recovery. A faulted child with no
+  remaining backing can release its exact host generation immediately,
+  preserving the original fault code for WAIT even on a two-slot host.
+- Each recipient can queue up to 16 FIFO messages of 1–64 bytes. The
+  shared pool has 64 payloads. Only parents, children and one explicitly
   admitted peer can send. ALLOW_PEER accepts a live peer token or zero to
   revoke access. Queue or pool exhaustion returns `-11`. A short destination
   leaves the message queued. Process exit releases all its unread messages.
-- Six pipes each hold 512 bytes, with at most ten owned endpoints per process.
+- Up to 32 pipes each hold 512 bytes. The broker shares 64 endpoints
+  among owners, with a budget of 16 per process, including inherited copies.
   Reads/writes transfer at most 256 bytes and can be partial. Full/empty live
   streams return `-11`; empty streams with no writers return EOF (zero), and
   writes with no readers return EPIPE (`-32`). Endpoint direction, ownership,
@@ -75,9 +81,38 @@ The SDK offers cooperative wait loops and process-aware getchar/putchar/printf.
 EOF never falls through to keyboard input. Legacy direct syscall-1 console
 writes are unchanged; stream-aware programs use the process SDK stdio helpers.
 
+## Memory and cleanup
+
+K32PROC3 keeps only the hot directory, owner identities and resource counters
+in the resident segment. Separate XMS pages hold the process command records,
+message payloads and pipe rings. Each bank grows independently on first use.
+
+| Bank | Page size | Entries per page | Maximum pages |
+| --- | ---: | ---: | ---: |
+| Process records | 1 KiB | 8 | 4 |
+| Messages | 1 KiB | 16 | 4 |
+| Pipe rings | 4 KiB | 8 | 4 |
+
+The idle broker uses no XMS. These banks consume at most 24 KiB of XMS
+in addition to the unchanged 24 KiB resident allocation. A queued launch
+uses a process record and any inherited endpoints, but acquires no PM32
+address space until a successful launch. Each live record holds one page
+reference. Collecting the last process result, draining the last message
+or closing the last pipe endpoint releases the corresponding empty page.
+The pump retries refused frees. Failure to grow returns `-12` without
+publishing an incomplete record. Transfer failures return `-5` and leave
+unread messages and stream positions intact.
+
+The 32 MiB `PROCTEST.EXE grow` regression runs 12 waiting children under one
+parent, keeps 24 messages and eight nonempty pipes outstanding, and holds five
+XMS pages. Press `q` in the parent console to exit. The browser test checks
+that all children and references are released and DOS regains its memory.
+Host tests separately exhaust each directory, exercise low-memory and
+transfer errors, and run 128 cycles with 30 children.
+
 ## Scheduler integration
 
-INT 2F D3A0 returns AX=3A0D. BX=0 discovers the versioned `K32PROC2` record.
+INT 2F D3A0 returns AX=3A0D. BX=0 discovers the versioned `K32PROC3` record.
 BX=1 handles a trusted request without DOS launch or scheduling. BX=2 pumps
 deferred work outside K32HOST and DOS callbacks, at most one launch per call.
 The 48-byte record reports the newly started slot plus one at offset 40, zero
@@ -85,6 +120,13 @@ for no launch, or 65535 for an expansion request. KGUILDR then allocates a
 matched GUI page and host slot and retries the queued launch with BX=3.
 If allocation or launch fails, the broker closes the child's endpoint copies
 and KGUILDR releases any speculative slot before returning to the desktop.
+
+BX=4 accepts ES:DI pointing to a zeroed `KpStatus` (see `status.h`) with the
+physical slot and generation filled in. A matching process returns its token,
+parent token and slot (256 if absent), last blocked operation, cumulative
+pipe bytes, pending messages and completion status. A missing or replaced
+owner returns a zero token. This read-only query is for the desktop. It
+does not confer any process authority.
 
 Real-mode manager clients must pump after scheduling and before reusing slots.
 KGUILDR does this at its regular service boundary and before explicit
@@ -103,8 +145,10 @@ KTOOL32.EXE echo hello | KTOOL32.EXE upper >OUT.TXT
 KTOOL32.EXE cat <OUT.TXT >COPY.TXT
 KTOOL32.EXE cat <OUT.TXT | KTOOL32.EXE upper | KTOOL32.EXE cat | KTOOL32.EXE cat | KTOOL32.EXE wc
 bg KTOOL32.EXE wait
-bg KTOOL32.EXE count
+bg KTOOL32.EXE cat <OUT.TXT | KTOOL32.EXE wc >COUNT.TXT
 jobs
+service start KTOOL32.EXE count
+service list
 ```
 
 Pipelines can contain up to five external commands. The shell uses up to
@@ -117,25 +161,38 @@ name in Work. Paths, wildcards, devices, `&` and command lists are unsupported.
 Its maximum line is 126 bytes and the existing startup argument limits apply.
 KTOOL32 provides echo, binary cat/upper, wc, exit, IPC and diagnostic wait/fault modes.
 
-The interactive shell tracks four background jobs. `bg` accepts one command
-without pipes or redirection. `jobs` lists each token, command prefix and
-state. Use the displayed decimal token in place of `N` below.
+The interactive shell starts with space for four background jobs and grows
+the table on its own heap when all entries are live. The actual limit depends
+on memory, available process records, descriptors and execution slots.
+A failed startup releases any partial chain and leaves running jobs in place.
+Prefix a command or pipeline with `bg` to run it alongside the prompt.
+A redirected pipeline without an input file receives EOF. Simple commands
+without redirects or pipes retain their own console. Use `>NAME.TXT` to
+capture output in Work.
 
-- `cancel N` cancels just that child and keeps its result available.
-- `wait N` waits for that child, prints the exit code and reason, updates
-  `status`, then clears the result. Ctrl+C interrupts the wait and keeps the
-  job running.
-- With exactly one active child, `cancel` or `wait` may omit its token.
-  When the list is full, `bg` can reuse the oldest completed entry.
-  The new job receives a fresh token, so stale commands cannot affect it.
-- `exit` cancels and reaps remaining children. `help` summarizes the syntax.
+- `jobs` shows tokens, command prefixes, stage and byte counts, and results.
+  A pipeline keeps its first token even if its first child exits early.
+- `cancel N` cancels the entire selected job and retains its result.
+- `wait N` waits for that job, prints the exit code and reason, updates
+  `status`, then clears the result. Ctrl+C interrupts the wait and keeps
+  the job running.
+- With exactly one active job, `cancel` or `wait` may omit its token.
+  When the table is full, the oldest completed entry can be reused.
+  A new job receives a fresh token, so stale commands cannot affect it.
+- `service start COMMAND` starts a resident job scoped to this shell.
+  `service list` shows just these jobs. `service stop N` accepts only a
+  service token. A service can remain active while the prompt is idle,
+  the shell is minimized or a foreground command runs. It never starts
+  automatically at boot or outlives the owning shell.
+- `exit` cancels and reaps remaining jobs and services. `help` shows syntax.
 
 Foreground stdout returns to the shell's console. Console/inherited stdin is
 relayed through a bounded queue; Ctrl+D supplies EOF. Ctrl+C cancels and reaps
 foreground children and returns to the prompt. End closes the shell and its
 descendants. Stream backpressure yields to the other tasks.
 
-Output redirection collects at most 1 MiB. The shell captures the original
+Concurrent redirects share a 1 MiB buffer in independent 4 KiB page chains.
+Discarding one chain releases only that job's pages. The shell captures the original
 revision before launch and saves through the common TMP/BAK protocol only after
 all children exit normally with code zero and stdout reaches EOF. A failed
 child, cancellation, overflow, stale revision, full disk or save failure keeps
@@ -157,6 +214,7 @@ GitHub Actions; do not start local preview or a local browser server.
 
 The shell E2E blocks all five children on stdin, checks six live streams
 and verifies the redirected counts after EOF. It also checks targeted job
-cancellation, exit codes, ambiguous selection and cleanup on shell exit.
+cancellation, exit codes, ambiguous selection, a background Work pipeline,
+service start and stop in a fifth job, and cleanup on shell exit.
 
 The process-only trusted envelope uses its final word for HOST's actual slot, not file-handle accounting. Expanded HOST banks swap the first two near views during a callback; only the explicitly selected producer is inspected, with physical address, epoch and manager generation retained. Common file I/O continues to use the final word for handle accounting.

@@ -46,7 +46,8 @@ List	一覧
 Tools	操作
 Find	検索
 Replace	置換
-All	すべて
+All	全件
+CSV	CSV
 Replace with	置換後
 Recovery	復旧
 Inspect	確認
@@ -98,7 +99,7 @@ A: root / read only	A: ルート／読込専用
 TXT preview / 40 columns	文書の確認／40桁
 Ctrl W:root O:Editor	Ctrl W:場所 O:アプリ
 Root: read only / Work: Editor	ルート：読込専用／作業用：編集
-Select a TXT or BMP file	TXTまたはBMPを選択
+Select TXT, BMP or CSV	TXT・BMP・CSVを選択
 Cannot read Work	作業用を読み込めません
 Cannot read A: root	A: ルートを読み込めません
 Root entry limit reached	一覧件数の上限です
@@ -636,3 +637,12 @@ Type a note / Ctrl+S saves	半角英数字を入力、Ctrl+S で保存
 Save failed - original kept	保存に失敗。原本は保持しました
 Saved in Work	作業フォルダに保存しました
 File unavailable - read only	読み取り専用です
+Restore previous	旧版に戻す
+Install trusted files only	信頼できる配布元か確認
+Invalid package	パッケージ不正
+Tree P	親子 P
+Meters P	使用率 P
+Priority +	優先度 +
+Low	低
+High	高
+Normal	通常

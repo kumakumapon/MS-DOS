@@ -254,7 +254,7 @@ void io_dispatch(void){
  if((r.operation==K32_IO_OPEN||r.operation==K32_IO_BEGIN)&&(same(r.name,KG_LAYOUT_FILE)||same(r.name,KG_HISTORY_FILE))&&!fd_hdd_verified(o->drive))p.result=-13;
  else if(r.operation==K32_IO_BEGIN&&same(r.name,KG_HISTORY_FILE)&&!history_space(o->drive))p.result=-28;
  else p.result=dispatch(o,&r);
- if((r.operation==K32_IO_READ||r.operation==K32_IO_FS)&&p.result>0)mem_copy(io_sender_segment,p.buffer,self,(unsigned)buffer,(unsigned)p.result);
+ if((r.operation==K32_IO_READ||r.operation==K32_IO_FS||r.operation==K32_IO_PACKAGE)&&p.result>0)mem_copy(io_sender_segment,p.buffer,self,(unsigned)buffer,(unsigned)p.result);
  mem_copy(io_sender_segment,p.request,self,(unsigned)&r,sizeof r);
  restore:
  p.handles=o?handles(o):0;if(o&&slot<IO_RECORD_TASKS){io_record.task[slot].owner=o->owner;io_record.task[slot].epoch=o->epoch;io_record.task[slot].handles=p.handles;io_record.task[slot].phase=o->tx.phase;io_record.task[slot].bytes=o->tx.length;}

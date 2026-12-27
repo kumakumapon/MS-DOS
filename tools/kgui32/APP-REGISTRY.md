@@ -1,4 +1,6 @@
-# KGUI32 application registry (KGA1)
+# KGUI32 application registry
+
+## Legacy KGA1 catalog
 
 The desktop reads APPS/KGAPPS.DAT once from the verified application HDD.
 It opens the fixed file read-only through desktop service 19. The service
@@ -21,8 +23,8 @@ application HDDs. Keep slot order stable across updates. Removed slots are
 filtered when loading history and defaults. Avoid reusing a slot for an
 unrelated app.
 
-Kuma → Manage (Ctrl+Shift+K then A) lists all 20 possible slots in order.
-Tap a registered app to launch, or use Pin or Ctrl+P. Select TXT or BMP
+Kuma → Manage (Ctrl+Shift+K then A) lists installed entries in catalog order, followed by external packages.
+Tap a registered app to launch, or use Pin or Ctrl+P. Select TXT, BMP or CSV
 with a tap or left/right arrows. Tap a handler or press Enter to make it
 the default for Files and Recent. Repeat to clear the check mark and
 restore the chooser. Esc closes the panel. Changes persist on writable
@@ -41,7 +43,41 @@ the registered handler. When multiple handlers match, select one by tap or
 arrows and Enter, or dismiss with Esc. Old clients using KG_EDIT_DOCUMENT
 retain the legacy broker.
 
-## Disk format
+## External KGP2 entries
+
+Use the [SDK packer](HDD-APPS.md) to distribute a separate PM32 GUI
+application. The desktop allocates one entry per detected package ID
+(up to 512 in one 4 KiB enumeration). No external app needs a free KGA1
+position. A duplicate legacy command retains precedence. A confirmed
+change rescans installed metadata. Adding a new KGP file to an offline
+image takes effect on the next boot.
+
+The six digits following KX form a base-36 number. Adding 20 gives a
+stable key disjoint from KGA1's zero-based positions. The key survives
+directory reordering and updates. Keep each ID unique to its application.
+When a new pin or default needs one of these keys, KGUIPINS.DAT uses a
+KGP2 header, the legacy settings word, three little-endian 32-bit default
+keys for TXT, BMP and CSV (zero for none), then one word per external pin.
+Removing the last extended setting returns to the 8-byte KGP1 format.
+KGUIHIST.DAT version 2 uses the same keys in the existing 12 recent entries.
+Only apps present on the current disk are restored. Documents retain their
+own paths and pins. Format values are 0 for TXT, 1 for BMP and 2 for CSV.
+
+### Build the standalone CSV example
+
+From the repository root run `make -C tools/kgui32 csv`. Copy
+`tools/kgui32/build/KXCSV001.KGP` into APPS on a copy of a compatible
+offline HDD, boot and choose Kuma → Manage → Packages. Install CSV Viewer.
+Launch it without arguments for sample data, or open a CSV through Files.
+A document handler receives `@-` and a path for Work, or `@A` through
+`@Z` and a drive-relative path. The sample uses the read-only broker
+interface, treats the first row as headings and displays Shift-JIS text.
+The limits are 65,535 input bytes, 512 rows including the header and 16
+columns. Quoted commas and doubled quotes are decoded. Quoted line breaks
+are displayed as spaces. Select a cell, sort by tapping its header, filter
+by typing ASCII, and copy up to 1,024 bytes with Ctrl+C or Copy.
+
+## KGA1 disk format
 
 Four ASCII bytes KGA1, then 11 to 20 records of 68 bytes each, then a
 little-endian FNV-1a 32-bit checksum over all preceding bytes. Each record

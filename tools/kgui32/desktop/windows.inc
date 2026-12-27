@@ -118,7 +118,7 @@ static int launch_document(const ShellDocument *);
 static int window_request(unsigned owner,const KgV2Header *r,unsigned bytes){
  const u8 *data=(const u8 *)(r+1);bytes-=sizeof *r;
  if(r->op==KG_WINDOW_DOCUMENT){
-  if(r->window||bytes!=KG_RECENT_PATH||(r->value&~0x1ffu))return -22;
+  if(r->window||bytes!=KG_RECENT_PATH||(r->value&~0x3ffu))return -22;
   ShellDocument doc={.volume=r->value&255,.bitmap=r->value>>8};
   kg_transport_copy(doc.path,data,bytes);
   if(!shell_valid_document(&doc))return -22;

@@ -372,7 +372,7 @@ static int workspace(u32 pointer,u32 size){
  if(e)goto done;
  if(r.operation==K32_WORK_FIRST||r.operation==K32_WORK_REC_FIRST_TMP||r.operation==K32_WORK_REC_FIRST_BAK){
   char pattern[]="A:\\WORK\\*.TXT";pattern[0]='A'+work_info.drive;
-  const char *ext=r.operation==K32_WORK_REC_FIRST_TMP?"TMP":r.operation==K32_WORK_REC_FIRST_BAK?"BAK":r.flags&K32_WORK_BMP?"BMP":"TXT";
+  const char *ext=r.operation==K32_WORK_REC_FIRST_TMP?"TMP":r.operation==K32_WORK_REC_FIRST_BAK?"BAK":r.flags&K32_WORK_BMP?"BMP":r.flags&K32_WORK_CSV?"CSV":"TXT";
   for(unsigned i=0;i<3;i++)pattern[10+i]=ext[i];
   e=directory_at(14,r.data,r.bytes,0,pattern);goto done;
  }
@@ -447,9 +447,15 @@ static int io_dispatch(u32 pointer,unsigned n){
     !gui_state_name(r.name,KG_PREFERENCES_FILE)&&!gui_state_name(r.name,KG_LAYOUT_FILE)&&
     !gui_state_name(r.name,KG_PINS_FILE)&&!gui_state_name(r.name,KG_HISTORY_FILE)&&!gui_capture(&r))return -13;
  #endif
+ #ifdef K32_GUI
+ /* Only payloads reachable through the desktop capability filter above. */
+ unsigned reading=r.operation==K32_IO_PACKAGE||r.operation==K32_IO_READ;
+ unsigned writing=r.operation==K32_IO_WRITE;
+ #else
  if(r.operation>=KP_INFO){if(!(loader_plan.features&K32_FEATURE_PROCESS))return -38;if(r.bytes>256)return -22;}
- unsigned reading=r.operation==K32_IO_FS||r.operation==K32_IO_READ||r.operation==KP_READ||r.operation==KP_RECEIVE;
+ unsigned reading=r.operation==K32_IO_PACKAGE||r.operation==K32_IO_FS||r.operation==K32_IO_READ||r.operation==KP_READ||r.operation==KP_RECEIVE;
  unsigned writing=r.operation==K32_IO_FS||r.operation==K32_IO_WRITE||r.operation==K32_IO_RECOVER||r.operation==KP_SPAWN||r.operation==KP_SEND||r.operation==KP_WRITE;
+ #endif
  if((reading||writing)&&!k32_user_access(loader_map,r.data,r.bytes,reading))return -14;
  if(writing&&r.bytes&&!transfer(r.data-K32_BASE,loader_buffer,r.bytes,0))return -5;
  #ifdef K32_GUI

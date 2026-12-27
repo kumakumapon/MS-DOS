@@ -18,6 +18,13 @@ typedef struct {
  unsigned token,data,bytes,offset,exists,length,hash,reserved;
 } K32Io;
 _Static_assert(sizeof(K32Io)==64,"common file request");
+/* Desktop-only K32_IO_PACKAGE status reply for APPS/KXxxxxxx.KGP.
+ * Version fields are positive release numbers, or zero when absent. */
+typedef struct {
+ unsigned version,installed,previous,bytes,abi,features,icon;
+ char title[20],extension[4];
+} K32Package;
+_Static_assert(sizeof(K32Package)==52,"KGP descriptor");
 /* Relative, three-component DOS paths under the broker-selected Work root.
  * Boot operations use a separate, fixed set of A: filenames. */
 #define K32_FS_PATH 40
