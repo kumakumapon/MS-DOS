@@ -141,8 +141,8 @@ $(BUILD)/csv.elf: $(BUILD)/csv.app.o $(BUILD)/fs.sdk.o $(BUILD)/io.sdk.o $(BUILD
 	$(LINK_CLIENT) $(filter %.o,$^) -o $@
 $(BUILD)/KXCSV001.EXE: $(BUILD)/csv.elf $(K32)/package.py
 	python3 $(K32)/package.py $< $@ --abi 257 --features 295 --client --compact --heap-budget 65536
-$(BUILD)/KXCSV001.KGP: $(BUILD)/KXCSV001.EXE kgp.py
-	python3 kgp.py $< $@ --title 'CSV Viewer' --icon 4 --extension CSV
+$(BUILD)/KXCSV001.KGP: $(BUILD)/KXCSV001.EXE kgp.py Makefile
+	python3 kgp.py $< $@ --version 2 --title 'CSV Viewer' --icon 4 --extension CSV
 $(BUILD)/test-csv: test-csv.c apps/csv-model.h sdk/text.h | $(BUILD)
 	$(CC) -Wall -Wextra -Werror -fsanitize=address,undefined $< -o $@
 .PHONY: csv test-csv-run
