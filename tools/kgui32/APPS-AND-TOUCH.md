@@ -46,3 +46,18 @@ pipe inheritance.
 The private V86 DOS console implements INT 21h/AH=0Ch (flush and selected
 input). For a blocking read, keys arriving after the flush reach the same
 call on resume. The flush is confined to the calling VM's queue.
+
+## D13 デスクトップ操作
+
+タイトルバーをほぼ同じ位置で 0.5 秒以内に 2 回タップすると、最大化と元の大きさを切り替えます。ドラッグすると判定を取り消します。下部の 1～4 で作業スペースを選択できます。配置データ v2 ではモードの bit 5 と panes の bit 3 にスペース番号の上位ビットを保存します。既存の 2 面の配置も読み込めます。
+
+Kuma メニュー（Ctrl+Shift+K）を開いてから、次のキーを押します。
+
+| キー | 操作 |
+|---|---|
+| 1～4 / 5～8 | 面の選択 / 手前のアプリを指定の面へ移動 |
+| J / L | 同じ面の表示中アプリを逆順 / 順に切替 |
+| X / Z | 最大化・復元 / 最前面固定・解除（金色の印、同時に 1 枚） |
+| F / E / I / C / Y / P | Files / Editor / Image / Calculator / Calendar / Packages |
+
+webnp2 とのテキスト交換は KGCLNT01 v1 の先頭 84 バイトを保ち、続く 3 個の little-endian u32 に KXT1、arena 内の 4 KiB ページ番号、長さ（最大 1024 バイト）を公開します。利用者が操作したときだけホストがゲスト停止中の同期処理で本文、長さの順に更新します。アプリの読書きは従来の KG_CLIP_GET / SET を使用します。画像やファイルは対象外です。

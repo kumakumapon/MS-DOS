@@ -508,7 +508,7 @@ static void refresh_graphical(unsigned id){
   scene_focus(&scene,id+2);
   if(tasks[id].resume){
    tasks[id].resume=0;
-   scene_space(&scene,!!(layout.panes&LAYOUT_CURRENT),0);
+   scene_space(&scene,(layout.panes>>2)&3,0);
   }
   scene_damage(&scene,w->r);
  }
@@ -541,7 +541,7 @@ static int session_action(const char *program){
 }
 static void remember_session(void){
  exit_layout=layout;
- exit_layout.panes=(layout.panes&3)|(scene.space?LAYOUT_CURRENT:0);
+ exit_layout.panes=(layout.panes&3)|(scene.space<<2);
  for(unsigned i=0;i<LAYOUT_APPS;i++)exit_layout.apps[i].mode&=~LAYOUT_REOPEN;
  /* Take the snapshot before close negotiation. Frontmost instance wins. */
  for(int at=scene.slots+1;at>=0;at--){
@@ -562,7 +562,7 @@ static void remember_session(void){
 }
 static void resume_session(void){
  if(!layout_available)return;
- scene_space(&scene,!!(layout.panes&LAYOUT_CURRENT),0);
+ scene_space(&scene,(layout.panes>>2)&3,0);
  unsigned started=0;
  resume_launch=1;
  for(unsigned i=0;i<LAYOUT_APPS;i++){

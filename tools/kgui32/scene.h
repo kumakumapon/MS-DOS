@@ -37,7 +37,8 @@ typedef struct {
 typedef struct {
  int width,height,mx,my,buttons,active,drag,dx,dy;
  unsigned space,timeline,tree;
- int last_focus[2];
+ int last_focus[4],above,title_id,title_x,title_y;
+ u32 title_time;
  Rect drag_origin,preview;
  int dragging;
  SceneSlot *task,inline_task[4];

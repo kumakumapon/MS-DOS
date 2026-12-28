@@ -83,13 +83,17 @@ int kg_clients_command(unsigned id,char *path,unsigned write){
  return 0;
 }
 static unsigned clipboard(void){return base_slots*4096;}
-static u32 serial,seconds,last_clock,clip_bytes,dos_date;
+static u32 serial,seconds,last_clock,dos_date;
 unsigned kg_clients_time(void){return seconds;}
 unsigned kg_clients_date(void){return dos_date;}
 volatile struct {
  char signature[8];u32 version,size,owner,arena,old_vector,vector,ready,requests,rejected;
  u32 generation[2],token[2],revision[2],events[2],dropped[2];
-} kg_producer={.signature={'K','G','C','L','N','T','0','1'},.version=1,.size=sizeof kg_producer};
+ /* Optional trailer for an explicit webnp2 text exchange. The public
+  * v1 prefix is still 84 bytes. The guest never uses host-supplied pointers. */
+ u32 text_tag,text_pages,text_length;
+} kg_producer={.signature={'K','G','C','L','N','T','0','1'},.version=1,.size=84,.text_tag=0x3154584b};
+_Static_assert(__builtin_offsetof(__typeof__(kg_producer),text_tag)==84,"KGCLNT01 prefix");
 /* Keep the original 84-byte discovery record intact; metrics are additive. */
 volatile struct {char signature[8];u32 version,size,owner,request_bytes,reply_bytes,status_requests,status_bytes,uploads,upload_bytes;} kg_transfer={.signature={'K','G','X','F','E','R','0','1'},.version=1,.size=sizeof kg_transfer};
 static void publish(unsigned i){
@@ -128,7 +132,7 @@ int kg_clients_start(void){
  __asm__ volatile("pushw %%es; int $0x2f; movw %%es,%1; popw %%es":"+a"(a),"=c"(es),"=D"(di):"b"(b):"edx","esi","cc","memory");
  if((a&65535)!=0x392d)return 0;
  host_segment=es;__asm__ volatile("movw %%ds,%w0":"=r"(self));
- base_slots=k386_capacity();
+ base_slots=k386_capacity();kg_producer.text_pages=base_slots;
  unsigned bytes=(base_slots+1)*4096;arena=mem_alloc(bytes);if(!arena)return -12;mem_fill(arena,0,bytes,0);
  for(unsigned id=0;id<base_slots;id++)client_page[id]=arena+id*256;
  a=0x352f;__asm__ volatile("pushw %%es; int $0x21; movw %%es,%1; popw %%es":"+a"(a),"=c"(es),"=b"(b)::"edx","esi","edi","cc","memory");kg_old_vector=(u32)es<<16|(b&65535);
@@ -219,8 +223,8 @@ void kg_dispatch(void){
    notices[(notice_head+notice_count++)%sizeof notices]=r->count;
   }
   if(r->operation==KG_PREFERENCES_CHANGED)kg_preferences_revision=(kg_preferences_revision+1)&0x7fffffffu;
-  if(r->operation==KG_CLIP_SET){clip_bytes=r->count;mem_copy(arena,clipboard(),self,(unsigned)r->draw,clip_bytes);}
-  if(r->operation==KG_CLIP_GET){unsigned n=r->count<clip_bytes?r->count:clip_bytes;mem_copy(self,(unsigned)r->draw,arena,clipboard(),n);p.result=n;}
+  if(r->operation==KG_CLIP_SET){mem_copy(arena,clipboard(),self,(unsigned)r->draw,r->count);kg_producer.text_length=r->count;}
+  if(r->operation==KG_CLIP_GET){unsigned n=kg_producer.text_length;if(n>r->count)n=r->count;mem_copy(self,(unsigned)r->draw,arena,clipboard(),n);p.result=n;}
   if(r->operation==KG_FRAME){r->width=client.width;r->height=client.height;for(unsigned i=0;i<32;i++)r->title[i]=client.title[i];}
   if(kg_surface_operation(r->operation)){
    KgSurface *s=kg_client_surface(&client,r);

@@ -15,11 +15,11 @@ int layout_validate(WindowLayout *layout){
  }
  unsigned legacy=layout->version==1;
  layout->version=2;
- layout->panes&=legacy?3:3|LAYOUT_CURRENT;
+ layout->panes&=legacy?3:15;
  for(unsigned i=0;i<2;i++)if(!valid_rect(layout->pane[i]))layout->panes&=~(1u<<i);
  for(unsigned i=0;i<LAYOUT_APPS;i++){
   AppLayout *a=&layout->apps[i];
-  if(a->program[15]||!valid_rect(a->rect)||a->rect.w<176||a->rect.h<184||a->mode>(legacy?7u:31u))*a=(AppLayout){0};
+  if(a->program[15]||!valid_rect(a->rect)||a->rect.w<176||a->rect.h<184||a->mode>(legacy?7u:63u))*a=(AppLayout){0};
  }
  return 1;
 }
@@ -33,7 +33,7 @@ int layout_restore(const WindowLayout *layout,Scene *s,int id,const char *progra
  unsigned i=layout_index(layout,program);
  if(i<LAYOUT_APPS){
   const AppLayout *a=&layout->apps[i];
-  s->task[id-2].space_of=!!(a->mode&LAYOUT_SPACE);
+  s->task[id-2].space_of=(a->mode&LAYOUT_SPACE?1:0)+(a->mode&LAYOUT_SPACE_HI?2:0);
   scene_restore_window(s,id,a->rect,a->mode&7);return 1;
  }
  return 0;
@@ -48,7 +48,8 @@ int layout_remember(WindowLayout *layout,const Scene *s,int id,const char *progr
  if(!program||!*program)return 0;
  unsigned mode=s->task[id-2].placement;
  if(mode)r=s->task[id-2].restored;
- if(s->task[id-2].space_of)mode|=LAYOUT_SPACE;
+ if(s->task[id-2].space_of&1)mode|=LAYOUT_SPACE;
+ if(s->task[id-2].space_of&2)mode|=LAYOUT_SPACE_HI;
  unsigned index=layout_index(layout,program);
  if(index<LAYOUT_APPS){
   AppLayout *a=&layout->apps[index];

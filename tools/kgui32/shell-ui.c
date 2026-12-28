@@ -309,7 +309,30 @@ int shell_key(Scene *s,const GuiEvent *e){
  if(!s->shell_page||e->key==289||e->key==287)return -1;
  if(e->key==27||s->shell_page==SHELL_ABOUT){open_page(s,SHELL_CLOSED);return ACT_NOTICE_INPUT;}
  if(s->shell_page==SHELL_KUMA&&upper(e->key)=='D'){open_page(s,SHELL_DESKTOP);return ACT_NOTICE_INPUT;}
- if(s->shell_page==SHELL_KUMA&&(e->key=='1'||e->key=='2'))return workspace(s,e->key-'1',0);
+ if(s->shell_page==SHELL_KUMA){
+  int k=upper(e->key),id=s->active;
+  if(k>='1'&&k<='8')return workspace(s,(k-'1')%4,k>='5');
+  int action=k=='E'?ACT_EDITOR:k=='F'?ACT_FILES:k=='I'?ACT_IMAGE:
+             k=='C'?ACT_CALCULATOR:k=='Y'?ACT_CALENDAR:k=='P'?ACT_PACKAGES:0;
+  if(action){open_page(s,SHELL_CLOSED);return action;}
+  if(k=='Z'||k=='X'||k=='J'||k=='L'){
+   open_page(s,SHELL_CLOSED);
+   if(k=='J'||k=='L'){
+    for(int i=0;i<s->slots;i++){
+     id=id<2?(k=='J'?s->slots+1:2):2+(id-2+s->slots+(k=='J'?-1:1))%s->slots;
+     if(s->window[id].open&&!s->window[id].hidden){scene_focus(s,id);break;}
+    }
+   }else if(id>=2){
+    if(k=='X')place_window(s,id,s->task[id-2].placement==1?0:1);
+    else {
+     s->above=s->above==id?0:id;
+     /* Changing the pin also brings the focused window over the previous pin. */
+     if(s->order[s->slots+1]!=id){s->active=s->order[s->slots+1];scene_focus(s,id);}
+     scene_damage(s,(Rect){0,0,s->width,s->height});}
+   }
+   return ACT_NOTICE_INPUT;
+  }
+ }
  if((s->shell_page==SHELL_KUMA||s->shell_page==SHELL_DESKTOP)&&upper(e->key)=='M')return workspace(s,!s->space,1);
  if(s->shell_page==SHELL_TASKS){
   if((e->key==258||e->key==259)&&s->slots>SHELL_ROWS){

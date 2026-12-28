@@ -134,7 +134,8 @@ void scene_trim(Scene *s,unsigned keep){
  for(int i=0;i<s->slots+2;i++)if(s->order[i]<(int)keep+2)s->order[n++]=s->order[i];
  if(s->active>=(int)keep+2)s->active=0;
  if(s->slot>=(int)keep)s->slot=0;
- for(unsigned i=0;i<2;i++)if(s->last_focus[i]>=(int)keep+2)s->last_focus[i]=-1;
+ for(unsigned i=0;i<4;i++)if(s->last_focus[i]>=(int)keep+2)s->last_focus[i]=-1;
+ if(s->above>=(int)keep+2)s->above=0;
  if(s->resize>(int)keep+2)s->resize=0;
  if(s->drag>(int)keep+2){s->drag=s->dragging=0;s->preview=(Rect){0};}
  if(s->task_menu>keep+2)s->task_menu=0;
@@ -165,17 +166,21 @@ int scene_task_step(const Scene *s){
  int count=task_position(s,s->slots);
  return count<=2?146:(s->width-300)/count;
 }
-static void raise_window(Scene *s,int id){
+static void raise_order(Scene *s,int id){
  for(int i=0;i<s->slots+1;i++)if(s->order[i]==id){
   for(int j=i;j<s->slots+1;j++)s->order[j]=s->order[j+1];
   s->order[s->slots+1]=id;break;
  }
+}
+static void raise_window(Scene *s,int id){
+ raise_order(s,id);
+ if(s->above&&s->above!=id)raise_order(s,s->above);
  s->active=id;
 }
 /* Keep minimization (bit 0) independent of workspace visibility. Children
  * follow their root, and the window table retains its debugger ABI. */
 void scene_space(Scene *s,unsigned space,int move_active){
- if(space>1||space==s->space||s->drag||s->resize)return;
+ if(space>3||space==s->space||s->drag||s->resize)return;
  int old=s->active;
  if(move_active){
   if(old<2||!s->window[old].open||s->window[old].hidden)return;
@@ -222,7 +227,7 @@ static void next_visible(Scene *s){
  for(int n=s->slots+1;n>=0;n--){int id=s->order[n];if(s->window[id].open&&!s->window[id].hidden){s->active=id;scene_damage(s,covered(&s->window[id]));return;}}
  s->active=0;
 }
-void scene_close(Scene *s,int id){GuiWindow *w=&s->window[id];w->open=0;scene_damage(s,covered(w));if(s->active==id)next_visible(s);}
+void scene_close(Scene *s,int id){GuiWindow *w=&s->window[id];if(s->above==id)s->above=0;w->open=0;scene_damage(s,covered(w));if(s->active==id)next_visible(s);}
 static int terminal_scroll(Scene *s,int button){
  int id=s->slot;
  if(button==0)s->task[id].scroll_x=clamp(s->task[id].scroll_x-8,0,79);
@@ -293,7 +298,7 @@ static void drag_window(Scene *s){
  if(s->preview.w){scene_damage(s,s->preview);s->preview=(Rect){0};}
  if(id<2)move(s,id,x,y);
  else if(s->dragging||x<origin.x-5||x>origin.x+5||y<origin.y-5||y>origin.y+5){
-  s->dragging=1;
+  s->title_id=0;s->dragging=1;
   int side=s->mx<28?2:s->mx>=s->width-28?3:0;
   int mode=side?side+(s->my<80?2:s->my>=s->height-80?4:0):0;
   if(release&&mode){
@@ -429,7 +434,7 @@ int scene_event(Scene *s,const GuiEvent *e){
  }
  if(s->my>=s->height-32){
   if(s->mx<146)scene_focus(s,0);else if(s->mx<220)scene_focus(s,1);
-  else if(s->mx<300)scene_space(s,(s->mx-220)/40,0);
+  else if(s->mx<300)scene_space(s,(s->mx-220)/20,0);
   else {
    int step=scene_task_step(s),at=(s->mx-300)/step;
    if(step>8&&(s->mx-300)%step>=step-4)return ACT_NONE;
@@ -456,7 +461,7 @@ int scene_event(Scene *s,const GuiEvent *e){
   if(!w->open||w->hidden||!inside(w->r,s->mx,s->my))continue;
   scene_focus(s,id);
   s->terminal_focus=0;
-  if(inside(scene_title_control(w->r,1),s->mx,s->my)){w->open=0;scene_damage(s,covered(w));next_visible(s);if(id>=2){s->slot=id-2;return ACT_END;}return ACT_NONE;}
+  if(inside(scene_title_control(w->r,1),s->mx,s->my)){if(s->above==id)s->above=0;w->open=0;scene_damage(s,covered(w));next_visible(s);if(id>=2){s->slot=id-2;return ACT_END;}return ACT_NONE;}
   if(inside(scene_title_control(w->r,0),s->mx,s->my)){w->hidden=1;scene_damage(s,covered(w));next_visible(s);return ACT_NONE;}
   if(id>=2){
    s->slot=id-2;
@@ -502,7 +507,14 @@ int scene_event(Scene *s,const GuiEvent *e){
     return terminal_scroll(s,b);
    }
   }
-  if(s->my<w->r.y+30){s->drag_origin=w->r;s->drag=id+1;s->dx=s->mx-w->r.x;s->dy=s->my-w->r.y;return ACT_NONE;}
+  if(s->my<w->r.y+30){
+   unsigned elapsed=(s->ticks-s->title_time)&0xffffff;
+   if(id>=2&&id==s->title_id&&elapsed&&elapsed<=153600&&
+      inside((Rect){s->title_x-6,s->title_y-6,13,13},s->mx,s->my)){
+    s->title_id=0;place_window(s,id,s->task[id-2].placement==1?0:1);return ACT_NONE;
+   }
+   s->title_time=s->ticks;s->title_x=s->mx;s->title_y=s->my;s->title_id=id;
+   s->drag_origin=w->r;s->drag=id+1;s->dx=s->mx-w->r.x;s->dy=s->my-w->r.y;return ACT_NONE;}
   if(!id){
    int x=s->mx-w->r.x,y=s->my-w->r.y;
    if(s->help==LAUNCHER_GALLERY){
