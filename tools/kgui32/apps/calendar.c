@@ -10,6 +10,7 @@ static const KmItem menu[]={
  {"Previous year",KG_KEY,'[',0},
  {"Next year",KG_KEY,']',0},
  {"Today",KG_KEY,'t',0},
+ {"Event",KG_KEY,'e',0},
  {"Close",KG_KEY,'q',0},
 };
 static const unsigned keys[]={'p','t','n','q',263};
@@ -20,6 +21,7 @@ volatile KgStats calendar_stats __attribute__((section(".data.gui_stats")))={
  .magic=0x314c4143,.version=1
 };
 
+#include "agenda.inc"
 static void draw_calendar(unsigned year,unsigned month,unsigned today){
  unsigned width=kg_width(),height=kg_height();
  unsigned large=kg_large_text()&&width>=336,row_height=large?32:height<184?14:16;
@@ -110,15 +112,18 @@ int main(void){
    if(cmd>0)key=cmd;
    if(event.type==KG_RESIZE)dirty=1;
   }
+  if(panel){if(result)agenda(&event,shown_year,shown_month);dirty=1;k32_wait(K32_WAIT_TIME,50);continue;}
+  if(key=='e'||key=='E'){panel=1;date_day=0;tip="Enter day (1-31)";agenda(&event,shown_year,shown_month);continue;}
   if(key=='q'||key=='Q'||key==27)return kg_close()?4:0;
   if(key==262||key==263){week=key==262||week+week_rows>=6?0:week+week_rows;dirty=1;}
   if(!year||key=='t'||key=='T'){
    if(kg_date(&year,&month,&day)<0)return 3;
+   if(!event_load(year,month,day)&&used){panel=2;tip="Today / Esc closes";KgEvent empty={0};agenda(&empty,year,month);}
    shown_year=year;shown_month=month;week=0;dirty=1;
   }
   int delta=key=='p'||key=='P'||key==258?-1:key=='n'||key=='N'||key==259?1:key=='['?-12:key==']'?12:0;
   if(delta&&calendar_move(&shown_year,&shown_month,delta)){week=0;dirty=1;}
-  if(dirty){
+  if(dirty&&!panel){
    draw_calendar(shown_year,shown_month,shown_year==year&&shown_month==month?day:0);
    dirty=calendar_stats.error==22||calendar_stats.error==11;
    if(calendar_stats.error&&!dirty)return 5;

@@ -646,3 +646,13 @@ Priority +	優先度 +
 Low	低
 High	高
 Normal	通常
+Event	予定
+Auto	自動
+Auto on	自動中
+2 Line / U:undo	2 線 / U:戻す
+3 Box / U:undo	3 枠 / U:戻す
+4 Fill / U:undo	4 塗る / U:戻す
+5 Stamp / clipboard	5 文字貼り付け
+Save draft	下書き保存
+Compare drafts	下書き比較
+Auto drafts	自動下書き

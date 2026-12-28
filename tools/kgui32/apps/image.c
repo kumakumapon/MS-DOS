@@ -321,6 +321,7 @@ static int shared_image(unsigned put){
  if(next.width>KG_SHARED_WIDTH||next.height>KG_SHARED_HEIGHT)return -27;
  return publish_paste(next);
 }
+#include "paint.inc"
 static int change(unsigned key){
  if(!image.width)return 0;
  unsigned n=image.width*image.height;
@@ -381,7 +382,7 @@ static int draw_image(void){
  }
  if(preview&&secondary)kg_bitmap(secondary,w-80,h-96,0,0,64,48);
  const char *percent[]={"100%","200%","400%","50%"};
- const char *status=message?message:paintmode?"Paint / U:undo":image_stats.dirty?"Modified / Ctrl S:save":capture?"Preview / Save As":percent[zoom];
+ const char *status=message?message:paintmode?(tool==1?"2 Line / U:undo":tool==2?"3 Box / U:undo":tool==3?"4 Fill / U:undo":tool==4?"5 Stamp / clipboard":"Paint / U:undo"):image_stats.dirty?"Modified / Ctrl S:save":capture?"Preview / Save As":percent[zoom];
  kw_label(8,h-26,status,(w-208-extra)/8,DESKTOP_COLOR_INK);
  int e=kg_present();if(!e)image_stats.frames++;return e;
 }
@@ -485,8 +486,7 @@ int main(int argc,char **argv){
     int rx=v.x-16-panx,ry=v.y-88-pany;
     int x=rx<0?-1:rx*(int)image.width/(int)dw,y=ry<0?-1:ry*(int)image.height/(int)dh;
     if(x>=0&&y>=0&&(unsigned)x<image.width&&(unsigned)y<image.height){
-     if(!painting){backup();lastx=x;lasty=y;painting=1;}
-     kg_bitmap_line(pixels,image.width,image.height,lastx,lasty,x,y,0xf81f);lastx=x;lasty=y;e=upload();if(!e){message=0;image_stats.error=0;}dirty=1;
+     stroke(x,y);e=upload();if(!e){message=0;image_stats.error=0;}dirty=1;
     }
    }else{
     int cmd=kw_panel_event(&controls,&v);
@@ -522,6 +522,7 @@ int main(int argc,char **argv){
   else if(key==23){open_path[0]=0;open_volume=0;work^=1;message=work?"Work / enter BMP name then Load":"A: root / read only";dirty=1;}
   else if(key==18){e=inspect();dirty=1;}
   else if(key=='o'||key=='O'){e=load();controls.focus='o';dirty=1;}
+  else if(paintmode&&key>='1'&&key<='5'){tool=key-'1';painting=0;dirty=1;}
   else if(key=='p'||key=='P'){paintmode^=1;painting=0;dirty=1;}
   else if(key=='+'||key=='='){zoom=zoom==3?0:zoom<2?zoom+1:2;dirty=1;}
   else if(key=='-'){zoom=zoom==3?3:zoom?zoom-1:3;dirty=1;}

@@ -53,6 +53,9 @@ static const KmItem app_menu[]={
  {"Get text from KDESK",KG_KEY,EDIT_GET_TEXT,0},
  {"Close",KG_QUIT,1,0},
  {"Open in new window",KG_KEY,16647,0},
+ {"Save draft",KG_KEY,4,0},
+ {"Compare drafts",KG_KEY,17,0},
+ {"Auto drafts",KG_KEY,4,KG_MOD_SHIFT},
 };
 volatile struct {u32 magic,version,frames,events,bytes,hash,cursor,anchor,dirty,mode,top,heartbeat,error,history,redo,workspace;
  u32 ime_magic,ime_scheme,ime_script,ime_bytes,ime_pending,ime_cursor,ime_candidates,ime_selected,ime_selecting,ime_target,ime_dictionary,ime_hash;
@@ -404,10 +407,12 @@ static void selection_rects(unsigned a,unsigned b){
  if(hi==last&&z<cols){if(z)kg_rect(8,40+(hi-top)*line_height,z*cell_width,line_height,DESKTOP_COLOR_HIGHLIGHT);hi--;}
  if(lo<=hi)kg_rect(8,40+(lo-top)*line_height,cols*cell_width,(hi-lo+1)*line_height,DESKTOP_COLOR_HIGHLIGHT);
 }
+#include "drafts.inc"
 static int draw_document(void);
 static int draw_content(void){
  if(ki_active(&ime))return ime_draw();
  if(mode==1||mode==3)return kp_draw(&picker);
+ if(mode==9)return draft_draw();
  if(mode==5)return search_draw();
  if(mode==6)return kr_draw(&recovery);
  if(mode==7)return tools_draw();
@@ -563,6 +568,9 @@ int main(int argc,char **argv){
  }
  int dirty=1,quit=0;
  while(!quit){KgEvent e;int got=kg_poll(&e);editor_stats.heartbeat++;if(got<0)break;
+  if(!got&&auto_draft&&!mode&&!message&&!ki_active(&ime)&&(86400+e.seconds-last_second)%86400>=60){
+   last_second=e.seconds;if(ke_dirty(&doc)){draft_save(0);dirty=1;}
+  }
   if(got&&!kg_sheet_event(&sheet,&e))got=0;
   if((mode==1||mode==3)&&kp_tick(&picker))dirty=1;
   if(mode==6&&kr_tick(&recovery))dirty=1;
@@ -582,6 +590,7 @@ int main(int argc,char **argv){
    if(command==KW_MOVED){drag=0;}
    else if(ime_event(&e)){index_lines(1);}
    else if(e.type==KG_QUIT){open_another=0;if(mode==1||mode==3)kp_close(&picker);if(mode==6)kr_close(&recovery);mode=0;message=0;pending=0;quit=request(1);}
+   else if(mode==9)draft_event(&e);
    else if(mode==5)search_event(&e);
    else if(mode==6){unsigned changed=recovery.changed;if(kr_event(&recovery,&e)){mode=0;index_lines(1);}if(recovery.changed!=changed)editor_stats.error=0;}
    else if(mode==7)tools_event(&e);
@@ -601,6 +610,11 @@ int main(int argc,char **argv){
    else if(e.type==KG_KEY&&e.key==16640){ke_set_eol(&doc,0);index_lines(1);}
    else if(e.type==KG_KEY&&e.key==16641){ke_set_eol(&doc,1);index_lines(1);}
    else if(e.type==KG_KEY&&e.key==16642){mode=8;drag=mark=0;}
+   else if(e.type==KG_KEY&&e.key==4){
+    if(e.control&KG_MOD_SHIFT){auto_draft^=1;last_second=e.seconds;notice=auto_draft?"Draft every 60s":"Automatic drafts off";}
+    else draft_save(1);
+   }
+   else if(e.type==KG_KEY&&e.key==17)draft_show(0);
    else if(command==605){mode=7;drag=mark=0;}
    else if(e.type==KG_KEY&&e.key==6)search_open(0);
    else if(e.type==KG_KEY&&e.key==8&&(e.control&KG_MOD_CTRL))search_open(1);

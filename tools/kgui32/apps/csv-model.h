@@ -1,4 +1,4 @@
-/* Read-only CSV. Offsets refer to the caller's decoded, NUL-terminated
+/* Shift-JIS CSV. Offsets refer to the caller's decoded, NUL-terminated
  * buffer, never to the original file. First row supplies column names. */
 #ifndef KG_CSV_MODEL_H
 #define KG_CSV_MODEL_H
@@ -77,5 +77,44 @@ static void csv_select(Csv *m,const char *q,unsigned column,int sort){
   }
   m->order[i]=r;
  }
+}
+/* Exact integer expressions. No names, scripts or external references. */
+static int csv_value(const char *s,int *result){
+ int expr=*s=='=',v=0;
+ if(expr)s++;
+ int sign=*s=='-'?-1:1;
+ if(*s=='-')s++;
+ for(;;){
+  if(*s<'0'||*s>'9')return -1;
+  int term=0;
+  while(*s>='0'&&*s<='9'){
+   if(term>999999)return -1;
+   term=term*10+*s++-'0';
+  }
+  v+=sign*term;
+  if(v>9999999||v< -9999999)return -1;
+  if(!*s){*result=v;return 0;}
+  if(!expr||(*s!='+'&&*s!='-'))return -1;
+  sign=*s++=='+'?1:-1;
+ }
+}
+/* Serialize in original row order even when the view is sorted/filtered. */
+static int csv_write(const Csv *m,char *out,unsigned row,unsigned col,const char *replacement){
+ unsigned n=0;
+ #define EMIT(c) do {if(n>=CSV_BYTES)return -1;out[n++]=(c);}while(0)
+ for(unsigned r=0;r<m->rows;r++){
+  if(r){EMIT('\r');EMIT('\n');}
+  for(unsigned c=0;c<m->width[r]||(r==row&&c<=col);c++){
+   if(c)EMIT(',');
+   const char *s=r==row&&c==col?replacement:csv_field(m,r,c);
+   int quote=0;
+   for(const char *p=s;*p;p++)if(*p=='"'||*p==','||*p=='\n'||*p=='\r')quote=1;
+   if(quote)EMIT('"');
+   while(*s){if(*s=='"')EMIT('"');EMIT(*s++);}
+   if(quote)EMIT('"');
+  }
+ }
+ #undef EMIT
+ return (int)n;
 }
 #endif

@@ -1,13 +1,39 @@
-/* Sample external KGP. Only the read path is used; no save operation. */
+/* External spreadsheet. Export always creates a fresh generation. */
 #include "../sdk/kgui.h"
 #include "../../k38632/sdk/fs.h"
 #include "../../k38632/sdk/libc.h"
 #include "csv-model.h"
 static Csv table;
-static char data[CSV_BYTES+1],query[32];
-static unsigned selected,column;
-static int sort;
 static const char *message;
+static char data[CSV_BYTES+1],query[32];
+static unsigned selected,column,editing,dirty,confirm;
+static char scratch[CSV_BYTES+1],entry[40],summary[48],target[]="SHEET00.CSV";
+static void export_sheet(void){
+ int n=csv_write(&table,scratch,CSV_ROWS,0,"");
+ if(n<0){message="CSV exceeds 65535 bytes";return;}
+ for(unsigned i=0;i<100;i++){
+  target[5]='0'+i/10;target[6]='0'+i%10;
+  K32Revision old;
+  if(k32_io_revision(target,0,&old)<0)break;
+  if(old.exists)continue;
+  if(k32_io_save(target,scratch,n,&old)<0)break;
+  dirty=0;confirm=0;
+  k32_snprintf(summary,sizeof summary,"Saved Work/%s",target);
+  message=summary;kg_notify(KG_NOTICE_SAVED);return;
+ }
+ message="Cannot export / original kept";kg_notify(KG_NOTICE_SAVE_FAILED);
+}
+static void total(void){
+ int sum=0,v;unsigned count=0;
+ for(unsigned i=0;i<table.count;i++){
+  if(csv_value(csv_field(&table,table.order[i],column),&v))continue;
+  sum+=v;count++;
+  if(sum>999999999||sum< -999999999){message="Sum overflow";return;}
+ }
+ k32_snprintf(summary,sizeof summary,"Sum %d / %u numeric cells",sum,count);
+ message=summary;
+}
+static int sort;
 static const char *cell(void){
  return table.count?csv_field(&table,table.order[selected],column):"";
 }
@@ -35,7 +61,8 @@ static void paint(void){
  unsigned rows=page_rows(),left=column/3*3,top=selected/rows*rows;
  char label[48];
  kg_begin();kg_rect(0,0,w,h,0xf2f6fa);
- if(message)kg_text(8,7,message,0x154665);
+ if(editing)kg_text(8,7,entry,0x154665);
+ else if(message)kg_text(8,7,message,0x154665);
  else{
   k32_snprintf(label,sizeof label,"%u/%u  Find: %s",table.count?selected+1:0,table.count,query);
   kg_text(8,7,label,0x154665);
@@ -44,7 +71,10 @@ static void paint(void){
   for(unsigned r=0;r<=rows;r++){
    if(r&&top+r>table.count)break;
    const char *s=csv_field(&table,r?table.order[top+r-1]:0,left+c);
-   unsigned len=k32_len(s),n=kt_floor(s,len,(step-16)/8);
+   int value;
+   char calculated[16];
+   if(r&&*s=='='&&!csv_value(s,&value)){k32_snprintf(calculated,sizeof calculated,"%d",value);s=calculated;}
+   unsigned len=k32_len(s),n=kt_floor(s,len,step>384?46:(step-16)/8);
    k32_memcpy(label,s,n);label[n]=0;
    int active=column==left+c&&(!r||selected==top+r-1);
    kg_button_color(100+r*3+c,6+c*step,30+r*27,step-2,26,label[0]?label:"-",
@@ -53,12 +83,17 @@ static void paint(void){
  }
  static const char *const controls[]={"<",">","Up","Down","Sort","Copy"};
  for(unsigned j=0;j<6;j++)kg_button(j+1,6+b*j,h-35,b-2,30,controls[j]);
- if(h>250)kg_text(9,200,query[0]?"Esc clears filter":"Type to filter / tap header to sort",0x334960);
+ if(h>250){
+  kg_button(7,6,194,b*2-2,26,editing?"Apply":"Edit");
+  kg_button(8,6+b*2,194,b*2-2,26,editing?"Cancel":"Sum");
+  kg_button(9,6+b*4,194,b*2-2,26,dirty?"Save copy *":"Save copy");
+ }
  kg_present();
 }
 static void filter(void){selected=0;csv_select(&table,query,column,sort);}
 int main(int argc,char **argv){
  if(kg_open("CSV Viewer",450,260)<0)return 1;
+ kg_subscribe(KG_INPUT_CLOSE);
  int v=argc==3?kg_recent_volume(argv[1]):-1;
  if(argc==1){
   static const char sample[]="Name,Group,Count\nTaro,East,2\nAki,West,3\nMiki,East,1";
@@ -73,7 +108,27 @@ int main(int argc,char **argv){
   if(!result){k32_wait(K32_WAIT_TIME,50);continue;}
   unsigned key=e.type==KG_KEY?e.key:0;
   unsigned id=e.type==KG_MOUSE&&(e.key&1)?e.control:key==258?1:key==259?2:key==256?3:key==257?4:key==13?5:key==3?6:0;
-  if(e.type==KG_QUIT||(key==27&&!query[0]))break;
+  if(e.type==KG_QUIT){kg_cancel_close();key=27;}
+  if(editing){
+   unsigned l=k32_len(entry);
+   if(key==27||id==8)editing=0;
+   else if(key==13||id==7){
+    int n=csv_write(&table,scratch,table.order[selected],column,entry);
+    if(n<0)message="Too large / edit rejected";
+    else{
+     k32_memcpy(data,scratch,n);csv_parse(&table,data,n);
+     filter();dirty=1;message="Changed / Ctrl+S saves copy";
+    }
+    editing=0;
+   }else if(key==8&&l)entry[kt_floor(entry,l,l-1)]=0;
+   else if(key>=32&&key<127&&l+1<sizeof entry){entry[l]=key;entry[l+1]=0;}
+   paint();continue;
+  }
+  if(key==27&&!query[0]){
+   if(!dirty||confirm)break;
+   confirm=1;message="Esc again discards / Ctrl+S saves";paint();continue;
+  }
+  if(id||key)confirm=0;
   if(!table.cols){paint();continue;}
   if(key||id)message=0;
   unsigned n=k32_len(query);
@@ -86,7 +141,13 @@ int main(int argc,char **argv){
     else{unsigned next=selected/page_rows()*page_rows()+r-1;if(next<table.count)selected=next;}
    }
   }
-  if(id==1||id==2){column=(column+table.cols+(id==1?-1:1))%table.cols;sort=0;}
+  if((id==7||key==10)&&table.count){
+   unsigned l=k32_len(cell());
+   if(l>=sizeof entry)message="Long cell / read only";
+   else{k32_memcpy(entry,cell(),l+1);editing=1;}
+  }else if(id==8||key==20)total();
+  else if(id==9||key==19)export_sheet();
+  else if(id==1||id==2){column=(column+table.cols+(id==1?-1:1))%table.cols;sort=0;}
   else if(id==3&&selected)selected--;
   else if(id==4&&selected+1<table.count)selected++;
   else if(id==5){sort=sort==1?-1:1;filter();message=sort==1?"Sorted A-Z":"Sorted Z-A";}

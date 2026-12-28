@@ -71,7 +71,25 @@ static const char *error_text(int e){
  default:return "Disk operation failed";
  }
 }
+/* Remember only explicit choices, scoped to the active Files session. */
+static struct {char path[K32_FS_PATH];unsigned volume,sort,desc,icons;} views[16];
+static unsigned saved_views;
+static void folder_view(int save){
+ if(preview||trash||recovery_view)return;
+ unsigned i=0;
+ while(i<saved_views&&(views[i].volume!=volume||k32_strcmp(views[i].path,folder)))i++;
+ if(save){
+  if(i==16)return;
+  if(i==saved_views)saved_views++;
+  copy_text(views[i].path,folder,sizeof views[i].path);
+  views[i].volume=volume;views[i].icons=files_icons;
+  views[i].sort=sort;views[i].desc=descending;
+ }else if(i<saved_views){
+  sort=views[i].sort;descending=views[i].desc;files_icons=views[i].icons;
+ }
+}
 static void refresh(void){
+ folder_view(0);
  dragging=hover=0;count=list.count=list.selected=list.top=cursor=archive_scan=0;loading=1;
 }
 void files_manager_open(const char *root,unsigned show_drive){
@@ -263,7 +281,9 @@ static void finish_folder(int error){
  status=error==-125?"Cancelled / TMP folder kept":error?"Folder incomplete / TMP kept":"Folder operation complete";
  refresh();
 }
+static int batch_done(int);
 static int copy_finished(int error){
+ if(batch_done(error))return 1;
  if(tree.phase){
   if(error)finish_folder(error);else tree.item++;
  }else {
@@ -332,10 +352,17 @@ static int folder_step(void){
  if(e)finish_folder(e);
  return 1;
 }
+#include "work-search.inc"
+static int batch_done(int error){
+ if(find.phase!=4)return 0;
+ if(error)find.errors++;else{find.mark[find.batch]=0;find.marked--;}
+ find.batch++;return 1;
+}
 int files_manager_step(void){
  if(preview_fd)return load_preview();
  if(reader)return copy_step();
  if(tree.phase)return folder_step();
+ if(find.phase)return find_step();
  if(!loading)return 0;
  for(unsigned i=0;i<6;i++){
   K32Fs r=k32_fs_request(cursor?K32_FS_NEXT:volume?K32_FS_DRIVE_LIST:K32_FS_LIST,preview?preview_stage:folder,preview?preview_folder:0);
@@ -359,6 +386,7 @@ int files_manager_step(void){
  return 1;
 }
 void files_manager_close(void){
+ find.phase=0;
  close_preview();
  if(reader)finish_copy(-125,0);
  if(tree.phase)finish_folder(-125);
@@ -428,7 +456,7 @@ static void command(unsigned cmd){
  if(cmd==FM_TRASH){recovery_view=0;trash=!trash;status=0;refresh();return;}
  if(cmd==FM_REFRESH){status=0;preview_ok=0;refresh();return;}
  if(cmd>=FM_NAME&&cmd<=FM_KIND){
-  unsigned column=cmd-FM_NAME;descending=column==sort?!descending:0;sort=column;
+  unsigned column=cmd-FM_NAME;descending=column==sort?!descending:0;sort=column;folder_view(1);
   list.selected=list.top=0;sort_entries();return;
  }
  if(loading)return;
@@ -557,6 +585,10 @@ static int drag_event(const KgEvent *e){
  return 1;
 }
 int files_manager_event(const KgEvent *e){
+ if(find.phase)return find_event(e);
+ if(e->type==KG_KEY&&e->key==6&&!loading&&!reader&&!details&&!requested&&!tree.phase&&!action&&!preview&&!trash&&!recovery_view&&!volume&&!drive_panel){
+  find.phase=1;status=0;return 1;
+ }
  if(details){
   if(kw_button(FM_BACK,e)||(e->type==KG_KEY&&(e->key==27||e->key==13)))details=0;
   return 1;
@@ -635,7 +667,7 @@ int files_manager_event(const KgEvent *e){
   if(kw_inside(list_rect(),e->x,e->y))focus.current=LIST_FOCUS;
  }
  if(cmd==FILE_VIEW||(e->type==KG_KEY&&e->key==2)){
-  files_icons^=1;focus.current=LIST_FOCUS;scroll.dragging=0;return 1;
+  files_icons^=1;folder_view(1);focus.current=LIST_FOCUS;scroll.dragging=0;return 1;
  }
  if(cmd==FM_BACK){if(!preview)return -1;command(cmd);return 1;}
  if(cmd>=FM_BREADCRUMB&&cmd<=FM_BREADCRUMB+path_depth(preview?preview_folder:folder)){go_to_crumb(cmd-FM_BREADCRUMB);return 1;}
@@ -795,7 +827,8 @@ int files_manager_draw(void){
  int bottom=h<207?(int)h-18-2*row_height:(int)h-93;
  if(w<468&&focus.current==KIND_FOCUS)focus.current=DATE_FOCUS;
  kg_menu_enable(0);kg_begin();kg_rect(0,0,w,h,0xeaf0f5);
- if(details)files_properties(&entries[list.selected]);
+ if(find.phase)find_draw();
+ else if(details)files_properties(&entries[list.selected]);
  else if(reader||tree.phase){
   char label[44];
   unsigned done=copy_bytes-remaining,total=copy_bytes;

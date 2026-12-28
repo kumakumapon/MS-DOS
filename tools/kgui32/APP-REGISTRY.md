@@ -70,12 +70,17 @@ From the repository root run `make -C tools/kgui32 csv`. Copy
 offline HDD, boot and choose Kuma → Manage → Packages. Install CSV Viewer.
 Launch it without arguments for sample data, or open a CSV through Files.
 A document handler receives `@-` and a path for Work, or `@A` through
-`@Z` and a drive-relative path. The sample uses the read-only broker
-interface, treats the first row as headings and displays Shift-JIS text.
+`@Z` and a drive-relative path. The sample exports a new Work file with a missing-file precondition, treats the first row as headings and displays Shift-JIS text.
 The limits are 65,535 input bytes, 512 rows including the header and 16
 columns. Quoted commas and doubled quotes are decoded. Quoted line breaks
 are displayed as spaces. Select a cell, sort by tapping its header, filter
 by typing ASCII, and copy up to 1,024 bytes with Ctrl+C or Copy.
+
+Edit a cell with Ctrl+J and apply with Enter. Ctrl+T totals numeric cells
+in the visible column. Ctrl+S creates SHEET00.CSV through SHEET99.CSV
+in Work, preserving source order, all filtered rows and literal formulas.
+Editing accepts up to 39 bytes per cell. Integer formulas support addition
+and subtraction up to seven digits. See [Daily work](DAILY-WORK.md).
 
 ## KGA1 disk format
 
