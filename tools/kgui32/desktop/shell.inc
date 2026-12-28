@@ -192,7 +192,7 @@ static void draw_shell(void){
    }
    text(depth?82:46,row.y,v->state?v->program:KU("Free"),fg);
    if(v->state){
-    if(!scene.tree&&scene.window[at+2].open)text(145,row.y,scene.task[at].space_of?"D2":"D1",fg);
+    if(!scene.tree&&scene.window[at+2].open)text(145,row.y,((const char*[]){"D1","D2","D3","D4"})[scene.task[at].space_of],fg);
     if(!scene.tree)ui_label(169,row.y,v->state==1?"Running":v->state==2?"Waiting":v->state==3?"Stopped":"Faulted",fg);
     if(!scene.tree&&!scene.window[at+2].open&&v->counter){
      text(20,row.y+16,"#",fg);number(34,row.y+16,v->counter,fg);
@@ -376,9 +376,9 @@ static void draw_taskbar(void){
  unsigned occupied=0;
  for(int slot=0;slot<scene.slots;slot++)
   if(scene.window[slot+2].open)occupied|=1u<<scene.task[slot].space_of;
- for(unsigned i=0;i<2;i++){
-  bar_button(222+i*40,36,i?"2":"1",-1,scene.space==i,1);
-  if(occupied&(1u<<i))box(229+i*40,info.height-5,22,DESKTOP_ACTIVE_MARKER_HEIGHT,color(6));
+ for(unsigned i=0;i<4;i++){
+  bar_button(221+i*20,18,((const char*[]){"1","2","3","4"})[i],-1,scene.space==i,1);
+  if(occupied&(1u<<i))box(224+i*20,info.height-5,12,DESKTOP_ACTIVE_MARKER_HEIGHT,color(6));
  }
  int step=scene_task_step(&scene);
  for(int i=0;i<scene.slots;i++)if(scene.window[i+2].open&&scene.task[i].space_of==scene.space){
@@ -420,6 +420,7 @@ static void draw_taskbar(void){
   }
   int x=300+task_position(&scene,i)*step;
   bar_button(x,step-4,name,-1,active,1);
+  if(scene.above==i+2)box(x+2,info.height-29,step-8,3,tone(KG_GOLD));
   if(active)
    box(x+4,info.height-5,step-12,DESKTOP_ACTIVE_MARKER_HEIGHT,color(6));
  }

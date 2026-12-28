@@ -5,7 +5,7 @@
 enum { LAYOUT_APPS=16, LAYOUT_MAGIC=0x31594c4b };
 /* Version 2 keeps the v1 disk size. Only whitelisted graphical apps can
  * participate in startup. No command lines or document paths are stored. */
-enum { LAYOUT_SPACE=8, LAYOUT_REOPEN=16, LAYOUT_CURRENT=4 };
+enum { LAYOUT_SPACE=8, LAYOUT_REOPEN=16, LAYOUT_CURRENT=4, LAYOUT_SPACE_HI=32 };
 typedef struct { char program[16]; Rect rect; unsigned mode; } AppLayout;
 typedef struct {
  unsigned magic,version,panes,next;

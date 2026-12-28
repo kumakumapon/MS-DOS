@@ -288,7 +288,9 @@ static void shell_and_layout(void){
  assert(pegc.task[1].space_of==1&&!pegc.task[1].placement);
  assert(!layout_remember(&layout,&s,2,"KGCALC.EXE"));
  assert(layout.apps[i].mode==(LAYOUT_SPACE|LAYOUT_REOPEN));
- layout.apps[i].mode=32;
+ layout.apps[i].mode|=LAYOUT_SPACE_HI;
+ assert(layout_validate(&layout)&&layout_restore(&layout,&pegc,3,"KGCALC.EXE")&&pegc.task[1].space_of==3);
+ layout.apps[i].mode=64;
  assert(layout_validate(&layout)&&!layout_restore(&layout,&pegc,3,"KGCALC.EXE"));
  layout.version=99;
  assert(!layout_validate(&layout)&&!layout.panes);
@@ -556,7 +558,7 @@ static void workspaces(int width,int height){
  s.shell_page=SHELL_SWITCH;
  assert(shell_count(&s)==3&&shell_item(&s,0)==3);
  key(&s,27);
- tap_shell(&s,240,height-16);
+ tap_shell(&s,230,height-16);
  assert(!s.space&&s.active==2&&!s.window[2].hidden&&s.window[3].hidden==OTHER_SPACE);
  tap_shell(&s,42,16);key(&s,'2');
  assert(s.space==1&&s.active==3);
@@ -568,6 +570,14 @@ static void workspaces(int width,int height){
  tap_shell(&s,80,108);assert(!s.space&&s.active==2);
  scene_close(&s,3);scene_focus(&s,3);
  assert(!s.space&&!s.task[1].space_of&&!s.window[3].hidden);
+ tap_shell(&s,42,16);key(&s,'8');assert(s.space==3&&s.task[1].space_of==3);
+ tap_shell(&s,42,16);key(&s,'1');assert(s.window[3].hidden==OTHER_SPACE);
+ tap_shell(&s,42,16);key(&s,'4');assert(s.active==3);
+ scene_notice_tick(&s,100);tap_shell(&s,before.x+30,before.y+10);
+ scene_notice_tick(&s,10000);tap_shell(&s,before.x+30,before.y+10);
+ assert(s.task[1].placement==1);
+ tap_shell(&s,42,16);key(&s,'z');scene_focus(&s,0);assert(s.above==3&&s.order[3]==3);
+ scene_close(&s,3);assert(!s.above);
 }
 static void meter_samples(void){
  TaskMeter m={0};
