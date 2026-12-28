@@ -46,16 +46,16 @@ class Image(unittest.TestCase):
             function,size,kind=row.split('\t')
             self.assertLessEqual(int(size),3072,function+' must leave headroom in the 4 KiB user stack')
     def test_graphical_client_packages(self):
-        for name in ('KGCALC','KGCLOCK','KGFILES','KGDIRBAD','KGEDIT','KGRECNEG','KGRECNON','KGIMAGE','KGWORDS','KGSET'):
+        for name in ('KGCALC','KGCLOCK','KGCAL','KGFILES','KGDIRBAD','KGEDIT','KGRECNEG','KGRECNON','KGIMAGE','KGWORDS','KGSET'):
             data=(ROOT/f'build/{name}.EXE').read_bytes()
             self.assertNotEqual(parser(False)(data)[0],0)
             self.assertNotEqual(parser(True)(data)[0],0)
             error,p=parser(False,True)(data);self.assertEqual(error,0)
             abi=258 if name in ('KGIMAGE','KGEDIT','KGWORDS') else 257
-            features={'KGEDIT':487,'KGFILES':487,'KGWORDS':303,'KGSET':295,'KGRECNEG':231,
+            features={'KGCAL':295,'KGEDIT':487,'KGFILES':487,'KGWORDS':303,'KGSET':295,'KGRECNEG':231,
                       'KGDIRBAD':103,'KGRECNON':103,'KGIMAGE':495}
             self.assertEqual((p.abi,p.features),(abi,features.get(name,39)))
-            elf,stats={'KGCALC':('calculator.elf','calc_stats'),'KGCLOCK':('clock.elf','clock_stats'),
+            elf,stats={'KGCAL':('calendar.elf','calendar_stats'),'KGCALC':('calculator.elf','calc_stats'),'KGCLOCK':('clock.elf','clock_stats'),
                        'KGFILES':('files.elf','files_stats'),'KGDIRBAD':('directory-test.elf','directory_stats'),
                        'KGEDIT':('editor.elf','editor_stats'),'KGRECNEG':('recovery-test.elf','recovery_stats'),
                        'KGRECNON':('recovery-test.elf','recovery_stats'),'KGIMAGE':('image.elf','image_stats'),

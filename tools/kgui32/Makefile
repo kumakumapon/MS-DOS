@@ -344,10 +344,10 @@ test-menu-run: $(BUILD)/test-menu
 
 
 $(BUILD)/calendar.app.o: sdk/calendar.h sdk/menu.h $(UI_HEADERS)
-$(BUILD)/calendar.elf: $(BUILD)/calendar.app.o $(BUILD)/sdk.o $(BUILD)/i18n.o $(BUILD)/menu.o $(BUILD)/menu-draw.o $(BUILD)/widgets.o $(BUILD)/widgets-draw.o $(BUILD)/crt.o $(K32)/sdk/app.ld
+$(BUILD)/calendar.elf: $(BUILD)/io.sdk.o $(BUILD)/libc.sdk.o $(BUILD)/calendar.app.o $(BUILD)/sdk.o $(BUILD)/i18n.o $(BUILD)/menu.o $(BUILD)/menu-draw.o $(BUILD)/widgets.o $(BUILD)/widgets-draw.o $(BUILD)/crt.o $(K32)/sdk/app.ld
 	$(LINK_CLIENT) $(filter %.o,$^) -o $@
 $(BUILD)/KGCAL.EXE: $(BUILD)/calendar.elf $(K32)/package.py
-	python3 $(K32)/package.py $< $@ --abi 257 --features 39 --client --compact --heap-budget 65536
+	python3 $(K32)/package.py $< $@ --abi 257 --features 295 --client --compact --heap-budget 65536
 all: $(BUILD)/KGCAL.EXE
 
 $(BUILD)/files-manager.app.o $(BUILD)/settings.app.o: $(UI_HEADERS) $(K32)/io.h
