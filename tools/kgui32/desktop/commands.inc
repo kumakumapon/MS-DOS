@@ -33,7 +33,7 @@ static void launch_app(int act,const char *document){
  const char *path=document?document:app->command;
  for(unsigned i=0;i<128;i++){tasks[id].path[i]=path[i];if(!path[i])break;}
  tasks[id].error=session_command(id,GS_CREATE,0);scene.action_result=tasks[id].error;
- tasks[id].resume=!tasks[id].error&&resume_launch;
+ tasks[id].resume=tasks[id].error?0:resume_launch;
  if(!tasks[id].error){shell_record_launch(&scene,act);scene_focus(&scene,id+2);}
  else {
   scene_damage(&scene,scene.window[0].r);

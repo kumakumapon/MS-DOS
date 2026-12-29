@@ -178,7 +178,7 @@ static int load(void){
  message=0;capture=fit_preview=shot;baseline=image;copy(original,pixels,image.width*image.height);undo_valid=painting=zoom=0;panx=pany=0;
  revision=next_revision;loaded_work=work;namecopy(current,filename.text);remember_path(current_path,work?open_path:"");
  image_stats.original_hash=hash(original,image.width*image.height);if(preview&&preview_upload())preview=0;
- kg_document_title("Images",current);
+ kg_document_file("Images",current,work?(open_path[0]?open_path:current):0);
  kg_note_document(open_path[0]?open_path:filename.text,work?0:open_volume?open_volume:1,1);return 0;
 }
 static int save_image(unsigned approved){
@@ -219,7 +219,7 @@ static int save_image(unsigned approved){
  capture=fit_preview=0;revision=request(K32_WORK_STAT,r.name);revision.exists=1;revision.length=bytes;revision.hash=raw_hash(encoded,bytes);
  namecopy(current,r.name);remember_path(current_path,open_path);loaded_work=1;baseline=image;copy(original,pixels,image.width*image.height);image_stats.original_hash=hash(original,image.width*image.height);
  if(preview&&preview_upload())preview=0;
- kg_document_title("Images",filename.text);
+ kg_document_file("Images",filename.text,open_path[0]?open_path:filename.text);
  kg_note_document(open_path[0]?open_path:filename.text,0,1);
  message=e?"Saved / BAK retained: inspect recovery":"Saved to Work";return 0;
 }

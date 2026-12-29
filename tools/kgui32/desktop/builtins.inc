@@ -1,12 +1,39 @@
+/* Use the launcher symbol on every surface. Registry icon numbers stay
+ * compatible with KGA1/KGP2. The bundled extra apps get dedicated artwork. */
+static unsigned application_icon(const ShellApp *app){
+ if(app==registry_package(0))return KG_ICON_TIMER;
+ if(app==registry_package(1))return KG_ICON_NOTES;
+ if(equal(app->command,"KXCSV001.EXE"))return KG_ICON_CSV;
+ return app->icon<11?KG_ICON_CALC+app->icon:KG_ICON_WINDOW;
+}
+static const ShellApp *window_app(unsigned slot){
+ const char *program=views[slot].program;
+ if(!scene.task[slot].graphical||!*program)return 0;
+ int memo=equal(clients[slot].title,"Memo");
+ const ShellApp *match=0;
+ for(unsigned i=0;i<registry_limit();i++){
+  const ShellApp *app=registry_at(i);
+  if(!app)continue;
+  unsigned n=0;while(program[n]&&program[n]==app->command[n])n++;
+  if(program[n]||(app->command[n]&&app->command[n]!=' '))continue;
+  if(!!app->command[n]==memo)return app;
+  match=app;
+ }
+ return match;
+}
+static unsigned window_icon(unsigned slot){
+ const ShellApp *app=window_app(slot);
+ return app?application_icon(app):scene.task[slot].graphical?KG_ICON_WINDOW:KG_ICON_KEYS;
+}
 static void app_icon(int x,int y,int action,unsigned fallback){
  static const unsigned char hues[]={KG_BLUE,KG_TEAL,KG_STEEL,KG_VIOLET,KG_BLUE,KG_TEAL,
   KG_VIOLET,KG_SLATE,KG_CORAL,KG_STEEL,KG_CORAL};
  _Static_assert(sizeof hues==ACT_MEMO-ACT_CALCULATOR+1,"app colours");
- _Static_assert(sizeof kg_chrome_icons/8==KG_ICON_CALC+sizeof hues,"app icons");
+ _Static_assert(KG_ICON_TIMER==KG_ICON_CALC+sizeof hues,"app icons");
  const ShellApp *app=shell_app(action);
- unsigned i=app?app->icon:0;
+ unsigned i=app&&app->icon<sizeof hues?app->icon:0;
  pad((Rect){x,y,24,24},preferences.theme==KG_THEME_CONTRAST?color(0):tone(app?hues[i]:KG_STEEL));
- chrome_icon(x+4,y+4,app?KG_ICON_CALC+i:fallback,16,color(7));
+ chrome_icon(x+4,y+4,app?application_icon(app):fallback,16,color(7));
 }
 static void launcher(int x,int y){
  for(int i=0;i<(int)launcher_count();i++){

@@ -8,6 +8,7 @@
 #include "shell-ui.h"
 #include "layout.h"
 #include "sdk/preferences.h"
+#include "sdk/bitmap.h"
 #include "sdk/i18n.h"
 #include "sdk/menu.h"
 unsigned ku_language;
@@ -51,7 +52,10 @@ static KgPreferences preferences;
 static const Rect status_rect={96,0,180,32};
 static void invalidate_canvases(void);
 static void *desktop_alloc(unsigned);
+#include "desktop/wallpaper.inc"
+static unsigned wall_evicted;
 static void apply_preferences(void){
+ load_wallpaper();
  invalidate_canvases();
  ku_language=preferences.language;
  k32_call(GUI_LANGUAGE,ku_language|(preferences.large<<1),0);
@@ -61,11 +65,12 @@ static u32 desktop_clock_poll,drive_last[2];
 static unsigned drive_counts[2],drive_lamps;
 static void layout_save(void){
  if(!layout_dirty)return;
- int e=k32_io_save(KG_LAYOUT_FILE,&layout,sizeof layout,&layout_revision);
+ unsigned bytes=layout_size(&layout);
+ int e=k32_io_save(KG_LAYOUT_FILE,&layout,bytes,&layout_revision);
  if(e>=0){
   unsigned hash=2166136261u;const unsigned char *p=(const unsigned char *)&layout;
-  for(unsigned i=0;i<sizeof layout;i++)hash=(hash^p[i])*16777619u;
-  layout_revision=(K32Revision){1,sizeof layout,hash};
+  for(unsigned i=0;i<bytes;i++)hash=(hash^p[i])*16777619u;
+  layout_revision=(K32Revision){1,bytes,hash};
  }else scene_notice_set(&scene,GN_LAYOUT_SAVE_FAILED);
  layout_dirty=0;
 }
@@ -93,7 +98,8 @@ typedef struct {
  GuiTerminalView *terminal_pair;
  Rect previous,prior;
  unsigned placement,space;
- char path[128],title[32];
+ unsigned snapshot;
+ char path[128],title[32],session_path[KG_RECENT_PATH];
 } TaskState;
 /* Keep the debugger's contiguous per-field arrays, but back them with
  * one allocation that follows the current desktop window capacity. */
@@ -209,12 +215,21 @@ static int free_video_scratch(void){
 }
 static void *desktop_alloc(unsigned bytes){
  void *p;
- while(!(p=k32_alloc(bytes))&&(evict_canvas()||free_video_scratch())){}
+ while(!(p=k32_alloc(bytes))){
+  if(evict_canvas()||free_video_scratch())continue;
+  if(!discard_wallpaper())break;
+  wall_evicted=1;
+ }
  return p;
 }
 static int equal(const char *,const char *);
 static void restore_app_layout(unsigned id,const char *program){
  if(!layout_available)return;
+ unsigned index=tasks[id].resume-1;
+ if(index<layout.count&&equal(layout.windows[index].app.program,program)){
+  layout_apply_app(&layout.windows[index].app,&scene,id+2);
+  return;
+ }
  for(unsigned peer=0;peer<(unsigned)scene.slots;peer++)
   if(peer!=id&&views[peer].owned&&views[peer].state&&equal(views[peer].program,program))return;
  layout_restore(&layout,&scene,id+2,program);
@@ -495,10 +510,10 @@ static void refresh_graphical(unsigned id){
  }
  unsigned yes=views[id].owned&&views[id].kind==1&&client_io.generation==views[id].generation&&client_io.revision;
  if(scene.task[id].graphical!=(int)yes)
-  scene_damage(&scene,(Rect){300,(int)info.height-32,(int)info.width-300,32});
+  scene_damage(&scene,(Rect){0,(int)info.height-32,(int)info.width,32});
  scene.task[id].graphical=yes;scene.task[id].menu=yes&&client_io.token&&(client_io.event.control&KG_INPUT_MENU);
  if(yes&&client_io.token&&(clients[id].token!=client_io.token||clients[id].generation!=client_io.generation)){
-  tasks[id].title[0]=0;
+  tasks[id].title[0]=tasks[id].session_path[0]=tasks[id].snapshot=0;
   GuiWindow *w=&scene.window[id+2];scene_damage(&scene,(Rect){w->r.x,w->r.y,w->r.w+6,w->r.h+6});
   scene.task[id].restored=(Rect){0};scene.task[id].placement=0;
   w->r.w=client_io.width+16;w->r.h=client_io.height+KG_CLIENT_TRIM;
@@ -541,14 +556,22 @@ static int session_action(const char *program){
 }
 static void remember_session(void){
  exit_layout=layout;
+ exit_layout.session=SESSION_MAGIC;exit_layout.count=0;
+ for(unsigned i=0;i<LAYOUT_APPS;i++)exit_layout.windows[i]=(SessionWindow){0};
+ for(int i=0;i<scene.slots;i++)tasks[i].snapshot=0;
  exit_layout.panes=(layout.panes&3)|(scene.space<<2);
  for(unsigned i=0;i<LAYOUT_APPS;i++)exit_layout.apps[i].mode&=~LAYOUT_REOPEN;
- /* Take the snapshot before close negotiation. Frontmost instance wins. */
- for(int at=scene.slots+1;at>=0;at--){
+ /* Snapshot before close negotiation. The v2 prefix remembers the first
+  * instance of each app. KLS1 retains independent windows in Z order. */
+ for(int at=scene.slots+1;at>=0&&exit_layout.count<LAYOUT_APPS;at--){
   int id=scene.order[at]-2;
   if(id<0||!scene.window[id+2].open||!clients[id].token||!scene.task[id].graphical||
      !views[id].owned||views[id].state==4||!session_action(views[id].program))continue;
   const char *name=views[id].program;
+  SessionWindow *window=&exit_layout.windows[exit_layout.count++];
+  tasks[id].snapshot=exit_layout.count;
+  layout_capture_app(&window->app,&scene,id+2,name);
+  if(tasks[id].session_path[0])kg_transport_copy(window->path,tasks[id].session_path,KG_RECENT_PATH);
   unsigned i=layout_index(&exit_layout,name);
   if(i==LAYOUT_APPS){
    /* Fewer eligible programs than records, so a free victim always exists. */
@@ -563,8 +586,24 @@ static void remember_session(void){
 static void resume_session(void){
  if(!layout_available)return;
  scene_space(&scene,(layout.panes>>2)&3,0);
+ if(layout.count){
+  /* Reopen the backmost first. No command, drive, or full path comes
+   * from disk. open_using revalidates Work paths and allowed file types. */
+  for(resume_launch=layout.count;resume_launch;resume_launch--){
+   const SessionWindow *window=&layout.windows[resume_launch-1];
+   int act=session_action(window->app.program);
+   if(!act)continue;
+   if(!window->path[0])launch_app(act,0);
+   else if(act==ACT_EDITOR||act==ACT_IMAGE){
+    ShellDocument doc={.bitmap=act==ACT_IMAGE};
+    kg_transport_copy(doc.path,window->path,KG_RECENT_PATH);
+    open_using(&doc,shell_app(act));
+   }
+  }
+  return;
+ }
  unsigned started=0;
- resume_launch=1;
+ resume_launch=~0u;
  for(unsigned i=0;i<LAYOUT_APPS;i++){
   AppLayout *entry=&layout.apps[i];
   if(!(entry->mode&LAYOUT_REOPEN))continue;
@@ -869,6 +908,18 @@ static u32 client_color(u32 value){
  }
  return style_color(value);
 }
+static void draw_bitmap(const u16 *p,unsigned stride,unsigned sx,unsigned sy,unsigned sw,unsigned sh,Rect target,Rect visible){
+ int l=visible.x,t=visible.y,right=l+visible.w,bottom=t+visible.h;
+ if(l>=right||t>=bottom)return;
+ for(int col=l;col<right;col++)scale_xmap[col-l]=sx+(unsigned)(col-target.x)*sw/(unsigned)target.w;
+ /* The viewport and damage intersection already bounds this entire row.
+  * Store it directly and use the exact existing cube quantization. */
+ for(int row=t;row<bottom;row++){
+  unsigned source=(sy+(unsigned)(row-target.y)*sh/(unsigned)target.h)*stride;u8 *out=pixel(l,row);
+  if(info.bpp==2)for(int col=l;col<right;col++){u16 c=p[source+scale_xmap[col-l]];*out++=c;*out++=c>>8;}
+  else for(int col=l;col<right;col++){u16 c=p[source+scale_xmap[col-l]];*out++=16+bitmap_cube5[c>>11]*36+bitmap_cube6[(c>>5)&63]*6+bitmap_cube5[c&31];}
+ }
+}
 static void render_draw(unsigned id,Rect area,const KgRequest *r,const KgDraw *d){
   int xx=area.x+d->x,yy=area.y+d->y;
   u32 c=d->op<=KG_BUTTON||d->op==KG_TEXT_DOUBLE?client_color(d->color):style_color(d->color);
@@ -884,15 +935,7 @@ static void render_draw(unsigned id,Rect area,const KgRequest *r,const KgDraw *d
      const u16 *p=secondary?extra_pixels[id][im->front]:image_pixels[id][im->front];
      int l=xx>clip.x?xx:clip.x,t=yy>clip.y?yy:clip.y,right=xx+d->w<clip.x+clip.w?xx+d->w:clip.x+clip.w,bottom=yy+d->h<clip.y+clip.h?yy+d->h:clip.y+clip.h;
      if(d->op==KG_BITMAP_SCALE){unsigned cw=dimensions[8]|(unsigned)dimensions[9]<<8,ch=dimensions[10]|(unsigned)dimensions[11]<<8;if(cw&&ch){int cx=area.x+(dimensions[4]|(unsigned)dimensions[5]<<8),cy=area.y+(dimensions[6]|(unsigned)dimensions[7]<<8);if(l<cx)l=cx;if(t<cy)t=cy;if(right>cx+(int)cw)right=cx+cw;if(bottom>cy+(int)ch)bottom=cy+ch;}}
-     if(l>=right||t>=bottom)return;
-     for(int col=l;col<right;col++)scale_xmap[col-l]=sx+(unsigned)(col-xx)*sw/(unsigned)d->w;
-     /* The viewport and damage intersection already bounds this entire row.
-      * Store it directly and use the exact existing cube quantization. */
-     for(int row=t;row<bottom;row++){
-      unsigned source=(sy+(unsigned)(row-yy)*sh/(unsigned)d->h)*im->width;u8 *out=pixel(l,row);
-      if(info.bpp==2)for(int col=l;col<right;col++){u16 c=p[source+scale_xmap[col-l]];*out++=c;*out++=c>>8;}
-      else for(int col=l;col<right;col++){u16 c=p[source+scale_xmap[col-l]];*out++=16+bitmap_cube5[c>>11]*36+bitmap_cube6[(c>>5)&63]*6+bitmap_cube5[c&31];}
-     }
+     draw_bitmap(p,im->width,sx,sy,sw,sh,(Rect){xx,yy,d->w,d->h},(Rect){l,t,right-l,bottom-t});
     }
    }
   }
@@ -966,9 +1009,11 @@ static void raster_canvas(unsigned id,Rect area,const KgDrawFrame *f,int primary
  }
  clip=saved;
 }
+static int sampling_window;
 static void client_canvas(unsigned id,Rect area,const KgDrawFrame *f,unsigned window,CanvasCache *cache){
  Rect visible=intersect(clip,area);
  if(!visible.w||!visible.h)return;
+ if(sampling_window){raster_canvas(id,area,f,!window);return;}
  unsigned pitch=area.w*info.bpp,bytes=(pitch*area.h+4095)&~4095u;
  if(cache->pixels&&(cache->width!=(unsigned)area.w||cache->height!=(unsigned)area.h))drop_canvas(cache);
  if(!cache->pixels&&bytes<=CANVAS_CACHE_LIMIT&&scene.active==(int)id+2&&clients[id].token&&tasks[id].child_focus==window&&(!window||f->front)){
@@ -1050,6 +1095,7 @@ static void chrome_control(Rect r,unsigned icon){
 }
 #include "desktop/builtins.inc"
 #include "desktop/frames.inc"
+#include "desktop/switcher.inc"
 #include "desktop/shell.inc"
 #include "desktop/compositor.inc"
 #include "desktop/capture.inc"
@@ -1148,8 +1194,15 @@ int main(int argc,char **argv){
  apply_preferences();
  desktop_status.free_kib=desktop_status.volume=~0u;
  sample_memory();
- layout_available=!kg_state_read(KG_LAYOUT_FILE,&layout,sizeof layout,&layout_revision);
- if(!layout_validate(&layout)&&layout_revision.exists)layout_available=0;
+ int read_layout=kg_state_read(KG_LAYOUT_FILE,&layout,LAYOUT_PREFIX,&layout_revision);
+ if(read_layout==-22){
+  read_layout=kg_state_read(KG_LAYOUT_FILE,&layout,sizeof layout,&layout_revision);
+  if(!layout_valid_session(&layout))read_layout=-22;
+ }
+ layout_available=!read_layout;
+ if((!layout_validate(&layout)&&layout_revision.exists)||read_layout){
+  layout_available=0;layout=(WindowLayout){0};
+ }
  registry_load();discover_packages();scan_packages();load_pins();load_history();
  for(int id=0;id<2;id++)layout_restore(&layout,&scene,id,0);
  gui_state.x0=scene.window[0].r.x;gui_state.y0=scene.window[0].r.y;

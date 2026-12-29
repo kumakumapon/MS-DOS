@@ -64,6 +64,20 @@ without a wallpaper buffer. KGUI32 uses PEGC entries 232–255 for the desktop
 and the same RGB values on Cirrus. The DOS colours and the client colour cube
 keep their original indices. Solid and grid wallpapers remain available.
 
+For a custom background, save or copy a BMP as `WORK\WALL.BMP` in the
+active workspace. In Settings, open **Desktop preferences** and **Desktop
+and startup**, select **WALL.BMP** and tap **Apply preferences**. The
+selection survives a restart. To reload a replaced file, restart or apply a
+different wallpaper and switch back. The desktop opens the original file
+read-only and leaves TMP/BAK recovery to Files.
+
+The same BMP decoder as Images accepts uncompressed Windows 8-, 16-, 24-
+or 32-bit bitmaps up to 384 × 256. The compositor stretches the image to
+the full screen. Only the decoded surface (up to 192 KiB) is retained.
+Missing, invalid or oversized images fall back to the normal background.
+A low-memory eviction also restores the default until preferences are
+reapplied. High contrast always uses a plain background.
+
 Drag a title bar to move a window. Tab changes focus; arrow keys move built-in
 windows and are forwarded to focused PM32 sessions. The taskbar restores
 minimized windows. **New DOS 1/2** opens KSH in a free slot or restores an

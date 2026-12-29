@@ -6,7 +6,8 @@ static const char *const menu_items[] = {
 };
 
 Rect shell_button(void){return (Rect){8,3,80,26};}
-Rect shell_panel(const Scene *s){return (Rect){8,34,s->shell_page==SHELL_TASKS?584:312,s->shell_page==SHELL_TASKS?322:284};}
+Rect shell_panel(const Scene *s){int wide=s->shell_page==SHELL_TASKS||s->shell_page==SHELL_SWITCH;
+ return (Rect){8,34,wide?584:312,wide?322:284};}
 /* Largest / free is a share, not the fraction of XMS in use. The
  * high-memory profile has distinct low and high pools even when idle. */
 unsigned shell_block_share(const GuiStatus *s){
@@ -100,12 +101,23 @@ const char *shell_label(const Scene *s,unsigned index){
  return app?app->name:"";
 }
 static void open_page(Scene *s,unsigned page){
- if(s->shell_page==SHELL_TASKS)scene_damage(s,shell_panel(s));
+ if(s->shell_page==SHELL_TASKS||s->shell_page==SHELL_SWITCH)scene_damage(s,shell_panel(s));
  if(page!=SHELL_TASKS)s->tree=0;
  s->shell_page=page;s->shell_alt=0;s->shell_selected=s->shell_top=s->shell_length=0;s->shell_query[0]=0;
  if(page==SHELL_REBOOT)s->shell_selected=1;
  if(page==SHELL_END)s->shell_selected=1+s->task_fault;
  scene_damage(s,shell_panel(s));
+}
+Rect switch_card(unsigned i){
+ return (Rect){16+(int)(i%3)*190,94+(int)(i/3)*128,186,124};
+}
+/* The shell owns the bars, desktop and window frames. A client with its
+ * own gesture menu still receives long presses inside its content. */
+void shell_context(Scene *s,int id,int y){
+ if(s->shell_page||s->drag||s->resize)return;
+ s->title_id=0;
+ if(id>=0)scene_focus(s,id);
+ open_page(s,y>=s->height-32?SHELL_SWITCH:id>=2?SHELL_DESKTOP:SHELL_KUMA);
 }
 /* The eight placement choices and two capture commands share hit boxes. */
 Rect desktop_choice(unsigned i){
@@ -189,7 +201,7 @@ static void select_row(Scene *s,int step){
  s->shell_selected=(s->shell_selected+n+step)%n;
  if(s->shell_page==SHELL_PACKAGE_CONFIRM&&s->shell_selected==1&&(package_flags(s,s->package_index)&13)!=1)
   s->shell_selected=step>0?2:0;
- if(s->shell_page==SHELL_TASKS)s->shell_top=s->shell_selected/SHELL_ROWS*SHELL_ROWS;
+ if(s->shell_page==SHELL_TASKS||s->shell_page==SHELL_SWITCH)s->shell_top=s->shell_selected/SHELL_ROWS*SHELL_ROWS;
  else if(s->shell_selected<s->shell_top)s->shell_top=s->shell_selected;
  if(s->shell_selected>=s->shell_top+SHELL_ROWS)s->shell_top=s->shell_selected-SHELL_ROWS+1;
  scene_damage(s,shell_panel(s));
@@ -203,7 +215,7 @@ static int notice_action(Scene *s,int remove){
   if(at&&at==s->notice_count)s->shell_selected--;
   if(s->shell_top>s->shell_selected)s->shell_top=s->shell_selected;
  }else s->notices[at]|=128;
- scene_damage(s,notice_button(s));scene_damage(s,shell_panel(s));
+ shell_badge_damage(s);scene_damage(s,shell_panel(s));
  return ACT_NOTICE_INPUT;
 }
 static int activate(Scene *s){
@@ -311,6 +323,7 @@ int shell_key(Scene *s,const GuiEvent *e){
  if(s->shell_page==SHELL_KUMA&&upper(e->key)=='D'){open_page(s,SHELL_DESKTOP);return ACT_NOTICE_INPUT;}
  if(s->shell_page==SHELL_KUMA){
   int k=upper(e->key),id=s->active;
+  if(k=='W'){open_page(s,SHELL_SWITCH);return ACT_NOTICE_INPUT;}
   if(k>='1'&&k<='8')return workspace(s,(k-'1')%4,k>='5');
   int action=k=='E'?ACT_EDITOR:k=='F'?ACT_FILES:k=='I'?ACT_IMAGE:
              k=='C'?ACT_CALCULATOR:k=='Y'?ACT_CALENDAR:k=='P'?ACT_PACKAGES:0;
@@ -349,6 +362,12 @@ int shell_key(Scene *s,const GuiEvent *e){
   if(upper(e->key)=='T')return ACT_START;
   if(upper(e->key)=='S')return ACT_STOP;
  }
+ if(s->shell_page==SHELL_SWITCH&&e->key>=256&&e->key<=259){
+  static const int steps[]={-3,3,-1,1};
+  unsigned count=shell_count(s);
+  if(count)select_row(s,steps[e->key-256]%(int)count);
+  return ACT_NOTICE_INPUT;
+ }
  if(s->shell_page==SHELL_DESKTOP){
   if(e->key>='0'&&e->key<='9')return choose_desktop(s,e->key-'0');
   return ACT_NOTICE_INPUT;
@@ -385,6 +404,10 @@ int shell_mouse(Scene *s,const GuiEvent *e,int down){
  if(inside((Rect){182,0,48,30},e->x,e->y)){
   open_page(s,s->shell_page==SHELL_TASKS?SHELL_CLOSED:SHELL_TASKS);
   s->shell_swallow=1;return ACT_NOTICE_INPUT;
+ }
+ if(!s->shell_page&&inside(resident_button(s),e->x,e->y)){
+  int id=shell_resident(s,0);
+  if(id){scene_focus(s,id);s->shell_swallow=1;return ACT_NOTICE_INPUT;}
  }
  if(inside(notice_button(s),e->x,e->y)){
   open_page(s,s->shell_page==SHELL_NOTICES?SHELL_CLOSED:SHELL_NOTICES);s->shell_swallow=1;return ACT_NOTICE_INPUT;
@@ -428,7 +451,7 @@ int shell_mouse(Scene *s,const GuiEvent *e,int down){
    s->shell_selected=i+s->shell_top;return priority_action(s);
   }
  }
- for(unsigned i=0;i<SHELL_ROWS;i++)if(inside(shell_row(i),e->x,e->y-(s->shell_page==SHELL_PACKAGE_CONFIRM?68:0))){
+ for(unsigned i=0;i<SHELL_ROWS;i++)if(inside(s->shell_page==SHELL_SWITCH?switch_card(i):shell_row(i),e->x,e->y-(s->shell_page==SHELL_PACKAGE_CONFIRM?68:0))){
   if(s->shell_top+i>=shell_count(s))return ACT_NOTICE_INPUT;
   /* A second tap on End or Retry must not confirm at the same coordinates. */
   if(s->shell_page==SHELL_END&&i<=s->task_fault&&e->x>=238)return ACT_NOTICE_INPUT;

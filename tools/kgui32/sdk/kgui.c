@@ -106,10 +106,16 @@ int kg_document_window(const char *path,unsigned volume,unsigned bitmap){
  copy(name,path,sizeof name);
  return v2_request(KG_WINDOW_DOCUMENT,0,volume|(bitmap<<8),name,sizeof name);
 }
-int kg_window_title(const char *title){
- char value[32]={0};copy(value,title,sizeof value);
- return v2_request(KG_WINDOW_TITLE,0,0,value,sizeof value);
+int kg_window_file_title(const char *title,const char *work_path){
+ char value[32+KG_RECENT_PATH]={0};copy(value,title,32);
+ if(work_path&&*work_path&&k32_len(work_path)<KG_RECENT_PATH){
+  copy(value+32,work_path,KG_RECENT_PATH);
+  int e=v2_request(KG_WINDOW_TITLE,0,0,value,sizeof value);
+  if(e!=-22)return e; /* Original desktop accepts only the display title. */
+ }
+ return v2_request(KG_WINDOW_TITLE,0,0,value,32);
 }
+int kg_window_title(const char *title){return kg_window_file_title(title,0);}
 int kg_line(int x,int y,int x2,int y2,u32 c){return primitive(KG_LINE,x,y,x2,y2,c);}
 int kg_outline(int x,int y,int w,int h,u32 c){return primitive(KG_OUTLINE,x,y,w,h,c);}
 int kg_clip(int x,int y,int w,int h){return primitive(KG_CLIP,x,y,w,h,0);}

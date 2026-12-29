@@ -367,13 +367,16 @@ all: $(BUILD)/KGSET.EXE
 $(BUILD)/test-settings: test-settings.c $(K32)/boot-settings.c $(K32)/boot-settings.h | $(BUILD)
 	$(CC) -Wall -Wextra -Werror test-settings.c $(K32)/boot-settings.c -o $@
 test: settings-test
-settings-test: $(BUILD)/test-settings
+$(BUILD)/test-wallpaper: test-wallpaper.c desktop/state-policy.h desktop/wallpaper.inc sdk/bitmap.c sdk/bitmap.h sdk/preferences.h | $(BUILD)
+	$(CC) -Wall -Wextra -Werror -fsanitize=address,undefined test-wallpaper.c sdk/bitmap.c -o $@
+settings-test: $(BUILD)/test-settings $(BUILD)/test-wallpaper
 	$(BUILD)/test-settings
+	$(BUILD)/test-wallpaper
 .PHONY: settings-test
 
 $(BUILD)/preferences.o: sdk/preferences.c sdk/preferences.h Makefile | $(BUILD)
 	$(CC) $(CFLAGS) -m32 -c $< -o $@
-$(BUILD)/desktop.elf: $(BUILD)/io.sdk.o $(BUILD)/preferences.o
+$(BUILD)/desktop.elf: $(BUILD)/io.sdk.o $(BUILD)/preferences.o $(BUILD)/bitmap.o
 $(BUILD)/editor.elf $(BUILD)/settings.elf $(BUILD)/words.elf: $(BUILD)/preferences.o
 $(BUILD)/editor.elf $(BUILD)/image.elf: $(BUILD)/fs.sdk.o
 

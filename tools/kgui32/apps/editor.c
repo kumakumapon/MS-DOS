@@ -219,7 +219,7 @@ static void load_file(const char *name,unsigned work,const char *path,unsigned v
  if(error||ke_load(&doc,load_buffer,n)){message="Open failed: Shift-JIS, max 64 KiB";editor_stats.error=error?-error:22;return;}
  for(unsigned i=0;i<13;i++){filename[i]=name[i];if(!name[i])break;}
  remember_path(file_path,work?path:0);
- kg_document_title(editor_name,name);
+ kg_document_file(editor_name,name,work?(path?path:name):0);
  in_work=work;revision=before;
  kp_workspace_info(&destination);
  top=0;index_lines(1);
@@ -254,7 +254,7 @@ static int commit_save(void){
  if(e<0){editor_stats.error=-e;recovery_suggested=e==-117||e==-17;message=e==-116?"File changed: reopen or Save As":e==-28?"Disk full: document kept":e==-117?"Recovery needed: keep TMP/BAK":e==-17?"Reserved TMP exists: use another name":"Save failed: document kept";cancel_pending();return 0;}
  for(unsigned i=0;i<13;i++){filename[i]=save_request.name[i];if(!filename[i])break;}
  remember_path(file_path,save_path);in_work=1;revision=save_request;revision.exists=1;revision.length=serialized;revision.hash=content_hash(load_buffer,serialized);ke_saved(&doc);editor_stats.error=0;recovery_suggested=0;
- kg_document_title(editor_name,filename);
+ kg_document_file(editor_name,filename,file_path[0]?file_path:filename);
  kg_note_document(file_path[0]?file_path:filename,0,0);
  unsigned next=pending;pending=0;if(next)return perform(next);
  if(e==1)message="Saved; old BAK retained for recovery";

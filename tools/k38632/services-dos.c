@@ -391,7 +391,7 @@ static int workspace(u32 pointer,u32 size){
 }
 #endif
 #ifdef K32_GUI
-#include "../kgui32/sdk/preferences.h"
+#include "../kgui32/desktop/state-policy.h"
 static unsigned io_touched K32_STATE;
 /* Only stat and create new SHOTnnn.BMP files in Work. The broker
  * rechecks absence at commit, also for concurrent client writes. */
@@ -403,9 +403,6 @@ static int gui_capture(const K32Io *r){
   else if(p[i]!="SHOT000.BMP"[i])return 0;
  }
  return 1;
-}
-static int gui_state_name(const char *name,const char *expected){
- unsigned i=0;while(expected[i]&&name[i]==expected[i])i++;return !name[i]&&!expected[i];
 }
 #endif
 static unsigned io_handles K32_STATE;
@@ -444,8 +441,7 @@ static int io_dispatch(u32 pointer,unsigned n){
   * and revision checks as a client. It cannot use the general Work API. */
  if(r.operation!=K32_IO_PACKAGE&&(r.operation<K32_IO_STAT||r.operation>K32_IO_ABORT||r.flags>1))return -13;
  if((r.operation<=K32_IO_OPEN||r.operation==K32_IO_BEGIN)&&
-    !gui_state_name(r.name,KG_PREFERENCES_FILE)&&!gui_state_name(r.name,KG_LAYOUT_FILE)&&
-    !gui_state_name(r.name,KG_PINS_FILE)&&!gui_state_name(r.name,KG_HISTORY_FILE)&&!gui_capture(&r))return -13;
+    !gui_state_request(&r)&&!gui_capture(&r))return -13;
  #endif
  #ifdef K32_GUI
  /* Only payloads reachable through the desktop capability filter above. */

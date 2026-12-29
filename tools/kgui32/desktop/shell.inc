@@ -72,6 +72,7 @@ static void draw_shell(void){
   scene.shell_page==SHELL_APPS?"App manager":scene.shell_page>=SHELL_TXT?"Default / tap again to clear":
   scene.shell_page==SHELL_OPEN?"Open with":scene.shell_page==SHELL_KUMA?"Kuma":scene.shell_page==SHELL_SEARCH?"Find apps":scene.shell_page==SHELL_SWITCH?"Switch windows":scene.shell_page==SHELL_RECENT?"Recent items":scene.shell_page==SHELL_REBOOT?"Restart computer":"About KGUI32";
  ui_label(r.x+8,r.y+5,title,color(7));
+ if(scene.shell_page==SHELL_SWITCH){draw_switcher();return;}
  if(scene.shell_page==SHELL_APPS)desktop_button((Rect){160,34,116,26},KU("Packages P"),DESKTOP_BUTTON_SECONDARY);
  if(scene.shell_page==SHELL_KUMA)desktop_button((Rect){140,34,136,26},KU("Desktop D"),DESKTOP_BUTTON_SECONDARY);
  if(scene.shell_page==SHELL_DESKTOP){
@@ -158,7 +159,7 @@ static void draw_shell(void){
   text(22,68,scene.shell_query+start,ink());
   box(22+8*(scene.shell_length-start),67,2,18,ink());
   if(!count)ui_label(20,103,"No matching apps",ink());
- }else if(scene.shell_page==SHELL_SWITCH)ui_label(20,66,"Alt+Tab / Enter",ink());
+ }
  else if(scene.shell_page==SHELL_RECENT)ui_label(20,count?66:102,count?"Del: forget selected":"Nothing opened yet",ink());
  else if(scene.shell_page==SHELL_REBOOT)ui_label(20,66,"Review unsaved changes first",ink());
  if(count>SHELL_ROWS)button(224,62,88,"Next page");
@@ -241,10 +242,7 @@ static void draw_shell(void){
    if(msg[n])text(row.x+14,row.y+16,msg+n,fg);
    continue;
   }
-  if(scene.shell_page==SHELL_SWITCH){
-   label=item==0?"Welcome":item==1?"System":scene.task[item-2].graphical?clients[item-2].title:views[item-2].program;
-   if(!*label)label="DOS Shell";
-  }else if(scene.shell_page==SHELL_APPS||scene.shell_page==SHELL_SEARCH||(scene.shell_page==SHELL_RECENT&&shell_document(&scene,item))){
+  if(scene.shell_page==SHELL_APPS||scene.shell_page==SHELL_SEARCH||(scene.shell_page==SHELL_RECENT&&shell_document(&scene,item))){
    button(246,row.y+2,64,shell_pinned(&scene,item)?"Unpin":"Pin");row.w=222;
   }
   if(scene.shell_page==SHELL_END&&at<=scene.task_fault)row.w=222;
@@ -368,10 +366,23 @@ static void draw_top_bar(void){
 static void draw_taskbar(void){
  if(clip.y+clip.h>(int)info.height-32){
  box(0,info.height-32,info.width,32,preferences.theme==KG_THEME_CONTRAST?color(0):tone(KG_NIGHT));
+ unsigned residents;
+ int resident=shell_resident(&scene,&residents);
  for(int i=0;i<2;i++){
   int active=scene.active==i&&scene.window[i].open&&!scene.window[i].hidden;
-  bar_button(6+i*146,i?66:136,i?"System":"Welcome",i?-1:KG_ICON_BEAR,active,1);
-  if(active)box(10+146*i,info.height-4,i?58:128,DESKTOP_ACTIVE_MARKER_HEIGHT,color(6));
+  int width=i?66:resident?82:136;
+  bar_button(6+i*146,width,i?"System":"Welcome",i||resident?-1:KG_ICON_BEAR,active,1);
+  if(active)box(10+146*i,info.height-4,width-8,DESKTOP_ACTIVE_MARKER_HEIGHT,color(6));
+ }
+ Rect tray=resident_button(&scene);
+ if(resident&&in_clip(tray)){
+  char count[4];unsigned digits=task_digits(count,residents);
+  unsigned hc=preferences.theme==KG_THEME_CONTRAST;
+  Rect r={tray.x,tray.y+3,tray.w,26};
+  if(hc)keycap(r,color(0),color(7));else pad(r,tone(KG_TEAL));
+  chrome_icon(tray.x+5,tray.y+8,window_icon(resident-2),16,color(7));
+  text(tray.x+36-4*digits,tray.y+8,count,color(7));
+  if(shell_unread(&scene))box(tray.x+18,tray.y+4,6,6,hc?color(7):tone(KG_GOLD));
  }
  unsigned occupied=0;
  for(int slot=0;slot<scene.slots;slot++)
@@ -387,10 +398,12 @@ static void draw_taskbar(void){
   char label[8]="DOS ";task_digits(label+4,i+1);
   const char *name=scene.task[i].graphical?clients[i].title:label;
   int active=task_active(&scene,i);
+  if(!in_clip((Rect){300+task_position(&scene,i)*step,(int)info.height-32,step,32}))continue;
   if(step<=8){
    box(300+task_position(&scene,i)*step,info.height-28,step,24,active?color(6):color(8));continue;
   }
   char grouped[40],short_name[4];
+  int icon=step>=104?(int)window_icon(i):-1;
   if(step<80){
    task_digits(short_name,i+1);
    const char *digits=short_name;
@@ -404,22 +417,16 @@ static void draw_taskbar(void){
   }else if(group){
    unsigned count=0;for(int j=0;j<scene.slots;j++)count+=group==scene.task[j].task_group;
    if(count>1){
-    const ShellApp *app=0;
-    for(int act=ACT_CALCULATOR;act<(int)registry_limit()+ACT_CALCULATOR;act++){
-     const ShellApp *candidate=shell_app(act);
-     if(!candidate)continue;
-     unsigned n=0;while(views[i].program[n]&&views[i].program[n]==candidate->command[n])n++;
-     if(!views[i].program[n]&&(!candidate->command[n]||candidate->command[n]==' ')){app=candidate;break;}
-    }
+    const ShellApp *app=window_app(i);
     if(app)name=ku_language?app->japanese:app->name;
-    unsigned cols=(step-18)/8,n=kt_prefix(name,k32_len(name),cols>4?cols-4:0);
+    unsigned cols=(step-18-(icon>=0?22:0))/8,n=kt_prefix(name,k32_len(name),cols>5?cols-5:0);
     for(unsigned j=0;j<n;j++)grouped[j]=name[j];
     grouped[n++]=' ';grouped[n++]='x';task_digits(grouped+n,count);
     name=grouped;
    }
   }
   int x=300+task_position(&scene,i)*step;
-  bar_button(x,step-4,name,-1,active,1);
+  bar_button(x,step-4,name,icon,active,1);
   if(scene.above==i+2)box(x+2,info.height-29,step-8,3,tone(KG_GOLD));
   if(active)
    box(x+4,info.height-5,step-12,DESKTOP_ACTIVE_MARKER_HEIGHT,color(6));

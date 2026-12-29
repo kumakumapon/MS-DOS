@@ -7,7 +7,7 @@
 #include "../../k38632/sdk/libc.h"
 #include "ui-settings.h"
 
-enum {S_XMS=510,S_EMS,S_LESS,S_MORE,S_BUFFERS,S_FD98,S_CONFIG,S_AUTO,S_RELOAD,S_CLOSE,S_OK,S_CANCEL,S_PREFS,S_LANG,S_THEME,S_IME,S_APPLY,S_BACK,S_SIZE,S_OPTIONS,S_WALL,S_KEYS,S_SPEED,S_DATE,S_TIME,S_START,S_OPTIONS_BACK,S_SOLID,S_GRID};
+enum {S_XMS=510,S_EMS,S_LESS,S_MORE,S_BUFFERS,S_FD98,S_CONFIG,S_AUTO,S_RELOAD,S_CLOSE,S_OK,S_CANCEL,S_PREFS,S_LANG,S_THEME,S_IME,S_APPLY,S_BACK,S_SIZE,S_OPTIONS,S_WALL,S_KEYS,S_SPEED,S_DATE,S_TIME,S_START,S_OPTIONS_BACK,S_SOLID,S_GRID,S_BMP};
 typedef struct {u32 magic,version,frames,saved,error,xms,ems,files,buffers,fd98,dirty,ready,control;} SettingsStats;
 volatile SettingsStats stats __attribute__((section(".data.gui_stats")))={.magic=0x3253474b,.version=1};
 typedef struct {char data[K32_FS_BOOT_LIMIT];unsigned n,hash;int error;} BootFile;
@@ -99,7 +99,8 @@ static void draw_options(unsigned w){
  const KwNode wall[]={
   OPTION(S_WALL,KW_RADIO+(next_prefs.wallpaper==KG_WALL_GRADIENT),"Gradient"),
   OPTION(S_SOLID,KW_RADIO+(next_prefs.wallpaper==KG_WALL_SOLID),"Solid"),
-  OPTION(S_GRID,KW_RADIO+(next_prefs.wallpaper==KG_WALL_GRID),"Grid")};
+  OPTION(S_GRID,KW_RADIO+(next_prefs.wallpaper==KG_WALL_GRID),"Grid"),
+  OPTION(S_BMP,KW_RADIO+(next_prefs.wallpaper==KG_WALL_BMP),KG_WALL_FILE)};
  const KwNode input[]={
   OPTION(S_KEYS,KW_SWITCH+next_prefs.keyboard,next_prefs.keyboard?"Keyboard: US":"Keyboard: JIS"),
   OPTION(S_SPEED,KW_SECONDARY,speed[next_prefs.mouse])};
@@ -107,7 +108,7 @@ static void draw_options(unsigned w){
   OPTION(S_DATE,KW_SECONDARY,dates[next_prefs.date]),
   OPTION(S_TIME,KW_SWITCH+next_prefs.time,next_prefs.time?"Time: 12-hour":"Time: 24-hour")};
  const KwNode actions[]={APPLY,CONTROL(S_OPTIONS_BACK,KW_SECONDARY,"Desktop preferences",0)};
- const KwNode rows[]={KW_GRID(3,0,wall),KW_GRID(2,0,input),KW_GRID(2,0,date),
+ const KwNode rows[]={KW_GRID(4,0,wall),KW_GRID(2,0,input),KW_GRID(2,0,date),
   OPTION(S_START,KW_SECONDARY,apps[next_prefs.startup]),KW_GRID(2,0,actions)};
  const KwNode root=KW_GRID(1,0,rows);
  preferences_layout(w,&root,"Wallpaper and startup");
@@ -130,10 +131,10 @@ static void preference_command(unsigned cmd){
  if(cmd==S_THEME&&!prefs_error)next_prefs.theme=(next_prefs.theme+1)%3;
  if(cmd==S_SIZE&&!prefs_error)next_prefs.large^=1;
  if(cmd==S_IME&&!prefs_error)next_prefs.ime=(next_prefs.ime+1)%3;
- if(cmd==S_OPTIONS){page=2;controls.focus=next_prefs.wallpaper==KG_WALL_GRID?S_GRID:next_prefs.wallpaper?S_SOLID:S_WALL;return;}
+ if(cmd==S_OPTIONS){page=2;controls.focus=next_prefs.wallpaper==KG_WALL_BMP?S_BMP:next_prefs.wallpaper==KG_WALL_GRID?S_GRID:next_prefs.wallpaper?S_SOLID:S_WALL;return;}
  if(cmd==S_OPTIONS_BACK){page=1;controls.focus=S_OPTIONS;return;}
- if((cmd==S_WALL||cmd==S_SOLID||cmd==S_GRID)&&!prefs_error)
-  next_prefs.wallpaper=cmd==S_WALL?KG_WALL_GRADIENT:cmd==S_SOLID?KG_WALL_SOLID:KG_WALL_GRID;
+ if((cmd==S_WALL||cmd==S_SOLID||cmd==S_GRID||cmd==S_BMP)&&!prefs_error)
+  next_prefs.wallpaper=cmd==S_WALL?KG_WALL_GRADIENT:cmd==S_SOLID?KG_WALL_SOLID:cmd==S_GRID?KG_WALL_GRID:KG_WALL_BMP;
  if(cmd==S_KEYS&&!prefs_error)next_prefs.keyboard^=1;
  if(cmd==S_SPEED&&!prefs_error)next_prefs.mouse=(next_prefs.mouse+1)%3;
  if(cmd==S_DATE&&!prefs_error)next_prefs.date=(next_prefs.date+1)%3;

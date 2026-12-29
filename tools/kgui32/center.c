@@ -23,6 +23,25 @@ Rect notice_button(const Scene *s){
  int compact=s->width==640&&dos_slots(s)==4;
  return (Rect){compact?s->width-128:280,2,44,28};
 }
+Rect resident_button(const Scene *s){return (Rect){92,s->height-32,52,32};}
+/* Minimized roots remain resident, even on another workspace. Purely
+ * switching desktops must not register every other window as minimized. */
+int shell_resident(const Scene *s,unsigned *count){
+ int top=0;
+ unsigned n=0;
+ for(int i=s->slots+1;i>=0;i--){
+  int id=s->order[i];
+  if(id<2||!s->window[id].open||!(s->window[id].hidden&1)||!s->task[id-2].graphical)continue;
+  if(!top)top=id;
+  n++;
+ }
+ if(count)*count=n;
+ return top;
+}
+void shell_badge_damage(Scene *s){
+ scene_damage(s,notice_button(s));
+ if(shell_resident(s,0))scene_damage(s,resident_button(s));
+}
 unsigned shell_unread(const Scene *s){
  unsigned count=0;
  for(unsigned i=0;i<s->notice_count;i++)count+=!(s->notices[i]&128);
@@ -32,7 +51,7 @@ void shell_notice(Scene *s,unsigned kind){
  if(s->notice_count<NOTICE_LIMIT)s->notice_count++;
  for(unsigned i=s->notice_count-1;i;i--)s->notices[i]=s->notices[i-1];
  s->notices[0]=kind;
- scene_damage(s,notice_button(s));
+ shell_badge_damage(s);
  if(s->shell_page==SHELL_NOTICES){
   if(s->shell_selected+1<s->notice_count)s->shell_selected++;
   if(s->shell_selected>=s->shell_top+SHELL_ROWS)s->shell_top++;

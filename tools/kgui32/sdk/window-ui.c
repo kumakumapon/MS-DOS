@@ -1,7 +1,7 @@
 #include "window-ui.h"
 #include "text.h"
 
-void kg_document_title(const char *app,const char *name){
+void kg_document_file(const char *app,const char *name,const char *work_path){
  int caps=kg_capabilities();
  if(caps<0||!(caps&KG_CAP_CHROME_INPUT))return;
  char title[32];
@@ -12,7 +12,10 @@ void kg_document_title(const char *app,const char *name){
   unsigned bytes=kt_prefix(name,k32_len(name),sizeof title-n-1);
   kg_transport_copy(title+n,name,bytes);n+=bytes;
  }
- title[n]=0;kg_window_title(title);
+ title[n]=0;kg_window_file_title(title,work_path);
+}
+void kg_document_title(const char *app,const char *name){
+ kg_document_file(app,name,0);
 }
 void kg_sheet_close(KgSheet *s){
  if(s->id)kg_window_destroy(s->id);

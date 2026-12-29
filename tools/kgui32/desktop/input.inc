@@ -63,25 +63,37 @@ static void child_mouse(ChildWindow *w,const GuiEvent *e){
 /* Wheel and context actions follow the topmost eligible window under the
  * pointer. A modal also blocks gestures aimed at its owner. */
 static void gesture_at(const GuiEvent *e,unsigned type){
- if(scene.shell_page||e->y<32||e->y>=info.height-32)return;
+ if(scene.shell_page||scene.drag||scene.resize||capture)return;
+ if(e->y<32||e->y>=info.height-32){
+  if(type==KG_CONTEXT)shell_context(&scene,-1,e->y);
+  return;
+ }
  for(int z=scene.slots+1;z>=0;z--){
   int n=scene.order[z];GuiWindow *root=&scene.window[n];
   if(!root->open||root->hidden)continue;
-  if(n<2){if(point_in(root->r,e->x,e->y))return;continue;}
+  if(n<2){
+   if(!point_in(root->r,e->x,e->y))continue;
+   if(type==KG_CONTEXT)shell_context(&scene,n,e->y);
+   return;
+  }
   unsigned owner=n-2;
   ChildWindow *w=top_child(owner,0,e->x,e->y,1);
   if(!w&&!point_in(root->r,e->x,e->y))continue;
   ChildWindow *modal=top_child(owner,KG_WINDOW_POPUP,0,0,0);
   if(!modal)modal=top_child(owner,KG_WINDOW_DIALOG,0,0,0);
-  if((modal&&modal!=w)||!(clients[owner].event.control&KG_INPUT_GESTURES))return;
+  if(modal&&modal!=w)return;
   Rect area=w?child_content(w):(Rect){root->r.x+8,root->r.y+KG_CLIENT_TOP,root->r.w-16,root->r.h-KG_CLIENT_TRIM};
-  if(!point_in(area,e->x,e->y))return;
+  if(!point_in(area,e->x,e->y)||!(clients[owner].event.control&KG_INPUT_GESTURES)){
+   if(!w&&type==KG_CONTEXT)shell_context(&scene,n,e->y);
+   return;
+  }
   if(!w)area=app_canvas(&scene,owner);
   if(type==KG_CONTEXT){scene_focus(&scene,n);tasks[owner].child_focus=w?w->id:0;}
   client_event_to(owner,w?w->id:0,&(KgEvent){.type=type,.x=e->x-area.x,.y=e->y-area.y,
    .key=type==KG_WHEEL?(u32)(int)(short)e->key:2});
   return;
  }
+ if(type==KG_CONTEXT)shell_context(&scene,-1,e->y);
 }
 static void child_pointer_update(const GuiEvent *e){
  scene.mx=e->x;scene.my=e->y;scene.buttons=e->buttons;

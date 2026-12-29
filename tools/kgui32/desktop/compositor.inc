@@ -75,7 +75,8 @@ static void dusk(void){
 }
 static void compose(void){
  unsigned dark=preferences.theme!=KG_THEME_CLASSIC;
- if(preferences.wallpaper==KG_WALL_GRADIENT&&!dark)dusk();
+ if(wall_pixels)draw_bitmap(wall_pixels,wall_info.width,0,0,wall_info.width,wall_info.height,(Rect){0,0,info.width,info.height},clip);
+ else if((preferences.wallpaper==KG_WALL_GRADIENT||preferences.wallpaper==KG_WALL_BMP)&&!dark)dusk();
  else box(clip.x,clip.y,clip.w,clip.h,dark?color(0):rgb(22,50,69));
  if(preferences.wallpaper==KG_WALL_GRID){
   unsigned line=dark?color(4):rgb(40,75,94);
@@ -95,6 +96,7 @@ static void compose(void){
 static u32 pointer;
 static int paint(void){
  sync_children();
+ prepare_switcher();
  gui_state.background_damage_skipped=scene.suppressed;
  unsigned cached=0;
  for(int id=0;id<scene.slots&&id<K386_DOS_LIMIT;id++){
@@ -107,6 +109,9 @@ static int paint(void){
   if(video_stage){k32_free(video_stage);video_stage=0;}
   if(video_pixels){k32_free(video_pixels);video_pixels=0;video_pixel_bytes=0;}
  }
+ /* Allocations while painting can evict the optional background.
+  * Never mutate the current damage list in the middle of a band. */
+ if(wall_evicted){wall_evicted=0;scene_damage(&scene,(Rect){0,0,info.width,info.height});}
  u32 position=(u32)scene.mx|(u32)scene.my<<16;
  int cursor_dirty=pointer!=position;
  for(unsigned i=0;i<scene.damage_count&&!cursor_dirty;i++){
