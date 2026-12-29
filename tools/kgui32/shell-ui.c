@@ -5,7 +5,18 @@ static const char *const menu_items[] = {
  "About KGUI32", "Settings", "New DOS", "Find apps", "Switch windows", "Exit to DOS",
 };
 
-Rect shell_button(void){return (Rect){8,3,80,26};}
+Rect shell_button(const Scene *s){return (Rect){8,shell_status_y(s)+3,80,26};}
+Rect shortcut_button(unsigned i){return (Rect){3,44+(int)i*52,42,48};}
+int shell_shortcut(const Scene *s,unsigned index){
+ if(index>=(unsigned)(s->height-80)/52)return -1;
+ for(unsigned i=0;i<registry_limit();i++){
+  int action=ACT_CALCULATOR+i;
+  if(!shell_pinned(s,action))continue;
+  if(!index)return action;
+  index--;
+ }
+ return -1;
+}
 Rect shell_panel(const Scene *s){int wide=s->shell_page==SHELL_TASKS||s->shell_page==SHELL_SWITCH;
  return (Rect){8,34,wide?584:312,wide?322:284};}
 /* Largest / free is a share, not the fraction of XMS in use. The
@@ -117,7 +128,7 @@ void shell_context(Scene *s,int id,int y){
  if(s->shell_page||s->drag||s->resize)return;
  s->title_id=0;
  if(id>=0)scene_focus(s,id);
- open_page(s,y>=s->height-32?SHELL_SWITCH:id>=2?SHELL_DESKTOP:SHELL_KUMA);
+ open_page(s,inside(shell_taskbar(s),0,y)?SHELL_SWITCH:id>=2?SHELL_DESKTOP:SHELL_KUMA);
 }
 /* The eight placement choices and two capture commands share hit boxes. */
 Rect desktop_choice(unsigned i){
@@ -287,6 +298,7 @@ static int toggle_pin(Scene *s){
  if(registry_at(i)){
   PackageEntry *p=registry_external(i-SHELL_APP_LIMIT);
   if(p)p->pinned^=1;else s->app_pins^=1u<<i;
+  scene_damage(s,(Rect){0,40,48,s->height-80});
   s->shell_selected=s->shell_top=0;scene_damage(s,shell_panel(s));return ACT_PIN_CHANGED;
  }
  return ACT_NOTICE_INPUT;
@@ -325,7 +337,7 @@ int shell_key(Scene *s,const GuiEvent *e){
   int k=upper(e->key),id=s->active;
   if(k=='W'){open_page(s,SHELL_SWITCH);return ACT_NOTICE_INPUT;}
   if(k>='1'&&k<='8')return workspace(s,(k-'1')%4,k>='5');
-  int action=k=='E'?ACT_EDITOR:k=='F'?ACT_FILES:k=='I'?ACT_IMAGE:
+  int action=k=='U'?ACT_TRANSFER:k=='E'?ACT_EDITOR:k=='F'?ACT_FILES:k=='I'?ACT_IMAGE:
              k=='C'?ACT_CALCULATOR:k=='Y'?ACT_CALENDAR:k=='P'?ACT_PACKAGES:0;
   if(action){open_page(s,SHELL_CLOSED);return action;}
   if(k=='Z'||k=='X'||k=='J'||k=='L'){
@@ -401,7 +413,7 @@ int shell_mouse(Scene *s,const GuiEvent *e,int down){
   return ACT_NOTICE_INPUT;
  }
  if(!down)return s->shell_page?ACT_NOTICE_INPUT:-1;
- if(inside((Rect){182,0,48,30},e->x,e->y)){
+ if(inside((Rect){182,shell_status_y(s),48,30},e->x,e->y)){
   open_page(s,s->shell_page==SHELL_TASKS?SHELL_CLOSED:SHELL_TASKS);
   s->shell_swallow=1;return ACT_NOTICE_INPUT;
  }
@@ -412,7 +424,7 @@ int shell_mouse(Scene *s,const GuiEvent *e,int down){
  if(inside(notice_button(s),e->x,e->y)){
   open_page(s,s->shell_page==SHELL_NOTICES?SHELL_CLOSED:SHELL_NOTICES);s->shell_swallow=1;return ACT_NOTICE_INPUT;
  }
- if(inside(shell_button(),e->x,e->y)){
+ if(inside(shell_button(s),e->x,e->y)){
   open_page(s,s->shell_page?SHELL_CLOSED:SHELL_KUMA);s->shell_swallow=1;return ACT_NOTICE_INPUT;
  }
  if(!s->shell_page)return -1;

@@ -267,20 +267,21 @@ static void draw_shell(void){
  }
 }
 static void draw_desktop_status(void){
+ int y=status_rect.y;
  unsigned hour=desktop_status.minutes/60%24,min=desktop_status.minutes%60;
  char clock[]={"00:00"};
  char suffix[2]={0};
  if(preferences.time){suffix[0]=hour>=12?'P':'A';hour=hour%12;if(!hour)hour=12;}
  two_digits(clock,hour);two_digits(clock+3,min);
  char slots[8];task_ratio(slots,desktop_slots,scene.slots);
- text(96,0,clock,color(7));text(136,0,suffix,color(7));
+ text(96,y,clock,color(7));text(136,y,suffix,color(7));
  char ime[5]="IME-";
  if((desktop_ime&3)==KG_IME_ROMAJI){ime[0]='R';ime[1]='O';ime[2]='M';}
  if((desktop_ime&3)==KG_IME_KANA){ime[0]='J';ime[1]='I';ime[2]='S';}
  if(desktop_ime==KG_IME_OFF){ime[0]='O';ime[1]='F';ime[2]='F';}
  if(desktop_ime&KG_IME_COMPOSING)ime[3]='*';
  else if(desktop_ime&KG_IME_CANDIDATES)ime[3]='+';
- text(148,0,ime,color(9));text(185,0,slots,color(7));
+ text(148,y,ime,color(9));text(185,y,slots,color(7));
  unsigned date=desktop_status.date,year=date>>16,month=date>>8&255,day=date&255;
  char label[16]="----/--/--";
  if(date){
@@ -292,21 +293,21 @@ static void draw_desktop_status(void){
    label[4]=label[7]=preferences.date?'/':'-';two_digits(label+5,month);two_digits(label+8,day);
   }
  }
- text(96,16,label,color(7));
+ text(96,y+16,label,color(7));
  if(desktop_status.free_kib!=~0u){
   two_digits(label,desktop_status.free_kib/1024);label[2]='M';label[3]=0;
-  text(184,16,desktop_status.free_kib<10240?label+1:label,color(9));
- }else text(184,16,"--",color(9));
- text(216,16,"Vol",color(9));
- if(desktop_status.volume==100)text(244,16,"100%",color(7));
+  text(184,y+16,desktop_status.free_kib<10240?label+1:label,color(9));
+ }else text(184,y+16,"--",color(9));
+ text(216,y+16,"Vol",color(9));
+ if(desktop_status.volume==100)text(244,y+16,"100%",color(7));
  else if(desktop_status.volume!=~0u){
   two_digits(label,desktop_status.volume);label[2]='%';label[3]=0;
-  text(244,16,desktop_status.volume<10?label+1:label,color(7));
- }else text(244,16,"--",color(7));
+  text(244,y+16,desktop_status.volume<10?label+1:label,color(7));
+ }else text(244,y+16,"--",color(7));
  for(unsigned i=0;i<2;i++){
   int x=228+i*26,fill=drive_lamps&(1u<<i)?tone(KG_GOLD):tone(KG_STEEL);
-  box(x+1,12,4,6,fill);box(x,13,6,4,fill);
-  text(x+7,0,i?"HD":"FD",color(i==layout_available?7:9));
+  box(x+1,y+12,4,6,fill);box(x,y+13,6,4,fill);
+  text(x+7,y,i?"HD":"FD",color(i==layout_available?7:9));
  }
 }
 static void update_status(const GuiEvent *event){
@@ -327,15 +328,16 @@ static void update_status(const GuiEvent *event){
    if(count!=drive_counts[i]){drive_counts[i]=count;drive_last[i]=event->ticks;lights|=1u<<i;}
    else if(((event->ticks-drive_last[i])&0xffffff)>=153600)lights&=~(1u<<i);
   }
-  if(lights!=drive_lamps){drive_lamps=lights;scene_damage(&scene,(Rect){224,0,52,18});}
+  if(lights!=drive_lamps){drive_lamps=lights;scene_damage(&scene,(Rect){224,status_rect.y,52,18});}
  }
  if(((event->ticks-desktop_clock_poll)&0xffffff)<307200)return;
  desktop_clock_poll=event->ticks;
  sample_memory();
 }
 static void bar_button(int x,int width,const char *label,int icon,int selected,int bottom){
- int y=bottom?(int)info.height-32:0;
- Rect r={x,y+3,width,26};
+ Rect bar=bottom?shell_taskbar(&scene):(Rect){0,status_rect.y,scene.width,32};
+ int y=bar.y+(bar.h-32)/2;
+ Rect r={x,bar.y+3,width,bar.h-6};
  if(!in_clip(r))return;
  unsigned hc=preferences.theme==KG_THEME_CONTRAST;
  u32 fill=hc?color(selected?7:0):tone(selected?KG_BLUE:KG_STEEL);
@@ -347,9 +349,9 @@ static void bar_button(int x,int width,const char *label,int icon,int selected,i
  text(x+(width-(int)k32_len(label)*8)/2,y+8,label,fg);clip=saved;
 }
 
-static void draw_top_bar(void){
-  box(0,0,info.width,32,preferences.theme==KG_THEME_CONTRAST?color(0):tone(KG_NIGHT));
-  Rect kuma=shell_button();bar_button(kuma.x,kuma.w,"Kuma",KG_ICON_BEAR,1,0);draw_desktop_status();
+static void draw_command_bar(void){
+  box(0,status_rect.y,info.width,32,preferences.theme==KG_THEME_CONTRAST?color(0):tone(KG_NIGHT));
+  Rect kuma=shell_button(&scene);bar_button(kuma.x,kuma.w,"Kuma",KG_ICON_BEAR,1,0);draw_desktop_status();
   int dos=dos_slots(&scene);
   for(int i=0;i<dos;i++){
    char label[]="DOS 1";label[4]+=i;
@@ -364,24 +366,26 @@ static void draw_top_bar(void){
   bar_button(b.x,b.w,badge,-1,!!unread,0);
 }
 static void draw_taskbar(void){
- if(clip.y+clip.h>(int)info.height-32){
- box(0,info.height-32,info.width,32,preferences.theme==KG_THEME_CONTRAST?color(0):tone(KG_NIGHT));
+ Rect bar=shell_taskbar(&scene);
+ if(!in_clip(bar))return;
+ int bottom=bar.y+bar.h;
+ box(0,bar.y,bar.w,bar.h,preferences.theme==KG_THEME_CONTRAST?color(0):tone(KG_NIGHT));
  unsigned residents;
  int resident=shell_resident(&scene,&residents);
  for(int i=0;i<2;i++){
   int active=scene.active==i&&scene.window[i].open&&!scene.window[i].hidden;
   int width=i?66:resident?82:136;
   bar_button(6+i*146,width,i?"System":"Welcome",i||resident?-1:KG_ICON_BEAR,active,1);
-  if(active)box(10+146*i,info.height-4,width-8,DESKTOP_ACTIVE_MARKER_HEIGHT,color(6));
+  if(active)box(10+146*i,bottom-4,width-8,DESKTOP_ACTIVE_MARKER_HEIGHT,color(6));
  }
  Rect tray=resident_button(&scene);
  if(resident&&in_clip(tray)){
   char count[4];unsigned digits=task_digits(count,residents);
   unsigned hc=preferences.theme==KG_THEME_CONTRAST;
-  Rect r={tray.x,tray.y+3,tray.w,26};
+  Rect r={tray.x,tray.y+3,tray.w,tray.h-6};
   if(hc)keycap(r,color(0),color(7));else pad(r,tone(KG_TEAL));
-  chrome_icon(tray.x+5,tray.y+8,window_icon(resident-2),16,color(7));
-  text(tray.x+36-4*digits,tray.y+8,count,color(7));
+  chrome_icon(tray.x+5,tray.y+(tray.h-16)/2,window_icon(resident-2),16,color(7));
+  text(tray.x+36-4*digits,tray.y+(tray.h-16)/2,count,color(7));
   if(shell_unread(&scene))box(tray.x+18,tray.y+4,6,6,hc?color(7):tone(KG_GOLD));
  }
  unsigned occupied=0;
@@ -389,7 +393,7 @@ static void draw_taskbar(void){
   if(scene.window[slot+2].open)occupied|=1u<<scene.task[slot].space_of;
  for(unsigned i=0;i<4;i++){
   bar_button(221+i*20,18,((const char*[]){"1","2","3","4"})[i],-1,scene.space==i,1);
-  if(occupied&(1u<<i))box(224+i*20,info.height-5,12,DESKTOP_ACTIVE_MARKER_HEIGHT,color(6));
+  if(occupied&(1u<<i))box(224+i*20,bottom-5,12,DESKTOP_ACTIVE_MARKER_HEIGHT,color(6));
  }
  int step=scene_task_step(&scene);
  for(int i=0;i<scene.slots;i++)if(scene.window[i+2].open&&scene.task[i].space_of==scene.space){
@@ -398,9 +402,9 @@ static void draw_taskbar(void){
   char label[8]="DOS ";task_digits(label+4,i+1);
   const char *name=scene.task[i].graphical?clients[i].title:label;
   int active=task_active(&scene,i);
-  if(!in_clip((Rect){300+task_position(&scene,i)*step,(int)info.height-32,step,32}))continue;
+  if(!in_clip((Rect){300+task_position(&scene,i)*step,bar.y,step,bar.h}))continue;
   if(step<=8){
-   box(300+task_position(&scene,i)*step,info.height-28,step,24,active?color(6):color(8));continue;
+   box(300+task_position(&scene,i)*step,bar.y+4,step,bar.h-8,active?color(6):color(8));continue;
   }
   char grouped[40],short_name[4];
   int icon=step>=104?(int)window_icon(i):-1;
@@ -408,7 +412,7 @@ static void draw_taskbar(void){
    task_digits(short_name,i+1);
    const char *digits=short_name;
    unsigned cols=(step-8)/8,len=k32_len(digits);
-   if(cols<len){box(300+task_position(&scene,i)*step,info.height-28,step-3,24,active?color(6):color(8));continue;}
+   if(cols<len){box(300+task_position(&scene,i)*step,bar.y+4,step-3,bar.h-8,active?color(6):color(8));continue;}
    unsigned n=kt_prefix(name,k32_len(name),cols-len);
    unsigned j=0;
    while(*digits)grouped[j++]=*digits++;
@@ -427,9 +431,8 @@ static void draw_taskbar(void){
   }
   int x=300+task_position(&scene,i)*step;
   bar_button(x,step-4,name,icon,active,1);
-  if(scene.above==i+2)box(x+2,info.height-29,step-8,3,tone(KG_GOLD));
+  if(scene.above==i+2)box(x+2,bar.y+3,step-8,3,tone(KG_GOLD));
   if(active)
-   box(x+4,info.height-5,step-12,DESKTOP_ACTIVE_MARKER_HEIGHT,color(6));
- }
+   box(x+4,bottom-5,step-12,DESKTOP_ACTIVE_MARKER_HEIGHT,color(6));
  }
 }

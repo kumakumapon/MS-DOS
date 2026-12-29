@@ -565,6 +565,37 @@ static void centers(void){
  for(unsigned i=0;i<12;i++)key(&s,264);
  assert(!shell_count(&s)&&!s.shell_selected&&!s.shell_top);
 }
+static void desktop_controls(int width,int height){
+ Scene s;scene_init(&s,width,height);
+ assert(!shell_status_y(&s)&&shell_taskbar(&s).y==height-32);
+ assert(shell_shortcut(&s,0)<0);
+ shell_search(&s);
+ assert(shell_key(&s,&(GuiEvent){.key=16})==ACT_PIN_CHANGED);
+ key(&s,27);
+ assert(shell_shortcut(&s,0)==ACT_CALCULATOR&&shell_shortcut(&s,1)<0);
+ GuiEvent tap={.type=GUI_BUTTON,.x=24,.y=65,.buttons=1};
+ assert(scene_event(&s,&tap)==ACT_CALCULATOR);
+ mouse(&s,GUI_BUTTON,24,65,0);
+ s.window[1].r.x=8;s.window[1].r.y=40;
+ assert(scene_event(&s,&tap)!=ACT_CALCULATOR&&s.active==1);
+ mouse(&s,GUI_BUTTON,24,65,0);
+ for(unsigned flag=0;flag<4;flag++){
+  s.task_top=flag&1;s.task_large=flag>>1;
+  Rect bar=shell_taskbar(&s);
+  assert(bar.h==(flag&2?40:32)&&bar.y==(flag&1?0:height-bar.h));
+  int y=shell_status_y(&s);
+  assert(y==(flag&1?height-32:0));
+  int edge=s.task_top?bar.h-2:bar.y+2;
+  tap_shell(&s,24,edge);assert(!s.active);
+  tap_shell(&s,160,edge);assert(s.active==1);
+  shell_context(&s,-1,edge);assert(s.shell_page==SHELL_SWITCH);key(&s,27);
+  tap_shell(&s,32,y+15);assert(s.shell_page==SHELL_KUMA);key(&s,27);
+  tap_shell(&s,200,y+15);assert(s.shell_page==SHELL_TASKS);key(&s,27);
+  tap_shell(&s,notice_button(&s).x+15,y+15);assert(s.shell_page==SHELL_NOTICES);key(&s,27);
+  assert(scene_event(&s,&(GuiEvent){.type=GUI_BUTTON,.x=width-40,.y=y+12,.buttons=1})==ACT_EXIT);
+  mouse(&s,GUI_BUTTON,width-40,y+12,0);
+ }
+}
 static void resident_tray(int width,int height){
  Scene s;scene_init(&s,width,height);
  unsigned count=999;
@@ -786,6 +817,7 @@ int main(void){
  external_catalog();process_tree();packages();
  memory_pressure();
  switcher(640,400);switcher(800,600);workspaces(640,400);workspaces(800,600);meter_samples();drag_layout(640,400);drag_layout(800,600);
+ desktop_controls(640,400);desktop_controls(800,600);
  resident_tray(640,400);resident_tray(800,600);
  many_tasks(640,400);many_tasks(800,600);task_manager();centers();
  registration();

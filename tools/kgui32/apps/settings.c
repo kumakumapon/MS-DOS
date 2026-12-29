@@ -7,7 +7,7 @@
 #include "../../k38632/sdk/libc.h"
 #include "ui-settings.h"
 
-enum {S_XMS=510,S_EMS,S_LESS,S_MORE,S_BUFFERS,S_FD98,S_CONFIG,S_AUTO,S_RELOAD,S_CLOSE,S_OK,S_CANCEL,S_PREFS,S_LANG,S_THEME,S_IME,S_APPLY,S_BACK,S_SIZE,S_OPTIONS,S_WALL,S_KEYS,S_SPEED,S_DATE,S_TIME,S_START,S_OPTIONS_BACK,S_SOLID,S_GRID,S_BMP};
+enum {S_XMS=510,S_EMS,S_LESS,S_MORE,S_BUFFERS,S_FD98,S_CONFIG,S_AUTO,S_RELOAD,S_CLOSE,S_OK,S_CANCEL,S_PREFS,S_LANG,S_THEME,S_IME,S_APPLY,S_BACK,S_SIZE,S_OPTIONS,S_WALL,S_KEYS,S_SPEED,S_DATE,S_TIME,S_START,S_OPTIONS_BACK,S_SOLID,S_GRID,S_BMP,S_TOP,S_TALL};
 typedef struct {u32 magic,version,frames,saved,error,xms,ems,files,buffers,fd98,dirty,ready,control;} SettingsStats;
 volatile SettingsStats stats __attribute__((section(".data.gui_stats")))={.magic=0x3253474b,.version=1};
 typedef struct {char data[K32_FS_BOOT_LIMIT];unsigned n,hash;int error;} BootFile;
@@ -27,7 +27,7 @@ static unsigned digest(const char *data,unsigned n){
 static int preferences_dirty(void){
  return next_prefs.language!=prefs.language||next_prefs.theme!=prefs.theme||next_prefs.ime!=prefs.ime||next_prefs.large!=prefs.large||
   next_prefs.wallpaper!=prefs.wallpaper||next_prefs.keyboard!=prefs.keyboard||next_prefs.mouse!=prefs.mouse||
-  next_prefs.date!=prefs.date||next_prefs.time!=prefs.time||next_prefs.startup!=prefs.startup;
+  next_prefs.date!=prefs.date||next_prefs.time!=prefs.time||next_prefs.startup!=prefs.startup||next_prefs.taskbar!=prefs.taskbar;
 }
 static unsigned modified(void){
  return ((next.xms!=old.xms||next.ems!=old.ems||next.files!=old.files||next.buffers!=old.buffers)?1:0)|
@@ -120,9 +120,12 @@ static void draw_preferences(unsigned w){
  const KwNode input[]={
   OPTION(S_SIZE,KW_SWITCH+next_prefs.large,next_prefs.large?"Text: Large":"Text: Standard"),
   OPTION(S_IME,KW_SECONDARY,next_prefs.ime==KI_ROMAJI?"Input: Romaji":next_prefs.ime==KI_KANA?"Input: JIS kana":"Input: IME off")};
+ const KwNode bar[]={
+  OPTION(S_TOP,KW_SECONDARY,next_prefs.taskbar&KG_BAR_TOP?"Taskbar: Top":"Taskbar: Bottom"),
+  OPTION(S_TALL,KW_SECONDARY,next_prefs.taskbar&KG_BAR_LARGE?"Bar size: Large":"Bar size: Normal")};
  const KwNode actions[]={APPLY,CONTROL(S_BACK,KW_SECONDARY,"Boot settings",0)};
  const KwNode rows[]={KW_GRID(2,0,display),KW_GRID(2,0,input),KW_GRID(2,0,actions),
-  CONTROL(S_OPTIONS,KW_SECONDARY,"Desktop and startup",0)};
+  CONTROL(S_OPTIONS,KW_SECONDARY,"Desktop and startup",0),KW_GRID(2,0,bar)};
  const KwNode root=KW_GRID(1,0,rows);
  preferences_layout(w,&root,"Desktop preferences");
 }
@@ -131,6 +134,8 @@ static void preference_command(unsigned cmd){
  if(cmd==S_THEME&&!prefs_error)next_prefs.theme=(next_prefs.theme+1)%3;
  if(cmd==S_SIZE&&!prefs_error)next_prefs.large^=1;
  if(cmd==S_IME&&!prefs_error)next_prefs.ime=(next_prefs.ime+1)%3;
+ if(cmd==S_TOP&&!prefs_error)next_prefs.taskbar^=KG_BAR_TOP;
+ if(cmd==S_TALL&&!prefs_error)next_prefs.taskbar^=KG_BAR_LARGE;
  if(cmd==S_OPTIONS){page=2;controls.focus=next_prefs.wallpaper==KG_WALL_BMP?S_BMP:next_prefs.wallpaper==KG_WALL_GRID?S_GRID:next_prefs.wallpaper?S_SOLID:S_WALL;return;}
  if(cmd==S_OPTIONS_BACK){page=1;controls.focus=S_OPTIONS;return;}
  if((cmd==S_WALL||cmd==S_SOLID||cmd==S_GRID||cmd==S_BMP)&&!prefs_error)

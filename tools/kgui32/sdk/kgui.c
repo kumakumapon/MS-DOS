@@ -184,6 +184,14 @@ int kg_subscribe(unsigned flags){input_flags=flags;unsigned basic=flags|KG_INPUT
 unsigned kg_width(void){return draw_v2?draw_width:width;}
 unsigned kg_height(void){return draw_v2?draw_height:height;}
 
+int kg_link_packet(void *data,int reply){
+ request.height=KG_FILE_LINK;request.count=1024;
+ if(reply)kg_transport_copy(request.draw,data,1024);
+ int e=call(reply?KG_CLIP_SET:KG_CLIP_GET);
+ request.height=height;
+ if(!reply&&e==1024)kg_transport_copy(data,request.draw,1024);
+ return e;
+}
 int kg_clip_set(const char *s,unsigned n){if(n>1024)return -22;for(unsigned i=0;i<n;i++)((char *)request.draw)[i]=s[i];request.count=n;return call(KG_CLIP_SET);}
 int kg_clip_get(char *s,unsigned n){if(n>1024)n=1024;request.count=n;int e=call(KG_CLIP_GET);if(e>0)for(int i=0;i<e;i++)s[i]=((char *)request.draw)[i];return e;}
 int kg_note_document(const char *path,unsigned volume,unsigned bitmap){

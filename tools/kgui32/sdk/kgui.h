@@ -45,6 +45,7 @@ int kg_note_move(const char *,const char *);
 int kg_recent_volume(const char *);
 int kg_clip_image_copy(const u16 *,unsigned,unsigned);
 int kg_clip_image_paste(u16 *,unsigned,unsigned *,unsigned *);
+int kg_link_packet(void *,int);
 int kg_clip_set(const char *,unsigned);
 int kg_clip_get(char *,unsigned);
 int kg_cancel_close(void);

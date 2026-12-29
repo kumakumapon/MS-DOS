@@ -19,11 +19,21 @@ void shell_restore_settings(Scene *s,unsigned data){
  }
 }
 
+/* Use the existing eight-pixel margins for larger task buttons. The
+ * command strip stays 32 pixels and switches sides with the taskbar. */
+int shell_status_y(const Scene *s){return s->task_top?s->height-32:0;}
+Rect shell_taskbar(const Scene *s){
+ int h=s->task_large?40:32;
+ return (Rect){0,s->task_top?0:s->height-h,s->width,h};
+}
 Rect notice_button(const Scene *s){
  int compact=s->width==640&&dos_slots(s)==4;
- return (Rect){compact?s->width-128:280,2,44,28};
+ return (Rect){compact?s->width-128:280,shell_status_y(s)+2,44,28};
 }
-Rect resident_button(const Scene *s){return (Rect){92,s->height-32,52,32};}
+Rect resident_button(const Scene *s){
+ Rect bar=shell_taskbar(s);
+ return (Rect){92,bar.y,52,bar.h};
+}
 /* Minimized roots remain resident, even on another workspace. Purely
  * switching desktops must not register every other window as minimized. */
 int shell_resident(const Scene *s,unsigned *count){

@@ -189,7 +189,9 @@ static int draw(void){
  if(details)files_properties(&entries[matches[list.selected]]);
  diagnostics();int e=kg_present();if(!e)files_stats.frames++;return e;
 }
+#include "files-link.inc"
 int main(int argc,char **argv){
+ if(argc==2&&k32_len(argv[1])==5&&contains(argv[1],"/LINK"))return files_link();
  controls.focus=FILTER;
  kg_menu(app_menu,sizeof app_menu/sizeof *app_menu);
  static const KmSection groups[]={{"File",0,4},{"Tools",4,4}};

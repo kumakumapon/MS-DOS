@@ -91,8 +91,8 @@ volatile struct {
  u32 generation[2],token[2],revision[2],events[2],dropped[2];
  /* Optional trailer for an explicit webnp2 text exchange. The public
   * v1 prefix is still 84 bytes. The guest never uses host-supplied pointers. */
- u32 text_tag,text_pages,text_length;
-} kg_producer={.signature={'K','G','C','L','N','T','0','1'},.version=1,.size=84,.text_tag=0x3154584b};
+ u32 text_tag,text_pages,text_length,file_link;
+} kg_producer={.signature={'K','G','C','L','N','T','0','1'},.version=1,.size=84,.text_tag=0x3154584b,.file_link=KG_FILE_LINK};
 _Static_assert(__builtin_offsetof(__typeof__(kg_producer),text_tag)==84,"KGCLNT01 prefix");
 /* Keep the original 84-byte discovery record intact; metrics are additive. */
 volatile struct {char signature[8];u32 version,size,owner,request_bytes,reply_bytes,status_requests,status_bytes,uploads,upload_bytes;} kg_transfer={.signature={'K','G','X','F','E','R','0','1'},.version=1,.size=sizeof kg_transfer};
@@ -223,8 +223,16 @@ void kg_dispatch(void){
    notices[(notice_head+notice_count++)%sizeof notices]=r->count;
   }
   if(r->operation==KG_PREFERENCES_CHANGED)kg_preferences_revision=(kg_preferences_revision+1)&0x7fffffffu;
-  if(r->operation==KG_CLIP_SET){mem_copy(arena,clipboard(),self,(unsigned)r->draw,r->count);kg_producer.text_length=r->count;}
-  if(r->operation==KG_CLIP_GET){unsigned n=kg_producer.text_length;if(n>r->count)n=r->count;mem_copy(self,(unsigned)r->draw,arena,clipboard(),n);p.result=n;}
+  if(r->operation==KG_CLIP_SET){
+   unsigned link=r->height==KG_FILE_LINK;
+   mem_copy(arena,clipboard()+(link?2048:0),self,(unsigned)r->draw,r->count);
+   if(!link)kg_producer.text_length=r->count;
+  }
+  if(r->operation==KG_CLIP_GET){
+   unsigned link=r->height==KG_FILE_LINK,n=link?1024:kg_producer.text_length;
+   if(n>r->count)n=r->count;
+   mem_copy(self,(unsigned)r->draw,arena,clipboard()+(link?1024:0),n);p.result=n;
+  }
   if(r->operation==KG_FRAME){r->width=client.width;r->height=client.height;for(unsigned i=0;i<32;i++)r->title[i]=client.title[i];}
   if(kg_surface_operation(r->operation)){
    KgSurface *s=kg_client_surface(&client,r);
