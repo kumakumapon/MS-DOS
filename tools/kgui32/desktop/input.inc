@@ -64,7 +64,7 @@ static void child_mouse(ChildWindow *w,const GuiEvent *e){
  * pointer. A modal also blocks gestures aimed at its owner. */
 static void gesture_at(const GuiEvent *e,unsigned type){
  if(scene.shell_page||scene.drag||scene.resize||capture)return;
- if(e->y<32||e->y>=info.height-32){
+ if(e->y<32||e->y>=info.height-32||point_in(shell_taskbar(&scene),e->x,e->y)){
   if(type==KG_CONTEXT)shell_context(&scene,-1,e->y);
   return;
  }
@@ -142,7 +142,7 @@ static int handle_child_event(const GuiEvent *e){
  if(popup&&!point_in(popup->bounds,x,y)){
   dismiss_child(popup);child_swallow=1;child_pointer_update(e);return 1;
  }
- if(y<32||y>=scene.height-32)return 0;
+ if(y<32||y>=scene.height-32||point_in(shell_taskbar(&scene),x,y))return 0;
  for(int z=scene.slots+1;z>=0;z--){
   int n=scene.order[z];GuiWindow *root=&scene.window[n];
   if(!root->open||root->hidden)continue;

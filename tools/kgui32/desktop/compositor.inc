@@ -83,8 +83,9 @@ static void compose(void){
   for(int y=(clip.y+31)&~31;y<clip.y+clip.h;y+=32)box(clip.x,y,clip.w,1,line);
   for(int x=(clip.x+31)&~31;x<clip.x+clip.w;x+=32)box(x,clip.y,1,clip.h,line);
  }
- if(clip.y<32)draw_top_bar();
+ desktop_shortcuts();
  compose_windows();
+ if(in_clip((Rect){0,status_rect.y,scene.width,32}))draw_command_bar();
  draw_taskbar();
  if(scene.preview.w){
   Rect r=scene.preview;

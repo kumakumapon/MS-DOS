@@ -54,7 +54,7 @@ $(BUILD)/driver.elf: $(BUILD)/image-clipboard.native.o $(BUILD)/video-policy.o $
 	$(CC) $(NATIVE) -nostdlib -no-pie -Wl,--build-id=none,--gc-sections,-T,driver.ld,-Map,$(BUILD)/driver.map $(filter %.o,$^) -o $@
 $(BUILD)/KGUILDR.EXE: $(BUILD)/driver.elf ../mz/build.py
 	python3 ../mz/build.py --desktop-app 'KGUI32 native loader' $< $@
-$(BUILD)/desktop.o: desktop.c $(wildcard desktop/*.inc) desktop/policy.h gui.h chrome.h desktop-palette.h ../desktop-style.h Makefile | $(BUILD)
+$(BUILD)/desktop.o: desktop.c $(wildcard desktop/*.inc) desktop/policy.h gui.h scene.h shell-ui.h sdk/preferences.h chrome.h desktop-palette.h ../desktop-style.h Makefile | $(BUILD)
 	$(CC) $(CFLAGS) -fstack-usage -m32 -I$(K32)/sdk -c $< -o $@
 $(BUILD)/gallery.o: gallery.c gallery.h ../desktop-style.h $(BUILD)/ui-gallery.h Makefile | $(BUILD)
 	$(CC) $(CFLAGS) -m32 -c $< -o $@
@@ -160,6 +160,7 @@ $(BUILD)/widgets.o: sdk/widgets.c sdk/widgets.h ../desktop-style.h Makefile | $(
 	$(CC) $(CFLAGS) -m32 -c $< -o $@
 $(BUILD)/widgets-draw.o: sdk/widgets-draw.c sdk/widgets.h sdk/kgui.h ../desktop-style.h Makefile | $(BUILD)
 	$(CC) $(CFLAGS) -m32 -c $< -o $@
+$(BUILD)/files.app.o: apps/files-link.inc
 $(BUILD)/files.elf: $(BUILD)/files.app.o $(BUILD)/files-manager.app.o $(BUILD)/bitmap.o $(BUILD)/io.sdk.o $(BUILD)/libc.sdk.o $(BUILD)/fs.sdk.o $(BUILD)/widgets.o $(BUILD)/widgets-draw.o $(BUILD)/sdk.o $(BUILD)/crt.o $(K32)/sdk/app.ld
 	$(LINK_CLIENT) $(filter %.o,$^) -o $@
 $(BUILD)/KGFILES.EXE: $(BUILD)/files.elf $(K32)/package.py
@@ -369,11 +370,15 @@ $(BUILD)/test-settings: test-settings.c $(K32)/boot-settings.c $(K32)/boot-setti
 test: settings-test
 $(BUILD)/test-wallpaper: test-wallpaper.c desktop/state-policy.h desktop/wallpaper.inc sdk/bitmap.c sdk/bitmap.h sdk/preferences.h | $(BUILD)
 	$(CC) -Wall -Wextra -Werror -fsanitize=address,undefined test-wallpaper.c sdk/bitmap.c -o $@
-settings-test: $(BUILD)/test-settings $(BUILD)/test-wallpaper
+$(BUILD)/test-preferences: test-preferences.c sdk/preferences.c sdk/preferences.h | $(BUILD)
+	$(CC) -DK32_EXTENDED_SDK_H -Wall -Wextra -Werror test-preferences.c sdk/preferences.c -o $@
+settings-test: $(BUILD)/test-settings $(BUILD)/test-wallpaper $(BUILD)/test-preferences
+	$(BUILD)/test-preferences
 	$(BUILD)/test-settings
 	$(BUILD)/test-wallpaper
 .PHONY: settings-test
 
+$(BUILD)/settings.app.o $(BUILD)/editor.app.o $(BUILD)/words.app.o: sdk/preferences.h
 $(BUILD)/preferences.o: sdk/preferences.c sdk/preferences.h Makefile | $(BUILD)
 	$(CC) $(CFLAGS) -m32 -c $< -o $@
 $(BUILD)/desktop.elf: $(BUILD)/io.sdk.o $(BUILD)/preferences.o $(BUILD)/bitmap.o

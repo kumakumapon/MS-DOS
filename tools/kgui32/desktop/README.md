@@ -1,10 +1,24 @@
 # Desktop implementation
 
-The ! counter in the top bar opens the latest 12 notifications for this
+The ! counter next to the status display opens the latest 12 notifications for this
 session. Ctrl+Shift+K then N opens the same list. A dot marks an unread
 entry. Tap the row or press Enter to mark it read. Use Delete or D to
 remove the selected entry. Closing a toast does not clear its history.
 See [application registration](../APP-REGISTRY.md) for Kuma → Manage.
+
+### Taskbar and desktop shortcuts
+
+Settings can swap the taskbar and command strip and increase the taskbar
+height from 32 to 40 pixels. The larger buttons use the existing window
+margin. Hit testing, repaint bounds, tray and long presses use the same
+bar geometry. KGUIPREF.DAT v4 appends one little-endian word at offset 48
+with bit 0 for top placement and bit 1 for taller buttons. Defaults still
+write v3. Readers also accept v1 and v2.
+
+The first column of the desktop shows six pinned applications on PEGC or
+ten on Cirrus, in catalog order. A window covering a shortcut receives
+the tap. Ctrl+K still shows all pins first. Uninstalling a package or
+removing a pin refreshes the shortcut column.
 
 ### Background applications
 

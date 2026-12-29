@@ -49,12 +49,15 @@ static unsigned pins_available;
 static GuiStatus desktop_status;
 static unsigned desktop_slots,desktop_ime,input_pending,input_sample;
 static KgPreferences preferences;
-static const Rect status_rect={96,0,180,32};
+static Rect status_rect;
 static void invalidate_canvases(void);
 static void *desktop_alloc(unsigned);
 #include "desktop/wallpaper.inc"
 static unsigned wall_evicted;
 static void apply_preferences(void){
+ scene.task_top=preferences.taskbar&KG_BAR_TOP;
+ scene.task_large=!!(preferences.taskbar&KG_BAR_LARGE);
+ status_rect=(Rect){96,shell_status_y(&scene),180,32};
  load_wallpaper();
  invalidate_canvases();
  ku_language=preferences.language;
@@ -389,7 +392,7 @@ static void refresh(void){
   }
   if(v->generation!=views[id].generation||v->state!=views[id].state){
    if(scene.shell_page==SHELL_TASKS)scene_damage(&scene,shell_panel(&scene));
-   scene_damage(&scene,(Rect){300,(int)info.height-32,(int)info.width-300,32});
+   scene_damage(&scene,shell_taskbar(&scene));
   }
   if(v->owned&&!v->kind&&v->generation!=views[id].generation)restore_app_layout(id,v->program);
   if(v->kind||!v->owned||(id>=4&&!tasks[id&~1u].terminal_pair)){tasks[id].terminal_valid=0;}
@@ -435,7 +438,7 @@ static void refresh(void){
    }
   }
   if(group!=scene.task[i].task_group){
-   scene.task[i].task_group=group;scene_damage(&scene,(Rect){300,(int)info.height-32,(int)info.width-300,32});
+   scene.task[i].task_group=group;scene_damage(&scene,shell_taskbar(&scene));
   }
  }
  terminal_report();
@@ -510,7 +513,7 @@ static void refresh_graphical(unsigned id){
  }
  unsigned yes=views[id].owned&&views[id].kind==1&&client_io.generation==views[id].generation&&client_io.revision;
  if(scene.task[id].graphical!=(int)yes)
-  scene_damage(&scene,(Rect){0,(int)info.height-32,(int)info.width,32});
+  scene_damage(&scene,shell_taskbar(&scene));
  scene.task[id].graphical=yes;scene.task[id].menu=yes&&client_io.token&&(client_io.event.control&KG_INPUT_MENU);
  if(yes&&client_io.token&&(clients[id].token!=client_io.token||clients[id].generation!=client_io.generation)){
   tasks[id].title[0]=tasks[id].session_path[0]=tasks[id].snapshot=0;

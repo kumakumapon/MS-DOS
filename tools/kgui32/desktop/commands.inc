@@ -298,6 +298,7 @@ static void manage_packages(int apply){
   scene.preferred[i]=0;dirty=1;
  }
  if(dirty)save_pins();
+ scene_damage(&scene,(Rect){0,40,48,scene.height-80});
  unsigned count=0;
  for(unsigned i=0;i<scene.history.recent_apps;i++){
   unsigned slot=scene.history.app_recent[i];
@@ -355,6 +356,7 @@ static void action(int act){
  if(act==ACT_OPEN_WITH){
   open_using(&scene.pending_document,shell_app(scene.pending_action));return;
  }
+ if(act==ACT_TRANSFER){launch_app(ACT_FILES,"KGFILES.EXE /LINK");return;}
  if(act==ACT_OPEN_RECENT){launch_recent();return;}
  if(act>=ACT_CALCULATOR){launch_app(act,0);return;}
  if(act==ACT_START||act==ACT_STOP){

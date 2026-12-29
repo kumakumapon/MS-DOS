@@ -41,6 +41,9 @@ typedef struct {
 /* The fixed public struct stays 3144 bytes. Status has no draw payload;
  * replies need the event/draw tail only for poll and clipboard reads. */
 #define KG_REQUEST_HEADER 72u
+/* Separate 1 KiB input and output buffers in the text clipboard page.
+ * Explicitly tagged requests only. Legacy clients retain the first KiB. */
+#define KG_FILE_LINK 0x314c464bu
 #define KG_CLIP_IMAGE_SIDE 128u
 #define KG_CLIP_IMAGE_BYTES (2u*KG_CLIP_IMAGE_SIDE*KG_CLIP_IMAGE_SIDE)
 _Static_assert(__builtin_offsetof(KgRequest,draw)==KG_REQUEST_HEADER,"compact request header preserves draw offset");

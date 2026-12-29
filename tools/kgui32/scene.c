@@ -219,18 +219,18 @@ void scene_focus(Scene *s,int id){
  GuiWindow *old=&s->window[s->active];
  if(old->open&&!old->hidden)scene_damage(s,covered(old));
  raise_window(s,id);s->window[id].open=1;s->window[id].hidden=0;scene_damage(s,covered(&s->window[id]));
- scene_damage(s,(Rect){0,s->height-32,s->width,32});
+ scene_damage(s,shell_taskbar(s));
 }
 static void next_visible(Scene *s){
  s->terminal_focus=s->launcher_focus=0;
- scene_damage(s,(Rect){0,s->height-32,s->width,32});
+ scene_damage(s,shell_taskbar(s));
  for(int n=s->slots+1;n>=0;n--){int id=s->order[n];if(s->window[id].open&&!s->window[id].hidden){s->active=id;scene_damage(s,covered(&s->window[id]));return;}}
  s->active=0;
 }
 void scene_close(Scene *s,int id){
  GuiWindow *w=&s->window[id];
  if(s->above==id)s->above=0;
- if(id>=2&&(w->hidden&1))scene_damage(s,(Rect){0,s->height-32,s->width,32});
+ if(id>=2&&(w->hidden&1))scene_damage(s,shell_taskbar(s));
  w->open=0;scene_damage(s,covered(w));if(s->active==id)next_visible(s);
 }
 static int terminal_scroll(Scene *s,int button){
@@ -431,13 +431,14 @@ int scene_event(Scene *s,const GuiEvent *e){
   scene_notice_set(s,GN_NONE);s->notice_click=1;return ACT_NOTICE_INPUT;
  }
  if(!down)return ACT_NONE;
+ int status=shell_status_y(s);
  int exit_width=notice_button(s).x==280?120:72;
- if(inside((Rect){s->width-exit_width-8,3,exit_width,26},s->mx,s->my))return ACT_EXIT;
+ if(inside((Rect){s->width-exit_width-8,status+3,exit_width,26},s->mx,s->my))return ACT_EXIT;
  int dos=dos_slots(s);
- for(int i=0;i<dos;i++)if(inside((Rect){s->width-(dos==2?312:360)+i*(dos==2?92:56),3,dos==2?84:52,28},s->mx,s->my)){
+ for(int i=0;i<dos;i++)if(inside((Rect){s->width-(dos==2?312:360)+i*(dos==2?92:56),status+3,dos==2?84:52,28},s->mx,s->my)){
   s->slot=i;scene_focus(s,i+2);return ACT_NEW;
  }
- if(s->my>=s->height-32){
+ if(inside(shell_taskbar(s),s->mx,s->my)){
   if(s->mx<146)scene_focus(s,0);else if(s->mx<220)scene_focus(s,1);
   else if(s->mx<300)scene_space(s,(s->mx-220)/20,0);
   else {
@@ -545,8 +546,15 @@ int scene_event(Scene *s,const GuiEvent *e){
    }
    if(inside((Rect){x,y+184,224,36},s->mx,s->my))return ACT_SETTINGS;
   }
-  /* Client content consumes the hit, including blank areas over a built-in. */
-  break;
+  /* A window always owns its hit, even when a shortcut lies behind it. */
+  return ACT_NONE;
+ }
+ if(s->mx<48&&s->my>=44){
+  unsigned index=(s->my-44)/52;
+  if(inside(shortcut_button(index),s->mx,s->my)){
+   int act=shell_shortcut(s,index);
+   if(act>=0)return act;
+  }
  }
  return ACT_NONE;
 }
