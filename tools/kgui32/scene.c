@@ -227,7 +227,12 @@ static void next_visible(Scene *s){
  for(int n=s->slots+1;n>=0;n--){int id=s->order[n];if(s->window[id].open&&!s->window[id].hidden){s->active=id;scene_damage(s,covered(&s->window[id]));return;}}
  s->active=0;
 }
-void scene_close(Scene *s,int id){GuiWindow *w=&s->window[id];if(s->above==id)s->above=0;w->open=0;scene_damage(s,covered(w));if(s->active==id)next_visible(s);}
+void scene_close(Scene *s,int id){
+ GuiWindow *w=&s->window[id];
+ if(s->above==id)s->above=0;
+ if(id>=2&&(w->hidden&1))scene_damage(s,(Rect){0,s->height-32,s->width,32});
+ w->open=0;scene_damage(s,covered(w));if(s->active==id)next_visible(s);
+}
 static int terminal_scroll(Scene *s,int button){
  int id=s->slot;
  if(button==0)s->task[id].scroll_x=clamp(s->task[id].scroll_x-8,0,79);

@@ -125,7 +125,19 @@ static int window_request(unsigned owner,const KgV2Header *r,unsigned bytes){
   return launch_document(&doc);
  }
  if(r->op==KG_WINDOW_TITLE){
-  if(bytes!=32||r->window||r->value||kt_cstr((const char *)data,32)<1)return -22;
+  if((bytes!=32&&bytes!=32+KG_RECENT_PATH)||r->window||r->value||kt_cstr((const char *)data,32)<1)return -22;
+  char *path=tasks[owner].session_path;
+  if(bytes==32)path[0]=0;
+  else {
+   ShellDocument d={.bitmap=equal(views[owner].program,"KGIMAGE.EXE")};
+   kg_transport_copy(d.path,data+32,KG_RECENT_PATH);
+   if((!d.bitmap&&!equal(views[owner].program,"KGEDIT.EXE"))||!shell_valid_document(&d))return -22;
+   kg_transport_copy(path,d.path,KG_RECENT_PATH);
+  }
+  /* A successful Save As during close negotiation changes the snapshot.
+   * The snapshot itself is committed only if every client agrees to exit. */
+  if(exit_pending&&tasks[owner].snapshot)
+   kg_transport_copy(exit_layout.windows[tasks[owner].snapshot-1].path,path,KG_RECENT_PATH);
   kg_transport_copy(tasks[owner].title,data,32);
   scene_window_damage(&scene,owner+2,scene.window[owner+2].r);
   return 0;

@@ -4,8 +4,10 @@
 
 #define KG_PREFERENCES_FILE "KGUIPREF.DAT"
 
+#define KG_WALL_FILE "WALL.BMP"
+
 enum { KG_THEME_CLASSIC, KG_THEME_CONTRAST, KG_THEME_DARK };
-enum { KG_WALL_GRADIENT, KG_WALL_SOLID, KG_WALL_GRID, KG_WALL_COUNT };
+enum { KG_WALL_GRADIENT, KG_WALL_SOLID, KG_WALL_GRID, KG_WALL_BMP, KG_WALL_COUNT };
 enum { KG_APP_WELCOME, KG_APP_FILES, KG_APP_EDITOR, KG_APP_CLOCK, KG_APP_CALENDAR, KG_APP_IMAGES, KG_APP_SESSION, KG_APP_COUNT };
 typedef struct { unsigned language,theme,ime,large,wallpaper,keyboard,mouse,date,time,startup; } KgPreferences;
 

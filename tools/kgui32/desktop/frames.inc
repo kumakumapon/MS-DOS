@@ -34,7 +34,7 @@ static void append_children(unsigned owner){
 }
 
 static void window(int id){
- GuiWindow *w=&scene.window[id];if(!w->open||w->hidden)return;
+ GuiWindow *w=&scene.window[id];if(!w->open||(w->hidden&&!sampling_window))return;
  int x=w->r.x,y=w->r.y,width=w->r.w,height=w->r.h;
  if(x+width+6<=clip.x||x>=clip.x+clip.w||y+height+6<=clip.y||y>=clip.y+clip.h)return;
  const KgChromeTheme *t=&kg_chrome_themes[preferences.theme];
@@ -63,7 +63,12 @@ static void window(int id){
   Rect saved=clip;
   int title_right=x+width-126;
   if(clip.x+clip.w>title_right)clip.w=title_right>clip.x?title_right-clip.x:0;
-  ui_label(x+72,y+9,scene.task[id-2].graphical?(tasks[id-2].title[0]?tasks[id-2].title:clients[id-2].title):views[id-2].program,style_color(scene.active==id?t->active_ink:t->idle_ink));
+  int left=x+72;
+  if(width>=288){
+   if(in_clip((Rect){left,y+7,16,16}))chrome_icon(left,y+7,window_icon(id-2),16,style_color(scene.active==id?t->active_ink:t->idle_ink));
+   left+=22;
+  }
+  ui_label(left,y+9,scene.task[id-2].graphical?(tasks[id-2].title[0]?tasks[id-2].title:clients[id-2].title):views[id-2].program,style_color(scene.active==id?t->active_ink:t->idle_ink));
   clip=saved;
   chrome_control((Rect){x+width-120,y+2,32,26},KG_ICON_TILE);
   chrome_control((Rect){x+width-84,y+2,32,26},scene.task[id-2].placement==1?KG_ICON_RESTORE:KG_ICON_MAXIMIZE);

@@ -30,6 +30,7 @@ int kg_round_rect(int x,int y,int width,int height,unsigned radius,u32 color);
 int kg_gradient(int x,int y,int width,int height,u32 top,u32 bottom);
 int kg_document_window(const char *path,unsigned volume,unsigned bitmap);
 int kg_window_title(const char *title);
+int kg_window_file_title(const char *title,const char *work_path);
 int kg_date(unsigned *,unsigned *,unsigned *);
 int kg_capabilities(void);
 int kg_preferences_changed(void);

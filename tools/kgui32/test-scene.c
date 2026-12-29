@@ -274,7 +274,7 @@ static void shell_and_layout(void){
  assert(layout_restore(&layout,&pegc,3,"KGCALC.EXE"));
  assert(pegc.window[3].r.x==232&&pegc.window[3].r.y==80);
  assert(!layout_restore(&layout,&pegc,2,"KGCLOCK.EXE"));
- assert(sizeof layout==624);
+ assert(layout_size(&layout)==624&&LAYOUT_PREFIX==624);
  layout.version=1;
  assert(layout_validate(&layout)&&layout.version==2);
  s.task[0].space_of=1;
@@ -294,6 +294,26 @@ static void shell_and_layout(void){
  assert(layout_validate(&layout)&&!layout_restore(&layout,&pegc,3,"KGCALC.EXE"));
  layout.version=99;
  assert(!layout_validate(&layout)&&!layout.panes);
+ layout.session=SESSION_MAGIC;layout.count=1;
+ layout_capture_app(&layout.windows[0].app,&s,2,"KGEDIT.EXE");
+ assert(layout_size(&layout)==624&&layout_valid_session(&layout));
+ strcpy(layout.windows[0].path,"DOCS\\TEXT.TXT");
+ assert(layout_size(&layout)==sizeof layout&&layout_valid_session(&layout));
+ layout.windows[0].path[0]=0;
+ layout.count=2;
+ s.task[0].space_of=3;
+ place_window(&s,2,2);
+ layout_capture_app(&layout.windows[1].app,&s,2,"KGEDIT.EXE");
+ assert(layout_size(&layout)==sizeof layout&&layout_valid_session(&layout));
+ layout_apply_app(&layout.windows[0].app,&pegc,2);
+ layout_apply_app(&layout.windows[1].app,&pegc,3);
+ assert(pegc.task[0].space_of==1&&pegc.task[0].placement==0);
+ assert(pegc.task[1].space_of==3&&pegc.task[1].placement==2);
+ strcpy(layout.windows[1].path,"..\\BAD.TXT");assert(!layout_valid_session(&layout));
+ strcpy(layout.windows[1].path,"OTHER.BMP");assert(!layout_valid_session(&layout));
+ strcpy(layout.windows[1].path,"OTHER.TXT");assert(layout_valid_session(&layout));
+ layout.windows[1].app.mode=64;assert(!layout_valid_session(&layout));
+ layout.windows[1].app.mode=1;layout.count=LAYOUT_APPS+1;assert(!layout_valid_session(&layout));
 }
 static void document_history(void){
  Scene s;scene_init(&s,640,400);s.shell_page=SHELL_RECENT;
@@ -545,6 +565,55 @@ static void centers(void){
  for(unsigned i=0;i<12;i++)key(&s,264);
  assert(!shell_count(&s)&&!s.shell_selected&&!s.shell_top);
 }
+static void resident_tray(int width,int height){
+ Scene s;scene_init(&s,width,height);
+ unsigned count=999;
+ assert(!shell_resident(&s,&count)&&!count);
+ scene_focus(&s,2);s.task[0].graphical=1;
+ scene_space(&s,3,0);
+ assert(!shell_resident(&s,&count)&&!count); /* D1 is hidden, not minimized */
+ scene_focus(&s,3);s.task[1].graphical=1;
+ Rect b=scene_title_control(s.window[3].r,0);
+ tap_shell(&s,b.x+12,b.y+10);
+ assert(shell_resident(&s,&count)==3&&count==1);
+ scene_space(&s,0,0);
+ b=scene_title_control(s.window[2].r,0);tap_shell(&s,b.x+12,b.y+10);
+ assert(shell_resident(&s,&count)==2&&count==2);
+ shell_notice(&s,GN_SAVED);
+ tap_shell(&s,120,height-16);
+ assert(s.active==2&&!s.space&&!s.window[2].hidden&&shell_unread(&s)==1);
+ assert(shell_resident(&s,&count)==3&&count==1);
+ tap_shell(&s,120,height-16);
+ assert(s.active==3&&s.space==3&&!s.window[3].hidden&&!shell_resident(&s,0));
+ tap_shell(&s,120,height-16);assert(s.active==0); /* Welcome fills the gap */
+ s.window[3].hidden=1;s.damage_count=0;
+ scene_close(&s,3);
+ Rect tray=resident_button(&s);int damaged=0;
+ for(unsigned i=0;i<s.damage_count;i++){
+  Rect r=s.damage[i];
+  if(r.x<=tray.x&&r.x+r.w>=tray.x+tray.w&&r.y+r.h>=height)damaged=1;
+ }
+ assert(damaged&&!shell_resident(&s,0));
+}
+static void switcher(int width,int height){
+ Scene s;scene_init(&s,width,height);
+ scene_focus(&s,2);scene_focus(&s,3);
+ shell_context(&s,2,78);
+ assert(s.shell_page==SHELL_DESKTOP&&s.active==2);
+ key(&s,27);
+ shell_context(&s,-1,height-10);
+ assert(s.shell_page==SHELL_SWITCH&&shell_item(&s,1)==3);
+ Rect card=switch_card(1);
+ tap_shell(&s,card.x+5,card.y+5);
+ assert(!s.shell_page&&s.active==3);
+ shell_context(&s,-1,37);
+ assert(s.shell_page==SHELL_KUMA);
+ key(&s,'w');key(&s,259);key(&s,13);
+ assert(!s.shell_page&&s.active==2);
+ shell_context(&s,-1,height-1);
+ tap_shell(&s,145,74); /* no accidental activation between toolbar and grid */
+ assert(s.shell_page==SHELL_SWITCH);key(&s,27);
+}
 static void workspaces(int width,int height){
  Scene s;scene_init(&s,width,height);
  scene_focus(&s,2);s.task[0].graphical=1;
@@ -716,7 +785,8 @@ static void packages(void){
 int main(void){
  external_catalog();process_tree();packages();
  memory_pressure();
- workspaces(640,400);workspaces(800,600);meter_samples();drag_layout(640,400);drag_layout(800,600);
+ switcher(640,400);switcher(800,600);workspaces(640,400);workspaces(800,600);meter_samples();drag_layout(640,400);drag_layout(800,600);
+ resident_tray(640,400);resident_tray(800,600);
  many_tasks(640,400);many_tasks(800,600);task_manager();centers();
  registration();
  desktop_parts();
