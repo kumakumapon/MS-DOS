@@ -29,7 +29,9 @@ unsigned shell_app_room(const GuiStatus *s,unsigned dos_kib,unsigned empty,unsig
  if(s->free_kib==~0u||dos_kib==~0u)return ~0u;
  /* 96 KiB contiguous image plus up to 20 KiB of separate PM32 state. */
  if(s->largest_kib<96)return 0;
- if(grow>dos_kib/8)grow=dos_kib/8;
+ /* A new GUI owner uses a 1 KiB client record and a host bank of
+  * under 4 KiB. This is an estimate: legacy fallback uses 3 KiB more. */
+ if(grow>dos_kib/5)grow=dos_kib/5;
  unsigned room=s->free_kib/116;
  return room<empty+grow?room:empty+grow;
 }

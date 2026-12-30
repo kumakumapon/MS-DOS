@@ -145,7 +145,7 @@ int gui_snapshot(u32 pointer,unsigned bytes){
   return gui_copy(pointer,out,sizeof out,1);
  }
  unsigned extended=bytes==sizeof(GuiTaskSnapshot);
- if((!extended&&bytes!=sizeof view)||header[0]!=(extended?3u:1u)||header[1]!=bytes||header[2]>=k386_capacity())return -22;
+ if((!extended&&bytes!=sizeof view)||(extended?(header[0]!=3&&header[0]!=4):header[0]!=1)||header[1]!=bytes||header[2]>=k386_capacity())return -22;
  unsigned id=header[2];view=(GuiSessionView){.version=header[0],.size=bytes,.slot=id};
  GuiTaskSnapshot *task=(GuiTaskSnapshot *)loader_buffer;
  task->memory_kb=0;
@@ -159,6 +159,10 @@ int gui_snapshot(u32 pointer,unsigned bytes){
   view.owned=kg_owned(id)&&kg_generation(id)==u.generation;
   for(unsigned i=0;i<16;i++)view.program[i]=u.program[i];
   view.program[15]=0;
+  if(header[0]==4&&view.owned&&view.kind&&view.generation==header[3]){
+   e=gui_copy(pointer,loader_buffer,GUI_VIEW_PREFIX,1);
+   return e?e:1+u.memory_kb;
+  }
   k386_screen(id,view.screen);
  }
  return gui_copy(pointer,loader_buffer,bytes,1);

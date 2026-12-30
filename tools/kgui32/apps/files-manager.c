@@ -360,7 +360,16 @@ static int batch_done(int error){
 }
 int files_manager_step(void){
  if(preview_fd)return load_preview();
- if(reader)return copy_step();
+ if(reader){
+  /* Keep the first progress frame and a cancellation point every 16 KiB.
+   * Each broker transfer remains within its 4 KiB range. Finalization
+   * occurs on a separate turn, before another file can start. */
+  unsigned blocks=copy_bytes>=65536&&remaining<copy_bytes?4:1;
+  do{
+   copy_step();
+  }while(reader&&remaining&&--blocks);
+  return 1;
+ }
  if(tree.phase)return folder_step();
  if(find.phase)return find_step();
  if(!loading)return 0;

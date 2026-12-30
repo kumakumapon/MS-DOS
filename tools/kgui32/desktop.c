@@ -34,7 +34,9 @@ typedef struct {u32 magic,version,frames,events,mx,my,x0,y0,x1,y1,active,drag,pr
  u32 memory_magic,xms_free_kib,xms_largest_kib,dos_largest_kib,estimated_apps;
  u32 background_magic,snapshot_full,snapshot_reused,background_reused,background_damage_skipped;
  u32 pressure_magic,cache_limit,hidden_pages,cache_misses,fragment_kib,samples,auto_trimmed;
+ u32 efficiency_magic,compact_views,compact_background,xms_slots;
 } GuiState;
+_Static_assert(__builtin_offsetof(GuiState,efficiency_magic)==396,"efficiency ABI");
 _Static_assert(__builtin_offsetof(GuiState,pressure_magic)==368,"pressure debugger ABI");
 _Static_assert(__builtin_offsetof(GuiState,memory_magic)==328,"memory debugger ABI");
 _Static_assert(__builtin_offsetof(GuiState,background_magic)==348,"background debugger ABI");
@@ -113,7 +115,7 @@ typedef u16 *PixelPair[2];
  X(TaskState,tasks) X(GuiSessionView,views) X(KgRequest,clients) \
  X(KgImage,images) X(KgImage,extra_images) X(PixelPair,image_pixels) X(PixelPair,extra_pixels) \
  X(KvCanvas *,video_cache) X(u32,video_generation) X(u32,video_revision) X(u32,video_valid) \
- X(KgDrawFrame,primary_frames)
+ X(KgDrawFrame,primary_frames) X(void *,frame_page)
 #define OWNER_TABLE(type,name) static type inline_##name[4];static type *name;
 OWNER_TABLES(OWNER_TABLE)
 #undef OWNER_TABLE
@@ -387,9 +389,16 @@ static void refresh(void){
 
  for(unsigned id=0;id<(unsigned)scene.slots;id++){
   GuiSessionView *v=&session_stage.session;
-  v->version=3;v->size=sizeof session_stage;v->slot=id;
-  if(k32_call(GUI_SNAPSHOT,(u32)v,sizeof session_stage))continue;
-  tasks[id].memory=session_stage.memory_kb;
+  static unsigned legacy_snapshot;
+  int brief=!legacy_snapshot&&clients[id].token&&scene.task[id].graphical&&views[id].kind;
+  v->version=brief?4:3;v->size=sizeof session_stage;v->slot=id;v->generation=views[id].generation;
+  int result=k32_call(GUI_SNAPSHOT,(u32)v,sizeof session_stage);
+  if(brief&&result==-22){
+   legacy_snapshot=1;v->version=3;
+   result=k32_call(GUI_SNAPSHOT,(u32)v,sizeof session_stage);
+  }
+  if(result<0)continue;
+  tasks[id].memory=result?(unsigned)result-1:session_stage.memory_kb;
   task_sample(&tasks[id].meter,v,scene.ticks,tasks[id].memory);
   SceneSlot *row=scene.task+id;
   if(row->task_generation!=(v->owned&&v->state?v->generation:0)){
@@ -445,7 +454,12 @@ static void refresh(void){
    }
   }
   if(id<K386_DOS_LIMIT)refresh_video(id,v);
-  views[id]=*v;refresh_graphical(id);if(tasks[id].following){follow_cursor(id);tasks[id].following--;}
+  if(result){
+   kg_transport_copy(&views[id],v,GUI_VIEW_PREFIX);
+   gui_state.compact_views++;
+   if(id+2!=(unsigned)scene.active)gui_state.compact_background++;
+  }else views[id]=*v;
+  refresh_graphical(id);if(tasks[id].following){follow_cursor(id);tasks[id].following--;}
  }
  if(scene.tree&&reindex){
   shell_tree_order(&scene);scene_damage(&scene,shell_panel(&scene));
@@ -1213,6 +1227,7 @@ int main(int argc,char **argv){
  gui_state.bitmap_magic=0x3153474b;gui_state.bitmap_meta=(u32)images;gui_state.bitmap_pixels=(u32)image_pixels;gui_state.bitmap_stride=sizeof image_pixels[0];gui_state.bitmap_frames=(u32)clients;
  gui_state.surfaces_version=3;gui_state.extra_meta=(u32)extra_images;gui_state.extra_pixels=(u32)extra_pixels;gui_state.extra_stride=sizeof extra_pixels[0];gui_state.surface_budget=k32_info()->heap_limit-k32_info()->heap_base;
  gui_state.layers_magic=0x3257474b;gui_state.layers=(u32)children;gui_state.layers_stride=sizeof(ChildWindow);
+ gui_state.efficiency_magic=0x3145474b;
  gui_state.cache_magic=0x3143474b;gui_state.layers_capacity=child_capacity;gui_state.primary_frames=(u32)primary_frames;
  scene_init(&scene,info.width,info.height);scene_slots(&scene,info.features&GUI_FOUR_SLOTS?4:2);if(info.features&GUI_VARIABLE_SLOTS)scene.dynamic=scene.slots;gui_state.x0=scene.window[0].r.x;gui_state.y0=scene.window[0].r.y;gui_state.x1=scene.window[1].r.x;gui_state.y1=scene.window[1].r.y;
  preferences.language=startup_japanese(argc,argv);
