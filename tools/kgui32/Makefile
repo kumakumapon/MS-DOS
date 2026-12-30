@@ -54,7 +54,7 @@ $(BUILD)/driver.elf: $(BUILD)/image-clipboard.native.o $(BUILD)/video-policy.o $
 	$(CC) $(NATIVE) -nostdlib -no-pie -Wl,--build-id=none,--gc-sections,-T,driver.ld,-Map,$(BUILD)/driver.map $(filter %.o,$^) -o $@
 $(BUILD)/KGUILDR.EXE: $(BUILD)/driver.elf ../mz/build.py
 	python3 ../mz/build.py --desktop-app 'KGUI32 native loader' $< $@
-$(BUILD)/desktop.o: desktop.c $(wildcard desktop/*.inc) desktop/policy.h gui.h scene.h shell-ui.h sdk/preferences.h chrome.h desktop-palette.h ../desktop-style.h Makefile | $(BUILD)
+$(BUILD)/desktop.o: desktop.c $(wildcard desktop/*.inc) desktop/policy.h desktop/cache-policy.h gui.h scene.h shell-ui.h sdk/preferences.h chrome.h desktop-palette.h ../desktop-style.h Makefile | $(BUILD)
 	$(CC) $(CFLAGS) -fstack-usage -m32 -I$(K32)/sdk -c $< -o $@
 $(BUILD)/gallery.o: gallery.c gallery.h ../desktop-style.h $(BUILD)/ui-gallery.h Makefile | $(BUILD)
 	$(CC) $(CFLAGS) -m32 -c $< -o $@
@@ -87,7 +87,7 @@ $(BUILD)/proof.elf: $(BUILD)/proof.o $(BUILD)/proof-start.o $(BUILD)/hardware.o 
 	$(CC) $(NATIVE) -nostdlib -no-pie -Wl,--build-id=none,--gc-sections,-T,../filer/com.ld $(filter %.o,$^) -o $@
 $(BUILD)/KGPROOF.COM: $(BUILD)/proof.elf
 	objcopy -O binary $< $@
-$(BUILD)/test-scene: test-scene.c scene.c shell-ui.c history.c center.c registry.c desktop/geometry.c desktop/launcher.c layout.c $(BUILD)/registry-data.h registry.h desktop/policy.h scene.h gui.h gallery.h ../desktop-style.h | $(BUILD)
+$(BUILD)/test-scene: test-scene.c scene.c shell-ui.c history.c center.c registry.c desktop/geometry.c desktop/launcher.c layout.c $(BUILD)/registry-data.h registry.h desktop/policy.h desktop/cache-policy.h scene.h gui.h gallery.h ../desktop-style.h | $(BUILD)
 	$(CC) -I$(BUILD) -Wall -Wextra -Werror test-scene.c scene.c shell-ui.c history.c center.c registry.c desktop/geometry.c desktop/launcher.c layout.c -o $@
 $(BUILD)/test-sessions: test-sessions.c sessions.c document.c document.h $(K32)/services.c $(K32)/services.h gui.h | $(BUILD)
 	$(CC) -Wall -Wextra -Werror test-sessions.c sessions.c document.c $(K32)/services.c ../kvideo/video.c -o $@

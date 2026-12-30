@@ -180,18 +180,14 @@ static void begin_run(unsigned id){
  tasks[id].editing=1;tasks[id].length=0;tasks[id].path[0]=0;
  GuiWindow *w=&scene.window[id+2];scene_damage(&scene,(Rect){w->r.x+8,w->r.y+70,w->r.w-16,72});
 }
-/* Never evict authoritative frames or live CPU contexts. Closed tail
- * windows can return to the inline table without allocating memory. */
-static void reclaim(void){
- release_dos_tables();
- while(evict_canvas()){}
- free_video_scratch();
- unsigned i=0;
- while(i<child_capacity&&!children[i].id)i++;
- if(i==child_capacity&&child_capacity>CHILD_INITIAL)(void)resize_layers(OWNER_CAPACITY,CHILD_INITIAL);
+/* A quiet desktop can return the unused conventional client pages
+ * without purging the live raster cache. The driver rechecks ownership. */
+static void trim_owners(int idle){
+ unsigned i;
  unsigned base=info.features&GUI_FOUR_SLOTS?4:2,keep=scene.slots;
  if(scene.dynamic){
   while(keep>base&&!views[keep-1].state&&!scene.window[keep+1].open&&!clients[keep-1].token)keep--;
+  if(idle&&keep<scene.dynamic)keep=scene.dynamic;
   if(keep<scene.dynamic&&keep%2)keep++;
   if(keep<(unsigned)scene.slots&&k32_call(GUI_CAPACITY,3,keep)==(int)keep){
    for(i=keep;i<scene.dynamic;i+=2)if(i>=4)free_terminal_pair(i);
@@ -207,13 +203,36 @@ static void reclaim(void){
     tasks[i]=(TaskState){0};
     scene.task[i].task_group=scene.task[i].space_of=scene.task[i].placement=0;
    }
+   if(idle)gui_state.auto_trimmed+=scene.slots-keep;
    scene_trim(&scene,keep);
-  }
+   if(idle)scene_damage(&scene,(Rect){0,0,info.width,info.height});
+  }else if(idle)return;
  }
  /* Shrink after a large release without invalidating a live view on failure. */
  unsigned target=scene.slots<=4?4:(unsigned)scene.slots;
  if(scene.window!=scene.inline_window&&(target==4||target*2<=scene.reserved_windows-2))
   (void)resize_windows(target);
+}
+static void trim_idle_tail(void){
+ static unsigned age,tail,generation;
+ unsigned last=scene.slots-1;
+ if(last!=tail||views[last].generation!=generation){
+  age=0;tail=last;generation=views[last].generation;
+ }
+ if(idle_tail_ready(&age,scene.dynamic&&last>=scene.dynamic&&!views[last].state&&
+   !scene.window[last+2].open&&!clients[last].token&&!exit_pending&&!scene.shell_page&&
+   !scene.drag&&!scene.resize&&!capture&&!child_capture))trim_owners(1);
+}
+/* Never evict authoritative frames or live CPU contexts. Closed tail
+ * windows can return to the inline table without allocating memory. */
+static void reclaim(void){
+ release_dos_tables();
+ while(evict_canvas()){}
+ free_video_scratch();
+ unsigned i=0;
+ while(i<child_capacity&&!children[i].id)i++;
+ if(i==child_capacity&&child_capacity>CHILD_INITIAL)(void)resize_layers(OWNER_CAPACITY,CHILD_INITIAL);
+ trim_owners(0);
  scene_damage(&scene,(Rect){0,0,info.width,info.height});
 }
 /* Only the desktop receives package authority. Hold the exact state shown
