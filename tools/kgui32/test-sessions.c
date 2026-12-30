@@ -33,7 +33,7 @@ int gui_copy(u32 p,void *v,unsigned n,int write){
   return 0;
  }
  if(p==98){
-  if(write){assert(n==sizeof task);memcpy(&task,v,n);}
+  if(write){assert(n==sizeof task||n==GUI_VIEW_PREFIX);memcpy(&task,v,n);}
   else {assert(n==16);memcpy(v,&task,n);}
   return 0;
  }
@@ -81,6 +81,11 @@ int main(void){
  process.process.generation=2;assert(gui_snapshot(97,sizeof process)==-116);
  process.process.slot=100;assert(gui_snapshot(97,sizeof process)==-22);
  assert(task.memory_kb==716&&task.session.cpu_ticks==307200);
+ kinds[0]=1;task.session.version=4;task.session.screen[0]='Z';
+ assert(gui_snapshot(98,sizeof task)==717&&task.session.screen[0]=='Z');
+ task.session.generation=0;
+ assert(!gui_snapshot(98,sizeof task)&&task.session.screen[0]=='A');
+ kinds[0]=0;
  task.session.version=1;assert(gui_snapshot(98,sizeof task)==-22);
  request.key=1;assert(op(GS_FOCUS)==0&&session_focus==1);
  assert(op(GS_PAUSE)==0&&states[0]==3);assert(op(GS_RESUME)==0&&states[0]==1);

@@ -20,7 +20,15 @@ static void launch_app(int act,const char *document){
  while(id<(unsigned)scene.slots&&(views[id].state==1||views[id].state==2||views[id].state==3||(views[id].state==4&&!views[id].owned)))id++;
  if(id==(unsigned)scene.slots){
   int grown=scene.dynamic&&id<K386_SLOT_LIMIT?reserve_windows(id+1):-16;
-  if(!grown)grown=k32_call(GUI_CAPACITY,1,0);
+  if(!grown){
+   void *frame=k32_alloc(4096);
+   grown=k32_call(GUI_CAPACITY,1,(u32)frame);
+   if(grown<0&&frame){
+    k32_free(frame);frame=0;
+    if(grown==-22)grown=k32_call(GUI_CAPACITY,1,0);
+   }
+   if(grown>0&&frame){frame_page[grown-1]=frame;gui_state.xms_slots++;}
+  }
   if(grown<0){
    if(grown==-8)reclaim();
    scene.action_result=grown;scene_damage(&scene,scene.window[0].r);
@@ -197,6 +205,7 @@ static void trim_owners(int idle){
     /* A disappearing owner may have published a surface before the first
      * complete frame. Never lose its allocations when moving the table. */
     drop_child_owner(i);discard_video(i);
+    if(frame_page[i]){k32_free(frame_page[i]);frame_page[i]=0;gui_state.xms_slots--;}
     discard_pixels(image_pixels[i]);discard_pixels(extra_pixels[i]);
     images[i]=extra_images[i]=(KgImage){0};
     views[i]=(GuiSessionView){0};clients[i]=(KgRequest){0};

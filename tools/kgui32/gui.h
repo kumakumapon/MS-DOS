@@ -10,6 +10,9 @@ typedef struct {
  u32 version,size,slot,generation,state,kind,exit_code,fault,counter,column,row,keys,cpu_ticks,runs,owned,text_revision;
  char program[16],screen[2000];
 } GuiSessionView;
+/* Snapshot v4 requests the v3 capacity. For a matching GUI generation,
+ * a positive reply returns memory KiB + 1 and only this prefix. */
+#define GUI_VIEW_PREFIX __builtin_offsetof(GuiSessionView,screen)
 /* Snapshot version 3 preserves the version 1 layout as its prefix. */
 typedef struct {GuiSessionView session;u32 memory_kb;} GuiTaskSnapshot;
 /* Read only while the process tree is visible. Older snapshots are unchanged. */

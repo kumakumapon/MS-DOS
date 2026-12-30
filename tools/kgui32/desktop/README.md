@@ -85,3 +85,29 @@ at offset 368 report KPC1, raster budget in bytes, cumulative hidden pages
 freed, optional allocation failures, free KiB outside the largest XMS
 extent, sample count and automatically returned slots. Separate XMS pools
 also contribute to the extent gap, so it is not a leak counter.
+
+### D14 expanded GUI records and compact snapshots
+
+On GUI growth the desktop offers a page-aligned 4 KiB application frame
+from its own heap to GUI_CAPACITY operation 1. The loader checks the
+entire writable page. A successful growth pins that page until the
+driver has trimmed the slot. Restarting an owner clears the frame-valid
+flag. A failed write restores the previous client metadata. Base slots,
+DOS expansion, older desktops and growth without a spare heap page keep
+the original 4 KiB DOS allocation.
+
+With a frame page, the loader allocates only the last 1 KiB of the old
+record in DOS memory. Its segment is biased by 192 paragraphs so that
+claim, metadata and restart command offsets do not change. The final
+KiB of the clipboard page stores 256 directory entries (little-endian
+u16 biased segment and u16 desktop page number, zero for DOS frames).
+The other three KiB remain reserved for text and the two file buffers.
+Task Manager estimates 5 KiB of DOS memory per new compact GUI slot,
+including its host bank. Fallback may require another 3 KiB per slot.
+
+GUI_SNAPSHOT version 4 uses the v3 buffer capacity. Registered graphical
+owners with a matching generation can return only the 80-byte prefix
+and a positive result of memory KiB plus one. A change of generation or
+a DOS session returns the full view. KGE1 at GuiState offset 396 records
+compact replies, background compact replies and current XMS frame pages
+as three little-endian u32 counters after the signature.
