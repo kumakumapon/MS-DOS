@@ -63,3 +63,25 @@ Run `make -C tools/kgui32 all test` from the repository root. The translation
 generator scans the private includes, and the stack budget check reads the
 post-LTO reports. Keep changes to hit testing paired with scene tests and
 check both video modes using the webnp2 desktop and menu suites.
+
+### D14 memory and paint pressure
+
+The desktop samples XMS once per guest second. The smaller of free XMS
+and its largest contiguous extent selects a raster budget of 448 KiB,
+192 KiB below 2 MiB, or zero below 1 MiB. Recovery has a 256 KiB margin.
+The raster pages belong to the already reserved desktop heap. Freeing
+them makes room for live frames inside that heap, without changing the
+size of the XMS allocation. Hidden owners and their children lose derived
+pixels first. Their drawing commands remain available for replay.
+A failed optional allocation bypasses caching for three timer samples.
+
+After 30 quiet samples with the same unused last owner the driver can
+return trailing GUI client pages to conventional memory. Live DOS banks,
+captured windows and active shell interactions prevent unsafe shrinkage.
+Free RAM remains available for immediate manual reclamation.
+
+The existing debugger prefix is unchanged. Seven little-endian u32 fields
+at offset 368 report KPC1, raster budget in bytes, cumulative hidden pages
+freed, optional allocation failures, free KiB outside the largest XMS
+extent, sample count and automatically returned slots. Separate XMS pools
+also contribute to the extent gap, so it is not a leak counter.

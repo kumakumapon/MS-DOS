@@ -33,7 +33,9 @@ typedef struct {u32 magic,version,frames,events,mx,my,x0,y0,x1,y1,active,drag,pr
  u32 cache_magic,cache_bytes,cache_hits,cache_builds,cache_evictions,cursor_updates,scene_paints;
  u32 memory_magic,xms_free_kib,xms_largest_kib,dos_largest_kib,estimated_apps;
  u32 background_magic,snapshot_full,snapshot_reused,background_reused,background_damage_skipped;
+ u32 pressure_magic,cache_limit,hidden_pages,cache_misses,fragment_kib,samples,auto_trimmed;
 } GuiState;
+_Static_assert(__builtin_offsetof(GuiState,pressure_magic)==368,"pressure debugger ABI");
 _Static_assert(__builtin_offsetof(GuiState,memory_magic)==328,"memory debugger ABI");
 _Static_assert(__builtin_offsetof(GuiState,background_magic)==348,"background debugger ABI");
 volatile GuiState gui_state __attribute__((used,section(".data.gui_state")))={.magic=0x3147554b,.version=1,.terminal_magic=0x3254474b,.background_magic=0x3142474b};
@@ -184,7 +186,8 @@ enum { CHILD_INPUT=1,CHILD_DRAG,CHILD_RESIZE };
 
 static unsigned scale_xmap[800];
 static unsigned capture,capture_generation,capture_token;
-enum { CANVAS_CACHE_LIMIT=448*1024 };
+#include "desktop/cache-policy.h"
+static unsigned canvas_limit,cache_backoff;
 #define OWNER_CAPACITY (scene.reserved_windows-2)
 #define CANVAS_CACHE_COUNT (OWNER_CAPACITY+child_capacity)
 typedef struct {u8 *pixels;unsigned bytes,width,height,last,dirty;} CanvasCache;
@@ -200,10 +203,28 @@ static int evict_canvas(void){
  CanvasCache *old=0;
  for(unsigned i=0;i<CANVAS_CACHE_COUNT;i++){
   CanvasCache *c=&canvas_cache[i];
-  if(c->pixels&&(!old||c->last<old->last))old=c;
+  if(c->pixels&&(!old||cache_older(canvas_clock,c->last,old->last)))old=c;
  }
  if(!old)return 0;
  drop_canvas(old);gui_state.cache_evictions++;return 1;
+}
+/* The primary frame and child command streams remain authoritative.
+ * Only discard derived pixels, including those of off-workspace owners. */
+static void trim_canvases(unsigned free_kib,unsigned largest_kib,int timer){
+ canvas_limit=cache_budget(canvas_limit,free_kib,largest_kib);
+ if(timer&&cache_backoff)cache_backoff--;
+ for(unsigned i=0;canvas_used&&i<CANVAS_CACHE_COUNT;i++){
+  CanvasCache *c=&canvas_cache[i];
+  if(!c->pixels)continue;
+  unsigned id=i<OWNER_CAPACITY?i:children[i-OWNER_CAPACITY].owner;
+  if(id<(unsigned)scene.slots&&scene.window[id+2].open&&!scene.window[id+2].hidden)continue;
+  gui_state.hidden_pages+=c->bytes/4096;
+  drop_canvas(c);gui_state.cache_evictions++;
+ }
+ while(canvas_used>canvas_limit&&evict_canvas()){}
+ gui_state.cache_bytes=canvas_used;gui_state.cache_limit=canvas_limit;
+ gui_state.fragment_kib=largest_kib<free_kib?free_kib-largest_kib:0;
+ gui_state.samples++;gui_state.pressure_magic=0x3143504b;
 }
 static void invalidate_canvases(void){for(unsigned i=0;i<CANVAS_CACHE_COUNT;i++)canvas_cache[i].dirty=1;}
 static void invalidate_owner(unsigned owner){
@@ -1019,9 +1040,12 @@ static void client_canvas(unsigned id,Rect area,const KgDrawFrame *f,unsigned wi
  if(sampling_window){raster_canvas(id,area,f,!window);return;}
  unsigned pitch=area.w*info.bpp,bytes=(pitch*area.h+4095)&~4095u;
  if(cache->pixels&&(cache->width!=(unsigned)area.w||cache->height!=(unsigned)area.h))drop_canvas(cache);
- if(!cache->pixels&&bytes<=CANVAS_CACHE_LIMIT&&scene.active==(int)id+2&&clients[id].token&&tasks[id].child_focus==window&&(!window||f->front)){
-  while(bytes>CANVAS_CACHE_LIMIT-canvas_used&&evict_canvas()){}
-  u8 *pixels=desktop_alloc(bytes);
+ if(!cache->pixels&&!cache_backoff&&bytes<=canvas_limit&&scene.active==(int)id+2&&clients[id].token&&tasks[id].child_focus==window&&(!window||f->front)){
+  while(bytes>canvas_limit-canvas_used&&evict_canvas()){}
+  /* A failed optional allocation must never discard the wallpaper or
+   * DOS scratch buffers, nor retry on every strip of the same paint. */
+  u8 *pixels=k32_alloc(bytes);
+  if(!pixels){cache_backoff=3;gui_state.cache_misses++;}
   if(pixels){*cache=(CanvasCache){pixels,bytes,area.w,area.h,0,1};canvas_used+=bytes;}
  }
  if(!cache->pixels){raster_canvas(id,area,f,!window);return;}
@@ -1196,7 +1220,7 @@ int main(int argc,char **argv){
  if(argc>1&&equal(argv[1],"ja"))preferences.language=1;
  apply_preferences();
  desktop_status.free_kib=desktop_status.volume=~0u;
- sample_memory();
+ canvas_limit=CACHE_NORMAL;sample_memory(0);
  int read_layout=kg_state_read(KG_LAYOUT_FILE,&layout,LAYOUT_PREFIX,&layout_revision);
  if(read_layout==-22){
   read_layout=kg_state_read(KG_LAYOUT_FILE,&layout,sizeof layout,&layout_revision);

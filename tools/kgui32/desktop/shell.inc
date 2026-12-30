@@ -1,10 +1,11 @@
-static void sample_memory(void){
+static void sample_memory(int timer){
  GuiStatus next;
  if(k32_call(GUI_STATUS,(u32)&next,sizeof next)){
   next.largest_kib=~0u;
   if(k32_call(GUI_STATUS,(u32)&next,GUI_STATUS_V1_BYTES))return;
  }
  if(next.free_kib<1024&&desktop_status.free_kib>=1024&&desktop_status.free_kib!=~0u&&!exit_pending)reclaim();
+ trim_canvases(next.free_kib,next.largest_kib,timer);
  int block=k32_call(GUI_CAPACITY,7,0);
  unsigned dos=block<0?~0u:(unsigned)block,empty=0;
  for(int i=0;i<scene.slots;i++)empty+=!views[i].state&&!clients[i].token&&!scene.window[i+2].open;
@@ -317,7 +318,7 @@ static void update_status(const GuiEvent *event){
  if(slots!=desktop_slots||ime!=desktop_ime){desktop_slots=slots;desktop_ime=ime;scene_damage(&scene,status_rect);}
  if(event->type!=GUI_TIMER){
   /* Opening Task manager and using Free RAM must not show a stale sample. */
-  if(scene.shell_page==SHELL_TASKS&&(event->type==GUI_KEY||event->type==GUI_BUTTON))sample_memory();
+  if(scene.shell_page==SHELL_TASKS&&(event->type==GUI_KEY||event->type==GUI_BUTTON))sample_memory(0);
   return;
  }
  int counters=k32_call(GUI_DISK_ACTIVITY,0,0);
@@ -332,7 +333,8 @@ static void update_status(const GuiEvent *event){
  }
  if(((event->ticks-desktop_clock_poll)&0xffffff)<307200)return;
  desktop_clock_poll=event->ticks;
- sample_memory();
+ trim_idle_tail();
+ sample_memory(1);
 }
 static void bar_button(int x,int width,const char *label,int icon,int selected,int bottom){
  Rect bar=bottom?shell_taskbar(&scene):(Rect){0,status_rect.y,scene.width,32};

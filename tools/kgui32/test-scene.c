@@ -1,6 +1,7 @@
 #include <assert.h>
 #include <string.h>
 #include "scene.h"
+#include "desktop/cache-policy.h"
 #include "shell-ui.h"
 #include "layout.h"
 #include "sdk/protocol.h"
@@ -814,6 +815,19 @@ static void packages(void){
  registry_packages(0);
 }
 int main(void){
+ unsigned age=0;
+ for(unsigned i=0;i<29;i++)assert(!idle_tail_ready(&age,1));
+ assert(!idle_tail_ready(&age,0)&&age==0);
+ for(unsigned i=0;i<60;i++)assert(idle_tail_ready(&age,1)==(i%30==29));
+ unsigned budget=CACHE_NORMAL;
+ for(unsigned i=0;i<100000;i++){
+  budget=cache_budget(budget,8192,1600);assert(budget==CACHE_SMALL);
+  assert(cache_budget(budget,2200,~0u)==CACHE_SMALL);
+  budget=cache_budget(budget,900,~0u);assert(!budget);
+  assert(!cache_budget(budget,1200,1152));
+  budget=cache_budget(budget,4096,~0u);assert(budget==CACHE_NORMAL);
+ }
+ assert(cache_older(2,~0u,1)&&!cache_older(2,1,~0u));
  external_catalog();process_tree();packages();
  memory_pressure();
  switcher(640,400);switcher(800,600);workspaces(640,400);workspaces(800,600);meter_samples();drag_layout(640,400);drag_layout(800,600);
