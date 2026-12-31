@@ -121,18 +121,31 @@ static int paint(void){
  }
  if(!scene.damage_count&&!cursor_dirty)return 0;
  unsigned started=(unsigned)k32_call(GUI_TICKS,0,0),pixels=0;
+ static unsigned resume;
+ unsigned deferred=0;
  if(scene.damage_count)collect_layers();
  for(unsigned i=0;i<scene.damage_count;i++){
   Rect r=scene.damage[i];
-  pixels+=r.w*r.h;
   for(int y=r.y;y<r.y+r.h;y+=PAINT_ROWS){
    int h=r.y+r.h-y;if(h>PAINT_ROWS)h=PAINT_ROWS;
    clip=tile=(Rect){r.x,y,r.w,h};tile_pitch=r.w*info.bpp;
    compose();
    GuiPresent p={(u32)framebuffer,tile.x,tile.y,tile.w,tile.h,tile_pitch};
    int e=k32_call(GUI_PRESENT,(u32)&p,sizeof p);if(e)return e;
+   pixels+=r.w*h;
+   /* Finish the next pass even during continuous pointer motion. */
+   if(!resume&&!input_pending&&gui_state.frames&&scene.slots>=8&&
+      (y+h<r.y+r.h||i+1<scene.damage_count)){
+    gui_state.queue_checks++;
+    if(k32_call(GUI_EVENT,0,0)>0){
+     scene_resume_damage(&scene,i,y+h);
+     gui_state.paint_yields++;deferred=1;break;
+    }
+   }
   }
+  if(deferred)break;
  }
+ resume=deferred;
  if(cursor_dirty){
   int e=k32_call(GUI_CURSOR,position,pointer);if(e)return e;
   pointer=position;gui_state.cursor_updates++;
@@ -144,5 +157,6 @@ static int paint(void){
  GuiPaintSample sample={(ended-started)&0xffffff,pixels,
                        input_pending?(ended-input_sample)&0xffffff:0,input_pending};
  k32_call(GUI_PERFORMANCE,(u32)&sample,sizeof sample);
- input_pending=0;scene.damage_count=0;gui_state.presents++;gui_state.frames++;return 0;
+ if(!deferred){input_pending=0;scene.damage_count=0;gui_state.presents++;gui_state.frames++;}
+ return 0;
 }

@@ -822,6 +822,16 @@ static void packages(void){
  registry_packages(0);
 }
 int main(void){
+ {
+  Scene s={.width=800,.height=600};
+  scene_damage(&s,(Rect){0,0,10,60});
+  scene_damage(&s,(Rect){40,10,300,250});
+  scene_damage(&s,(Rect){590,80,40,8});
+  scene_resume_damage(&s,1,130);
+  assert(s.damage_count==2&&s.damage[0].y==130&&s.damage[0].h==130&&s.damage[1].x==590);
+  scene_resume_damage(&s,0,260);
+  assert(s.damage_count==1&&s.damage[0].x==590);
+ }
  unsigned age=0;
  for(unsigned i=0;i<29;i++)assert(!idle_tail_ready(&age,1));
  assert(!idle_tail_ready(&age,0)&&age==0);

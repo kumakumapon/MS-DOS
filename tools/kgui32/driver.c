@@ -130,6 +130,9 @@ static void pump(void){
   Mouse m=mouse_read();
   if(m.x!=previous.x||m.y!=previous.y||m.buttons!=previous.buttons)
    enqueue((GuiEvent){.type=m.buttons!=previous.buttons?GUI_BUTTON:GUI_MOTION,.x=m.x,.y=m.y,.buttons=m.buttons,.ticks=m.ticks});
+  /* Byte 152 reports sampled buttons only while ready. Shutdown replaces
+   * the word with the original stack guard result. */
+  gui_record.reserved[0]=0x80|(m.buttons&3);
   previous=m;if(!mouse_queued())break;
  }
  volatile u8 *gesture=(volatile u8 *)&gui_record.reserved[25]+2;
@@ -205,7 +208,7 @@ static int dispatch(void){
  loader_request=0;int error;
  switch(nr){
  case GUI_INFO:error=c!=sizeof info?-22:gui_copy(b,&info,sizeof info,1);break;
- case GUI_EVENT:error=event(b,c);break;
+ case GUI_EVENT:error=b||c?event(b,c):(int)count;break;
  case GUI_PRESENT:error=present(b,c);break;
  case GUI_FONT:
   error=-22;if(c==95*16&&gfx_font_copy(scratch)){
@@ -291,7 +294,7 @@ static void schedule_peers(void){
   if(s==K386_RUNNING||s==K386_WAITING)k386_command(K386_STEP,id,0,0);
   return;
  }
- unsigned slices=count?1:8,focus=session_focus-1;
+ unsigned slices=count?1:k386_capacity()>=8?4:8,focus=session_focus-1;
  if(k386_dynamic()&&focus<k386_capacity()){
   unsigned key=K386_SCHEDULE_FOCUS|(focus<<4)|slices;
   if(k386_command(K386_SCHEDULE,0,key,0)!=87)return;

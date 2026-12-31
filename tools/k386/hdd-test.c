@@ -50,6 +50,7 @@ int main(void){
  check(!cwd(0,directory)&&!fd_cmp(directory,"APPS"),directory[0]);
  const char *out="\\WORK\\V86OUT.TXT";
  if(mode[0]=='W'||mode[0]=='L'||mode[0]=='R'){
+  if(mode[1]=='D')out="\\WORK\\DOSNOTE.TXT";
   int file=path_call(0x5b00,out,0);
   if(mode[0]=='L'){
    check(file==-32,file);check(p_open(out)==-32,32);

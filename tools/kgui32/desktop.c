@@ -35,6 +35,7 @@ typedef struct {u32 magic,version,frames,events,mx,my,x0,y0,x1,y1,active,drag,pr
  u32 background_magic,snapshot_full,snapshot_reused,background_reused,background_damage_skipped;
  u32 pressure_magic,cache_limit,hidden_pages,cache_misses,fragment_kib,samples,auto_trimmed;
  u32 efficiency_magic,compact_views,compact_background,xms_slots;
+ u32 queue_checks,paint_yields;
 } GuiState;
 _Static_assert(__builtin_offsetof(GuiState,efficiency_magic)==396,"efficiency ABI");
 _Static_assert(__builtin_offsetof(GuiState,pressure_magic)==368,"pressure debugger ABI");

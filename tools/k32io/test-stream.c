@@ -319,7 +319,23 @@ static void test_external(const char *fixture){
  assert(!dispatch(o,&list));
  clear();puts("KGP2: packer, enumeration, install, update failures, explicit recovery, rollback, removal PASS");
 }
+static void test_dos_create(void){
+ clear();
+ K32Io dos=request(K32_IO_BEGIN,"DOSNOTE.TXT"),pm=dos;
+ assert(!begin(&owners[0],&dos,0,1));
+ assert(dispatch(&owners[1],&pm)==-16);
+ abort_request(&owners[0],&dos,0);
+ assert(find("A:\\WORK\\DOSNOTE.TMP")==-1);
+ assert(!dispatch(&owners[1],&pm));
+ dos=request(K32_IO_BEGIN,"DOSNOTE.TXT");
+ assert(begin(&owners[0],&dos,0,1)==-16);
+ assert(!commit(&owners[1],&pm));
+ assert(begin(&owners[0],&dos,0,1)==-17);
+ assert(!handles(&owners[0])&&!handles(&owners[1]));
+ clear();
+}
 int main(int argc,char **argv){
+ test_dos_create();
  assert(argc==2);
  test_external(argv[1]);
  test_packages();

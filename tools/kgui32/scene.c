@@ -31,6 +31,14 @@ static Rect enclosing(Rect a,Rect b){
  int ax=a.x+a.w,bx=b.x+b.w,ay=a.y+a.h,by=b.y+b.h;
  return (Rect){x,y,(ax>bx?ax:bx)-x,(ay>by?ay:by)-y};
 }
+/* Keep exactly the bands not yet presented when input interrupts composition. */
+void scene_resume_damage(Scene *s,unsigned index,int next_y){
+ Rect *r=s->damage+index;
+ r->h-=next_y-r->y;r->y=next_y;
+ if(!r->h)index++;
+ s->damage_count-=index;
+ for(unsigned i=0;i<s->damage_count;i++)s->damage[i]=s->damage[i+index];
+}
 void scene_damage(Scene *s,Rect r){
  if(r.x<0){r.w+=r.x;r.x=0;}if(r.y<0){r.h+=r.y;r.y=0;}
  if(r.x+r.w>s->width)r.w=s->width-r.x;
