@@ -1,10 +1,22 @@
-# V86 verified HDD reads
+# V86 verified HDD reads and new Work documents
 
 V86 accepts A: and the KHD98 volume identified through the actual DOS DPB and
 resident driver record. A matching label/file on an unrelated volume is not
-sufficient. The read-only broker never formats a disk or changes host DOS's
-current drive or directories. Disk create/write/delete/rename and writable opens
-remain denied; private CON/NUL and console output retain their existing behavior.
+sufficient. The broker never formats a disk or changes host DOS's
+current drive or directories. Writable opens, deletion and rename are denied. Private CON/NUL and
+console output retain their existing behavior.
+
+### SAVE and CREATE NEW
+
+With K32IO loaded, type `SAVE A:\WORK\DOSNOTE.TXT first note` in DOS Shell
+on a standalone HDD (use B: for the FD + APPS HDD profile). The shell adds
+CRLF. Use TYPE or Editor to read the result. The V86 broker accepts AH=5Bh
+(CX=0) for a new DOS*.TXT in the verified Work root, then AH=40h writes
+of 1–1024 bytes up to 64 KiB total, and AH=3Eh to commit. Only one V86
+writer is active. Handle duplication, inheritance and seek are denied.
+The K32IO transaction holds the same TMP lock as PM32. Existing documents,
+TMP and BAK block creation. A forced end cancels the transaction. A failed
+commit can leave a TMP for inspection. Check each write and the close result.
 
 ## Use and distribution
 
@@ -40,8 +52,7 @@ and drives outside A:/the verified HDD are rejected. Search continuation retains
 its original verified drive and checks the owner's private DTA state.
 
 This is a bounded DOS subset, not complete DOS/BIOS compatibility. Disk BIOS
-access is not forwarded. V86 does not use the writable PM32 Work save/recovery
-API. All disk services run at the serialized real-mode boundary with a temporary
+access is not forwarded. V86 uses the K32IO broker for limited creation. All disk services run at the serialized real-mode boundary with a temporary
 fail-critical-error handler; INT24 is restored on every outcome.
 
 ## Memory and validation
@@ -64,15 +75,14 @@ Browser E2E runs in GitHub Actions. Do not start npm run preview in this chat.
 
 ### D14 clone test exception
 
-The restrictions above describe shipped volumes. On a private KHD98 copy,
+On a private KHD98 copy,
 adding the exact eight ASCII bytes `V86TEST1` to `APPS/V86TEST.TAG` enables
 INT 21h AH=5Bh (CX=0) for one new file, `WORK/V86OUT.TXT`, on that drive.
 This is an explicit media opt-in, not authentication. Do not add the marker to
 a production image. Existing output is never replaced. One V86 writer across
-both sessions may send 1–1024 bytes per AH=40h call, 4096 bytes total.
+both sessions may send 1–1024 bytes per AH=40h call, 64 KiB total.
 Reads while open, duplication, inheritance and seeking are refused. Closing
-or reaping the owner releases the handle. An interrupted write can leave a
-partial new file. This lock does not cover PM32 operations or external tools.
+or reaping the owner releases the handle. The same K32IO transaction and lock now cover the probe.
 
 AH=36h resolves DL=0 using the VM's current drive. Invalid or unverified drives
 return AX=FFFFh. K386 XMS operation 6 (SDK kapp_xms_size) returns the size in

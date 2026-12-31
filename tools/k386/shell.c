@@ -1,6 +1,6 @@
 /* Original DOS program, executed inside the guest V86 context, not a host UI. */
 #include "../filer/filer.h"
-static u8 line[130],dta[43],buffer[512];
+static u8 line[131],dta[43],buffer[512];
 static void output(const char *s){p_output(s);}
 static void number(u32 n){char text[12];fd_number(text,n);output(text);}
 static int same(const char *a,const char *b){return !fd_cmp(a,b);}
@@ -35,6 +35,22 @@ static void type_file(const char *path) {
     int n;while((n=p_read(h,buffer,sizeof buffer))>0)p_write(1,buffer,n);
     p_close(h);output("\r\n");
 }
+/* SAVE accepts a full DOS path or a relative name in the Work directory. */
+static void save_line(char *path) {
+    char *text=path;
+    while(*text&&*text!=' ')text++;
+    if(*text)*text++=0;
+    if(!*text){output("SAVE \\WORK\\DOSNOTE.TXT text\r\n");return;}
+    unsigned a=0x5b00;
+    __asm__ volatile("int $0x21; movzwl %%ax,%%eax; jnc 1f; negl %%eax; 1:"
+                     :"+a"(a):"c"(0),"d"((unsigned)path):"cc","memory");
+    if((int)a<0){output((int)a==-80?"File exists\r\n":(int)a==-32?"File busy\r\n":"Cannot create Work file\r\n");return;}
+    int n=fd_len(text);
+    text[n++]='\r';text[n++]='\n';
+    int wrote=p_write(a,text,n);
+    int closed=p_close(a);
+    output(wrote==n&&!closed?"Saved\r\n":"Save failed\r\n");
+}
 static void clock_time(void) {
     unsigned a=0x2c00,c,d;__asm__ volatile("int $0x21":"+a"(a),"=c"(c),"=d"(d)::"cc","memory");
     char text[10];unsigned values[3]={c>>8&255,c&255,d>>8&255};
@@ -53,7 +69,7 @@ static void execute(const char *name,const char *args) {
     else if(status){output("Program returned: ");number(status);output("\r\n");}
 }
 int main(void) {
-    output("K386 DOS shell (read-only)\r\nHELP lists commands\r\n");
+    output("K386 DOS shell (Work SAVE with K32IO)\r\nHELP lists commands\r\n");
     for(;;){
         prompt();read_line();char *command=(char *)line+2;while(*command==' ')command++;
         char *args=command;while(*args&&*args!=' '){if(*args>='a'&&*args<='z')*args-=32;args++;}
@@ -63,10 +79,11 @@ int main(void) {
         if(same(command,"EXIT"))return 0;
         if(command[0]>='A'&&command[0]<='Z'&&command[1]==':'&&!command[2]&&!args[0]){
             unsigned a=0x0e00,d=command[0]-'A';__asm__ volatile("int $0x21; jnc 1f; neg %%eax; 1:":"+a"(a):"d"(d):"cc","memory");if((int)a<0)output("Drive unavailable\r\n");
-        }else if(same(command,"HELP"))output("VER DIR TYPE CD A:/HDD: ECHO CLS TIME EXIT\r\nKDESK/386 EXE apps: NAME [arguments]\r\nFiles are read-only; four process levels\r\n");
+        }else if(same(command,"HELP"))output("VER DIR TYPE CD A:/HDD: ECHO CLS TIME EXIT\r\nKDESK/386 EXE apps: NAME [arguments]\r\nSAVE \\WORK\\DOSNOTE.TXT text (new only)\r\n");
         else if(same(command,"VER"))output("MS-DOS 4.00 / K386 guest shell\r\n");
         else if(same(command,"ECHO")){output(args);output("\r\n");}
         else if(same(command,"DIR"))list(args);
+        else if(same(command,"SAVE"))save_line(args);
         else if(same(command,"TYPE"))type_file(args);
         else if(same(command,"TIME"))clock_time();
         else if(same(command,"CLS")){unsigned a=0x0c00;__asm__ volatile("int $0x18":"+a"(a)::"cc","memory");}

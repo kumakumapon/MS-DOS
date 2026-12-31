@@ -91,6 +91,7 @@ int task_position(const Scene *,int);
 int scene_task_step(const Scene *);
 int scene_event4(Scene *,const GuiEvent4 *);
 void scene_damage(Scene *,Rect);
+void scene_resume_damage(Scene *,unsigned,int);
 unsigned scene_subtract(Rect,Rect,Rect [4]);
 void scene_window_damage(Scene *,int,Rect);
 void scene_focus(Scene *,int);

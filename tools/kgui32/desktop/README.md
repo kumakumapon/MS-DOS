@@ -117,3 +117,12 @@ This estimates additional instances from that EXE's current XMS allocation,
 20 KiB per-instance overhead, free client slots and DOS growth capacity. A
 single image must fit the largest extent. Fragmentation and shared allocations
 can change the result. The footer retains the 96 KiB baseline for comparison.
+
+### Input under load
+
+GUI_EVENT with both arguments zero returns the number of pending inputs
+without consuming an event. With eight or more slots, background composition
+checks this between bands (up to 120 rows). It can yield once before a full
+pass must complete. The remaining rectangles are merged with new damage.
+The scheduler requests up to four peer slices at that capacity, one while
+input is queued. Older drivers reject the query and the full paint continues.

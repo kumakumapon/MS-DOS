@@ -1,6 +1,7 @@
 /* DOS runs once, in real mode. Each VM owns XMS RAM and trusted DOS metadata. */
 #define K386_MONITOR
 #include "runtime.h"
+#include "../k38632/io.h"
 #include "loader.h"
 #include "app.h"
 #include "xmem.h"
@@ -48,8 +49,27 @@ void k386_clock(unsigned id){
     if(r->timer_pending&&r->process.vif&&v->state==K386_WAITING)v->state=K386_RUNNING;
 }
 /* A single non-inheritable DOS handle across the two serialized VMs. */
-static k16 writer, written;
-static void close_token(k16 token){if(token==writer)writer=0;if(token&&token<0xff00){unsigned old=fd_disk_critical(1,0);p_close(token-1);fd_disk_critical(0,old);}}
+static k16 writer;
+static unsigned written,writer_owner;
+static char writer_path[24];
+static K32Io output;
+/* The aligned XMS backing is private for the lifetime of the V86 owner.
+ * Release its broker state before returning that memory to the allocator. */
+static int stream(unsigned operation,unsigned n){
+ output.operation=operation;output.bytes=n;
+ K32IoPacket p={1,sizeof p,writer_owner,1,(unsigned)&output,(unsigned)transfer,
+    operation==K32_IO_BEGIN?4:operation?1:2,-38,0};
+ unsigned a=0xd39f,b=1,di=(unsigned)&p;
+ __asm__ volatile("pushw %%es; pushw %%ds; popw %%es; int $0x2f; popw %%es":"+a"(a),"+b"(b),"+D"(di)::"ecx","edx","esi","cc","memory");
+ return (a&65535)==0x39fd?p.result:-38;
+}
+static int finish_output(int commit){
+ int e=stream(commit?K32_IO_COMMIT:K32_IO_ABORT,0);
+ writer=0;
+ int closed=stream(0,0);
+ return e<0||closed<0?-5:0;
+}
+static void close_token(k16 token){if(token&&token==writer){finish_output(0);return;}if(token&&token<0xff00){unsigned old=fd_disk_critical(1,0);p_close(token-1);fd_disk_critical(0,old);}}
 static void close_files(unsigned id){for(int i=0;i<K386_HANDLES;i++){close_token(sessions[id].handles[i]);sessions[id].handles[i]=0;}}
 static int duplicate(k16 token){if(!token)return 0;if(token==writer)return -5;if(token>=0xff00)return token;unsigned a=0x4500,b=token-1;__asm__ volatile("int $0x21; jnc 1f; neg %%eax; 1:":"+a"(a):"b"(b):"cc","memory");return (int)a<0?(int)a:(int)(a&65535)+1;}
 static int inherit(unsigned id,k16 *out){for(int i=0;i<K386_HANDLES;i++)out[i]=0;for(int i=0;i<K386_HANDLES;i++){int n=duplicate(sessions[id].handles[i]);if(n<0){for(int j=0;j<i;j++)close_token(out[j]);return -n;}out[i]=n;}return 0;}
@@ -73,17 +93,21 @@ static int disk_path(unsigned id,const char *input,char *out,int wild){
 }
 static int output_path(const char *path){return !fd_cmp(path+1,":\\WORK\\V86OUT.TXT");}
 static int regular_open(const char *path){
- if(writer&&output_path(path))return -32;
+ if(writer&&!fd_cmp(path,writer_path))return -32;
  int h=p_open(path);if(h<0)return h;unsigned a=0x4400,device;
  __asm__ volatile("int $0x21; jnc 1f; movl $-1,%%eax; 1:":"+a"(a),"=d"(device):"b"(h):"cc","memory");
  if(a!=~0u&&!(device&128))return h;
  p_close(h);return -5;
 }
-/* Clone-only opt-in. DOS CREATE NEW is atomic and never truncates. */
-static int create_probe(K386Drives *d,const char *path){
- char marker[]="A:\\APPS\\V86TEST.TAG", data[9];
- if(!output_path(path)||path[0]!='A'+d->hdd||!fd_hdd_verified(d->hdd))return -5;
+/* Only new DOS*.TXT documents in the verified Work root. */
+static int create_output(unsigned id,const char *path){
+ K386Drives *d=&runtime[id].drives;unsigned len=fd_len(path);
+ if(path[0]!='A'+d->hdd||len<15||len>20||fd_cmp(path+len-4,".TXT"))return -5;
  if(writer)return -32;
+ if(!output_path(path)){
+  for(unsigned i=1;i<11;i++)if(path[i]!="A:\\WORK\\DOS"[i])return -5;
+ }else{
+ char marker[]="A:\\APPS\\V86TEST.TAG", data[9];
  marker[0]=path[0];
  int h=regular_open(marker);
  if(h<0)return -5;
@@ -91,10 +115,14 @@ static int create_probe(K386Drives *d,const char *path){
  p_close(h);
  if(n!=8)return -5;
  for(int i=0;i<8;i++)if(data[i]!="V86TEST1"[i])return -5;
- unsigned a=0x5b00;
- __asm__ volatile("int $0x21; movzwl %%ax,%%eax; jnc 1f; negl %%eax; 1:":"+a"(a):"c"(0),"d"((unsigned)path):"cc","memory");
- if((int)a>=0){writer=a+1;written=0;}
- return (int)a;
+ }
+ output=(K32Io){.version=1,.size=sizeof output,.offset=d->hdd};
+ fd_text(output.name,path+8,sizeof output.name);
+ writer_owner=runtime[id].backing.physical;
+ int e=stream(K32_IO_BEGIN,0);
+ if(e){stream(0,0);return e==-17?-80:e==-16?-32:-5;}
+ fd_text(writer_path,path,sizeof writer_path);
+ writer=0xfefe;written=0;return 0;
 }
 static int file_length(int h,k32 *length) {
     unsigned a=0x4202,b=h,c=0,d=0;
@@ -293,7 +321,7 @@ static void broker_inner(unsigned id){
         if(at==K386_HANDLES)result=-4;
         else if(s->request==0x5b){
             if((f->ecx&65535)||disk_path(id,(char *)transfer,path,0))result=-5;
-            else if((result=create_probe(&r->drives,path))>=0){s->handles[at]=writer;result=at;}
+            else if((result=create_output(id,path))>=0){s->handles[at]=writer;result=at;}
         }
         else if(!fd_cmp((char *)transfer,"CON")||!fd_cmp((char *)transfer,"CON:")){s->handles[at]=0xff02;result=at;}
         else if(!fd_cmp((char *)transfer,"NUL")){s->handles[at]=0xff06;result=at;}
@@ -305,12 +333,12 @@ static void broker_inner(unsigned id){
     }else if(s->request==0x3b||s->request==0x43){if((result=disk_path(id,(char *)transfer,path,0)))result=-result;else{k16 attrs;result=attributes(path,&attrs);if(!result){if(s->request==0x3b){if(!(attrs&0x10))result=-3;else result=-k386_drive_cwd(&r->drives,path);}else f->ecx=attrs;}}}
     else if(s->request==0x2a||s->request==0x2c){unsigned a=(unsigned)s->request<<8,c,d;__asm__ volatile("int $0x21":"+a"(a),"=c"(c),"=d"(d)::"ebx","cc","memory");f->eax=a&65535;f->ecx=c&65535;f->edx=d&65535;s->request=0;return;}
     else if(handle>=K386_HANDLES||!s->handles[handle])result=-6;
-    else if(s->request==0x3e){close_token(s->handles[handle]);s->handles[handle]=0;jft(id);}
+    else if(s->request==0x3e){if(s->handles[handle]==writer)result=finish_output(1);else close_token(s->handles[handle]);s->handles[handle]=0;jft(id);}
     else if(s->handles[handle]==writer){
         unsigned n=f->ecx&65535;
-        if(s->request!=0x40||!n||n>sizeof transfer||written+n>4096||!fd_hdd_verified(r->drives.hdd))result=-5;
+        if(s->request!=0x40||!n||n>sizeof transfer||written+n>65536||!fd_hdd_verified(r->drives.hdd))result=-5;
         else if(!get(id,(f->ds&65535)*16+(f->edx&65535),transfer,n))result=-13;
-        else{result=p_write(writer-1,transfer,n);if(result>0)written+=result;}
+        else{result=stream(K32_IO_WRITE,n);if(result>0)written+=result;else result=-5;}
     }
     else if(s->request==0x40)result=-5;
     else if(s->request==0x45||s->request==0x46){

@@ -140,11 +140,11 @@ static int begin_paths(Owner *o,Transaction *next,int creation){
  o->tx=*next;return 0;
  failed:unlock(next);return e;
 }
-static int begin(Owner *o,K32Io *r,int recovery){
+static int begin(Owner *o,K32Io *r,int recovery,int creation){
  Transaction next={.limit=K32_IO_LIMIT,.exists=r->exists,.old_length=r->length,.old_hash=r->hash,.kind=recovery};
  int e=k32_io_path(o->drive,r->name,recovery?r->flags:0,next.target);if(e)return e;
  if(recovery)copy(next.destination,buffer,r->bytes);
- e=begin_paths(o,&next,0);if(!e)r->token=o->tx.token;return e;
+ e=begin_paths(o,&next,creation);if(!e)r->token=o->tx.token;return e;
 }
 static int advance(Owner *o){
  Transaction *t=&o->tx;
@@ -198,8 +198,8 @@ static int dispatch(Owner *o,K32Io *r){
   if(h<0)return h;
   r->token=(unsigned)h;r->length=o->file[file_index(o,r->token)].bytes;return 0;
  }
- if(r->operation==K32_IO_BEGIN){disk_access(o->hdd);return begin(o,r,0);}
- if(r->operation==K32_IO_RECOVER){if(!r->token){e=begin(o,r,1);if(e)return e;}else if(r->token!=t->token||!t->kind)return -9;return advance(o);}
+ if(r->operation==K32_IO_BEGIN){disk_access(o->hdd);return begin(o,r,0,0);}
+ if(r->operation==K32_IO_RECOVER){if(!r->token){e=begin(o,r,1,0);if(e)return e;}else if(r->token!=t->token||!t->kind)return -9;return advance(o);}
  if(r->operation>=K32_IO_WRITE&&r->operation<=K32_IO_ABORT){
   if(!t->phase||!r->token||r->token!=t->token||(t->kind&&r->operation!=K32_IO_ABORT))return -9;
   disk_access(o->hdd);
@@ -226,7 +226,7 @@ void io_dispatch(void){
  if(io_sender_offset>65536-sizeof(K32IoPacket))return;
  K32IoPacket p;mem_copy(self,(unsigned)&p,io_sender_segment,io_sender_offset,sizeof p);p.result=-22;
  unsigned short msw;__asm__ volatile("smsw %0":"=r"(msw));
- if(p.version!=1||p.size!=sizeof p||(msw&1)||mem_get(indos_segment,indos_offset)||p.owner<0x100000||p.owner>=0x2000000||(p.owner&4095)||!p.epoch||p.operation<1||p.operation>3)goto done;
+ if(p.version!=1||p.size!=sizeof p||(msw&1)||mem_get(indos_segment,indos_offset)||p.owner<0x100000||p.owner>=0x2000000||(p.owner&4095)||!p.epoch||p.operation<1||p.operation>4)goto done;
  for(unsigned i=0;i<16;i++)if(mem_get(self,(unsigned)__io_stack_guard+i)!=0xa5)io_record.stack_ok=0;
  if(!io_record.stack_ok){p.result=-75;goto done;}
  io_record.calls++;io_record.busy=1;
@@ -251,7 +251,16 @@ void io_dispatch(void){
  }
  K32Io r;mem_copy(self,(unsigned)&r,io_sender_segment,p.request,sizeof r);
  if((r.operation==K32_IO_WRITE||r.operation==K32_IO_RECOVER||r.operation==K32_IO_FS)&&r.bytes<=4096)mem_copy(self,(unsigned)buffer,io_sender_segment,p.buffer,r.bytes);
- if((r.operation==K32_IO_OPEN||r.operation==K32_IO_BEGIN)&&(same(r.name,KG_LAYOUT_FILE)||same(r.name,KG_HISTORY_FILE))&&!fd_hdd_verified(o->drive))p.result=-13;
+ /* Trusted V86 CREATE NEW uses the same path lock and TMP transaction
+  * as PM32, but can never replace an existing file. */
+ if(p.operation==4){
+  p.result=-13;
+  if(r.operation==K32_IO_BEGIN&&!k32_io_validate(&r)&&!r.exists&&o->hdd&&
+     o->drive==r.offset&&fd_hdd_verified(o->drive)&&!ready(o)){
+   disk_access(1);p.result=begin(o,&r,0,1);
+  }
+ }
+ else if((r.operation==K32_IO_OPEN||r.operation==K32_IO_BEGIN)&&(same(r.name,KG_LAYOUT_FILE)||same(r.name,KG_HISTORY_FILE))&&!fd_hdd_verified(o->drive))p.result=-13;
  else if(r.operation==K32_IO_BEGIN&&same(r.name,KG_HISTORY_FILE)&&!history_space(o->drive))p.result=-28;
  else p.result=dispatch(o,&r);
  if((r.operation==K32_IO_READ||r.operation==K32_IO_FS||r.operation==K32_IO_PACKAGE)&&p.result>0)mem_copy(io_sender_segment,p.buffer,self,(unsigned)buffer,(unsigned)p.result);

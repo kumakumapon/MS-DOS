@@ -205,7 +205,7 @@ static int dispatch(void){
  loader_request=0;int error;
  switch(nr){
  case GUI_INFO:error=c!=sizeof info?-22:gui_copy(b,&info,sizeof info,1);break;
- case GUI_EVENT:error=event(b,c);break;
+ case GUI_EVENT:error=b||c?event(b,c):(int)count;break;
  case GUI_PRESENT:error=present(b,c);break;
  case GUI_FONT:
   error=-22;if(c==95*16&&gfx_font_copy(scratch)){
@@ -291,7 +291,7 @@ static void schedule_peers(void){
   if(s==K386_RUNNING||s==K386_WAITING)k386_command(K386_STEP,id,0,0);
   return;
  }
- unsigned slices=count?1:8,focus=session_focus-1;
+ unsigned slices=count?1:k386_capacity()>=8?4:8,focus=session_focus-1;
  if(k386_dynamic()&&focus<k386_capacity()){
   unsigned key=K386_SCHEDULE_FOCUS|(focus<<4)|slices;
   if(k386_command(K386_SCHEDULE,0,key,0)!=87)return;
