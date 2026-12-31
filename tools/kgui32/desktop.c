@@ -38,6 +38,7 @@ typedef struct {u32 magic,version,frames,events,mx,my,x0,y0,x1,y1,active,drag,pr
  u32 queue_checks,paint_yields;
  u32 latency_peak,latency_queue,latency_work,latency_paint,latency_source;
  u32 launch_count,launch_max,search_merges;
+ u32 close_sent,close_done,close_cancelled,close_feedback,close_release;
 } GuiState;
 _Static_assert(__builtin_offsetof(GuiState,efficiency_magic)==396,"efficiency ABI");
 _Static_assert(__builtin_offsetof(GuiState,pressure_magic)==368,"pressure debugger ABI");
@@ -104,7 +105,7 @@ typedef struct {
  u32 memory;
  int error,editing,length;
  unsigned following,resume,terminal_valid;
- u32 child_focus,close_generation,close_token,close_cancel;
+ u32 child_focus,close_generation,close_token,close_cancel,close_start,close_tracked;
  GuiTerminalView *terminal_pair;
  Rect previous,prior;
  unsigned placement,space;
@@ -167,7 +168,7 @@ static void refresh_video(unsigned id,const GuiSessionView *v){
 }
 static unsigned terminal_phase;static u32 terminal_tick;
 static KgRequest client_io;
-static unsigned exit_pending,closing_slot;
+static unsigned exit_pending,closing_slot,close_feedback_pending;
 static KgDesktopSharedV3 shared;
 static KgV2Channel initial_channels[KG_CHANNEL_GROUP];
 static unsigned channel_groups;
@@ -546,8 +547,18 @@ static void refresh_graphical(unsigned id){
  if(clients[id].token&&(clients[id].token!=client_io.token||clients[id].generation!=client_io.generation))
   drop_child_owner(id);
  if(tasks[id].close_token){
-  if(tasks[id].close_generation!=views[id].generation||tasks[id].close_generation!=client_io.generation||tasks[id].close_cancel!=client_io.event.key||(client_io.token&&client_io.token!=tasks[id].close_token))tasks[id].close_token=0;
-  else if(!client_io.token){scene_close(&scene,id+2);tasks[id].close_token=0;capture=0;}
+  if(tasks[id].close_generation!=views[id].generation||tasks[id].close_generation!=client_io.generation||tasks[id].close_cancel!=client_io.event.key||(client_io.token&&client_io.token!=tasks[id].close_token)){
+   tasks[id].close_token=0;if(tasks[id].close_tracked)gui_state.close_cancelled++;
+   scene_damage(&scene,scene_title_control(scene.window[id+2].r,1));
+  }
+  else if(!client_io.token){
+   unsigned elapsed=(k32_call(GUI_TICKS,0,0)-tasks[id].close_start)&0xffffff;
+   if(tasks[id].close_tracked){
+    if(elapsed>gui_state.close_release)gui_state.close_release=elapsed;
+    gui_state.close_done++;
+   }
+   scene_close(&scene,id+2);tasks[id].close_token=0;capture=0;
+  }
  }
  unsigned yes=views[id].owned&&views[id].kind==1&&client_io.generation==views[id].generation&&client_io.revision;
  if(scene.task[id].graphical!=(int)yes)
@@ -1332,6 +1343,7 @@ int main(int argc,char **argv){
   }
   int act;
   for(unsigned id=0;id<(unsigned)scene.slots;id++){
+   scene.task[id].guarded_close=clients[id].token&&(clients[id].event.control&KG_INPUT_CLOSE);
    scene.task[id].shell=views[id].owned&&views[id].kind==1&&equal(views[id].program,"KSH32.EXE");
    scene.task[id].command=tasks[id].editing;scene.task[id].faulted=views[id].state==4;
   }
@@ -1379,8 +1391,20 @@ int main(int argc,char **argv){
   if(act==ACT_END&&scene.slot<scene.slots&&clients[scene.slot].token&&(clients[scene.slot].event.control&KG_INPUT_CLOSE)&&
      (task_end||(event.type==GUI_KEY&&(event.buttons&KG_MOD_ALT)&&event.key==283)||
       (event.type==GUI_BUTTON&&point_in(scene_title_control(scene.window[scene.slot+2].r,1),event.x,event.y)))){
-   unsigned id=scene.slot;scene.window[id+2].open=1;scene_focus(&scene,id+2);
-   KgEvent q={.type=KG_QUIT,.key=1};if(!client_event(id,&q)){tasks[id].close_generation=views[id].generation;tasks[id].close_token=clients[id].token;tasks[id].close_cancel=clients[id].event.key;}else scene_notice_set(&scene,GN_SESSION_FAILED);act=ACT_NONE;
+   unsigned id=scene.slot;
+   if(task_end)scene_focus(&scene,id+2);
+   /* The owner may show an unsaved-document dialog or cancel. Keep its
+    * focus, Z order and pinned state until the matching token disappears. */
+   if(!tasks[id].close_token){
+    KgEvent q={.type=KG_QUIT,.key=1};
+    if(!client_event(id,&q)){
+     tasks[id].close_generation=views[id].generation;tasks[id].close_token=clients[id].token;
+     tasks[id].close_cancel=clients[id].event.key;tasks[id].close_start=event.ticks;tasks[id].close_tracked=1;
+     gui_state.close_sent++;close_feedback_pending=1;
+     scene_damage(&scene,scene_title_control(scene.window[id+2].r,1));
+    }else scene_notice_set(&scene,GN_SESSION_FAILED);
+   }
+   act=ACT_NONE;
   }
   action(act);if(event.type==GUI_TIMER){
    refresh();
@@ -1409,7 +1433,7 @@ int main(int argc,char **argv){
     scene.window[id+2].open=1;scene_focus(&scene,id+2);
     KgEvent q={.type=KG_QUIT,.key=2};
     if(!client_event(id,&q)){
-     closing_slot=id+1;tasks[id].close_generation=views[id].generation;
+     closing_slot=id+1;tasks[id].close_tracked=0;tasks[id].close_generation=views[id].generation;
      tasks[id].close_token=clients[id].token;tasks[id].close_cancel=clients[id].event.key;
     }else exit_pending=0;
    }

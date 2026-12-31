@@ -58,7 +58,7 @@ static void window(int id){
   ui_label(x+(id>=2?12:34),y+7,id>=2?label:id?"System":"Welcome",fg);
  }
  chrome_control(scene_title_control(w->r,0),KG_ICON_MINIMIZE);
- chrome_control(scene_title_control(w->r,1),KG_ICON_CLOSE);
+ chrome_control(scene_title_control(w->r,1),id>=2&&tasks[id-2].close_token?KG_ICON_TIMER:KG_ICON_CLOSE);
  if(id>=2){
   Rect saved=clip;
   int title_right=x+width-126;

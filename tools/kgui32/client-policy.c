@@ -96,7 +96,12 @@ void kg_enqueue(KgClient *c,const KgEvent *e){
   if(last->type==e->type&&last->seconds==e->seconds){*last=*e;return;}
  }
  if(motion&&c->count>=KG_EVENTS-2){c->dropped++;return;}
- if(c->count==KG_EVENTS){c->head=(c->head+1)%KG_EVENTS;c->count--;c->dropped++;}
+ if(c->count==KG_EVENTS){
+  /* A guarded close is sent once. Losing it would strand the window. */
+  c->dropped++;
+  if(c->event[c->head].type==KG_QUIT)return;
+  c->head=(c->head+1)%KG_EVENTS;c->count--;
+ }
  unsigned at=(c->head+c->count++)%KG_EVENTS;c->event[at]=*e;
  if(e->type==KG_KEY&&!(c->input_flags&KG_INPUT_MODIFIERS))c->event[at].control=0;
  c->received++;

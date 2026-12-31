@@ -352,7 +352,7 @@ int scene_event(Scene *s,const GuiEvent *e){
   int shell=shell_key(s,e);if(shell>=0)return shell;
   if((e->buttons&KG_MOD_ALT)&&s->active>=2){
    int id=s->active;
-   if(e->key==283){s->slot=id-2;scene_close(s,id);return ACT_END;}
+   if(e->key==283){s->slot=id-2;if(!s->task[id-2].guarded_close)scene_close(s,id);return ACT_END;}
    if(e->key>=256&&e->key<=259){static const unsigned mode[]={1,0,2,3};place_window(s,id,mode[e->key-256]);return ACT_NONE;}
   }
   if(e->key==281){
@@ -475,7 +475,11 @@ int scene_event(Scene *s,const GuiEvent *e){
   if(!w->open||w->hidden||!inside(w->r,s->mx,s->my))continue;
   scene_focus(s,id);
   s->terminal_focus=0;
-  if(inside(scene_title_control(w->r,1),s->mx,s->my)){if(s->above==id)s->above=0;w->open=0;scene_damage(s,covered(w));next_visible(s);if(id>=2){s->slot=id-2;return ACT_END;}return ACT_NONE;}
+  if(inside(scene_title_control(w->r,1),s->mx,s->my)){
+   if(id<2||!s->task[id-2].guarded_close)scene_close(s,id);
+   if(id>=2){s->slot=id-2;return ACT_END;}
+   return ACT_NONE;
+  }
   if(inside(scene_title_control(w->r,0),s->mx,s->my)){w->hidden=1;scene_damage(s,covered(w));next_visible(s);return ACT_NONE;}
   if(id>=2){
    s->slot=id-2;

@@ -172,6 +172,9 @@ $(BUILD)/test-resources4: resources4-test.c ../k386/resources.c ../k386/resource
 
 $(BUILD)/services-dos.host.o $(BUILD)/services-dos.o: ../kproc/process.h
 
+# Keep the bundled pipeline utility within three 1 KiB FD clusters.
+$(BUILD)/tool.ext.o: private CFLAGS += -Oz -fomit-frame-pointer
+$(BUILD)/tool.ext.o: Makefile
 $(BUILD)/tool.ext.elf: $(BUILD)/tool.ext.o $(BUILD)/io.app.o $(BUILD)/libc.app.o $(BUILD)/crt1.o sdk/app.ld
 	ld -m elf_i386 --gc-sections -T sdk/app.ld $(filter %.o,$^) -o $@
 # A pipeline retains all blocking stages. Back only their reachable heap,

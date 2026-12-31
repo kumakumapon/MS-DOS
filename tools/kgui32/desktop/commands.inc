@@ -226,15 +226,32 @@ static void trim_owners(int idle){
  if(scene.window!=scene.inline_window&&(target==4||target*2<=scene.reserved_windows-2))
   (void)resize_windows(target);
 }
+/* Only shrink a vacant suffix. Live child IDs and their cache indexes
+ * must stay stable. Retain the old allocation if the resize fails. */
+static void trim_children(void){
+ unsigned n=child_capacity;
+ while(n>CHILD_INITIAL){
+  unsigned i=n/2;
+  while(i<n&&!children[i].id)i++;
+  if(i<n)break;
+  n/=2;
+ }
+ if(n<child_capacity)(void)resize_layers(OWNER_CAPACITY,n);
+}
 static void trim_idle_tail(void){
+ static unsigned quiet;
+ int safe=!exit_pending&&!scene.shell_page&&!scene.drag&&!scene.resize&&!capture&&!child_capture;
+ if(idle_tail_ready(&quiet,safe&&(scene.dynamic>4||child_capacity>CHILD_INITIAL))){
+  release_dos_tables();
+  trim_children();
+ }
  static unsigned age,tail,generation;
  unsigned last=scene.slots-1;
  if(last!=tail||views[last].generation!=generation){
   age=0;tail=last;generation=views[last].generation;
  }
  if(idle_tail_ready(&age,scene.dynamic&&last>=scene.dynamic&&!views[last].state&&
-   !scene.window[last+2].open&&!clients[last].token&&!exit_pending&&!scene.shell_page&&
-   !scene.drag&&!scene.resize&&!capture&&!child_capture))trim_owners(1);
+   !scene.window[last+2].open&&!clients[last].token&&safe))trim_owners(1);
 }
 /* Never evict authoritative frames or live CPU contexts. Closed tail
  * windows can return to the inline table without allocating memory. */
@@ -242,9 +259,7 @@ static void reclaim(void){
  release_dos_tables();
  while(evict_canvas()){}
  free_video_scratch();
- unsigned i=0;
- while(i<child_capacity&&!children[i].id)i++;
- if(i==child_capacity&&child_capacity>CHILD_INITIAL)(void)resize_layers(OWNER_CAPACITY,CHILD_INITIAL);
+ trim_children();
  trim_owners(0);
  scene_damage(&scene,(Rect){0,0,info.width,info.height});
 }
