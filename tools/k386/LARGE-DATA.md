@@ -19,7 +19,7 @@ small page cache in conventional memory.
 | Option | Reach | Fit | Notes |
 | --- | --- | --- | --- |
 | A. Several MZ segments in conventional RAM | at most the private arena, below 90000h bytes minus other users | needs far pointers and a non-SDK link layout; `tools/mz/build.py` already packages separate code/data/stack segments and relocations | The loader accepts general segmented MZ (APPLICATIONS.md), but the arena is shared with KSH and child EXEC, so usable space is smaller than the arena size. Not verified for large data. |
-| B. XMS data API with a paged library (this proposal) | 4096 KiB per session, 8 blocks | works inside the existing SDK module | Needs explicit page transfers; random access costs a trap per miss. |
+| B. XMS data API with a paged library (this proposal) | 8192 KiB per session, 8 blocks | works inside the existing SDK module | Needs explicit page transfers; random access costs a trap per miss. |
 | C. 32-bit flat executables or DPMI | large | none | Out of scope: XMS.md states this API is not a 32-bit executable ABI. |
 
 Options A and B can be combined (far-pointer scratch buffers plus an XMS
@@ -85,9 +85,9 @@ internally. A range outside `bytes` returns 87 and transfers nothing.
 - `bytes` is rounded up to whole KiB for `kapp_xms_alloc`; the block is zeroed
   by the monitor before it is returned (XMS.md). `xarray_open` makes no extra
   clearing pass.
-- Quota: 4096 KiB and eight blocks per session, shared with child EXEC levels.
-  An array larger than the remaining quota fails with error 8. Because one
-  block can be at most 4096 KiB, a single `XArray` cannot exceed 4 MiB.
+- Quota: 8192 KiB and eight blocks per session, shared with child EXEC levels.
+  An array larger than the remaining quota fails with error 8. The library
+  retains its original limit, so a single `XArray` cannot exceed 4 MiB.
 - The cache is **caller-provided static memory** inside the 64 KiB module. With
   the 12 KiB minimum stack and the application's own code and data, a cache of
   4 to 8 pages (16 to 32 KiB) is the realistic range; the demo uses 4 lines per array.
@@ -184,7 +184,7 @@ despite a failed flush, double close), and a randomized comparison against a
 flat reference for every cache size from 1 to 8 lines.
 
 The demo scenarios were additionally run once on the host against a model of the
-XMS contract (4096 KiB quota, eight blocks, 4 KiB transfers, zeroed blocks); all
+XMS contract (8192 KiB quota, eight blocks, 4 KiB transfers, zeroed blocks); all
 passed. That is a logic check only, not a run on the emulated CPU.
 
 ### Browser verification (WebNP2)

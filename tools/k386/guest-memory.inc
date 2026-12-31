@@ -23,24 +23,36 @@ ems_entry:
     jne 1f
     mov byte ptr [bp+28],0x40
     jmp ems_done
+1:  cmp ah,0x41
+    jne 1f
+    mov cx,0xc000
+    jmp ems_count
+1:  cmp ah,0x44
+    jne 1f
+    movzx edi,al
+    movzx ecx,bx
+    mov bx,8
+    call kx_call
+    jc ems_error
+    jmp ems_done
 1:  cmp ah,0x43
     jne 2f
     movzx ecx,bx
     shl ecx,4
-    mov bx,1
+    mov bx,7
     call kx_call
     jc ems_space
     mov [bp+20],dx
     jmp ems_done
 2:  cmp ah,0x45
     jne 3f
-    mov bx,2
+    mov bx,0x102
     call kx_call
     jc ems_invalid
     jmp ems_done
 3:  cmp ah,0x4c
     jne 4f
-    mov bx,6
+    mov bx,0x106
     call kx_call
     jc ems_invalid
     shr cx,4
@@ -49,16 +61,16 @@ ems_entry:
     jne 5f
     mov bx,5
     call kx_call
-    shr cx,4
     neg cx
-    add cx,256
-    mov word ptr [bp+20],256
+    add cx,8192
+    shr cx,4
+    mov word ptr [bp+20],512
     jmp ems_count
 5:  cmp ax,0x5700
     je ems_move
     cmp ah,0x4b
     jne ems_bad
-    mov bx,5
+    mov bx,11
     call kx_call
     mov cx,di
 ems_count:
@@ -84,11 +96,11 @@ ems_move:
     ja ems_bad
     push es
     mov ecx,[si]
-    mov bx,3
+    mov bx,0x103
     mov di,si
     cmp byte ptr [si+4],1
     je 1f
-    mov bx,4
+    mov bx,0x104
     add di,7
     sub si,7
 1:  cmp byte ptr [di+4],1
@@ -125,7 +137,7 @@ xms_entry:
     jne 2f
     mov bx,5
     call kx_call
-    mov dx,4096
+    mov dx,8192
     sub dx,cx
     mov [bp+28],dx
     mov byte ptr [bp+16],0
@@ -141,19 +153,35 @@ xms_entry:
     jne 4f
     mov bx,2
     call kx_call
-    jc xms_invalid
+    jnc xms_done
+    cmp al,0xab
+    je xms_error
+    jmp xms_invalid
+4:  cmp ah,12
+    jne 4f
+    mov bx,9
+    call kx_call
+    jc xms_error
+    mov [bp+16],cx
+    jmp xms_dx
+4:  cmp ah,13
+    jne 4f
+    mov bx,10
+    call kx_call
+    jc xms_error
     jmp xms_done
 4:  cmp ah,14
     jne 5f
-    mov bx,6
+    mov bx,12
     call kx_call
     jc xms_invalid
     mov [bp+20],cx
+    mov [bp+17],dl
     mov bx,5
     call kx_call
     mov ax,8
     sub ax,dx
-    mov [bp+16],ax
+    mov [bp+16],al
     jmp xms_done
 5:  cmp ah,11
     jne xms_bad

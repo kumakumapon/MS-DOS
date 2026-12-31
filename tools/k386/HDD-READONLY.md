@@ -42,11 +42,24 @@ extensions and the clone-only V86OUT marker path are excluded.
 ### Guest memory compatibility
 
 INT 2Fh 4300h/4310h advertises a guest-local XMS entry for functions
-00h, 08h, 09h, 0Ah, 0Bh and 0Eh. INT 67h supports 40h, 42h, 43h, 45h,
-46h, 4Bh, 4Ch and 5700h (move). These are subsets: no EMS page frame,
-mapping, XMS lock, A20 switching, HMA or UMB services. Both share the KX
-quota (4 MiB and eight handles per VM). Free counts report quota, not a
-reservation. Transfers require one conventional endpoint, one owned
+00h and 08h through 0Eh. Lock and unlock nest up to 255 times. The first
+lock pins the driver block. DX:BX identifies a stable guest-only range.
+It cannot be used for host DMA or as a real-mode pointer. Locked blocks
+reject free (ABh). Exit also releases outstanding locks.
+
+INT 67h supports 40h through 46h, 4Bh, 4Ch and 5700h (move). AH=41h
+returns C000h. AH=44h maps logical page BX of handle DX into slot AL
+(0..3), or unmaps it for BX=FFFFh. Each 16 KiB slot aliases the same
+pinned storage used by 5700h, including when two slots map the same
+page. Mapping is private to the current PSP. EXEC starts unmapped and
+restores the parent's frame on return. Free revokes all matching slots.
+Unmapped access faults the guest. DOS broker buffers still require
+conventional RAM. Save/restore map calls, A20 switching, HMA and UMB
+services remain unsupported.
+
+Both services share the KX quota (8 MiB and eight handles per VM).
+Free counts are upper bounds subject to driver availability and EMS
+alignment overhead. Transfers require one conventional endpoint, one owned
 extended block and at most 4096 bytes. XMS moves require an even length.
 The monitor checks each transfer and revokes handles at process exit.
 
@@ -89,8 +102,10 @@ fail-critical-error handler; INT24 is restored on every outcome.
 
 ## Memory and validation
 
-The mailbox/session wire, two application slots, 0xd000 monitor stack boundary
-and public 4096-byte XMS transfer contract remain unchanged. The private scratch
+The mailbox/session wire and public 4096-byte XMS transfer contract remain
+unchanged. Stack guards at E000h and F000h protect the 4 KiB real and 8 KiB
+protected stacks. The shared supervisor page table offsets the extra 4 KiB
+of monitor space. The private scratch
 buffer is 1024 bytes; larger reads/transfers and environments are staged in
 bounded pieces. Guest zero initialization seeds 32 bytes and copies only already
 zeroed, disjoint XMS ranges, avoiding a resident 1 KiB zero table.

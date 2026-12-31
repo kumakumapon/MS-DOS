@@ -8,6 +8,7 @@
 typedef struct {
     K386Frame frame;
     k32 dta;
+    k16 ems[4]; /* Four 16 KiB frame slots, in 4 KiB pages. Zero means unmapped. */
     k16 probe,psp,vif,last_exit,search_valid,search_drive,handles[K386_HANDLES];
     k8 search[21];
     char program[16];

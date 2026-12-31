@@ -17,7 +17,7 @@ static inline void kapp_yield(void) {
  * Wrappers preserve DS/ES and use ES:DI for at most 4096 data bytes.
  * Return 0 on success or a DOS-style error. An allocation may yield while zeroing.
  */
-enum { KAPP_XMS_QUOTA_KIB=4096, KAPP_XMS_TRANSFER=4096 };
+enum { KAPP_XMS_QUOTA_KIB=8192, KAPP_XMS_TRANSFER=4096 };
 typedef struct {unsigned session_kib,session_blocks,process_kib,process_blocks;} KAppXmsUsage;
 static inline unsigned kapp_xms_version(void) {
     unsigned a=0xd389,b=0,c,d;

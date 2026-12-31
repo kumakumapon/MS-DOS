@@ -36,9 +36,10 @@ byte array over one block; see [LARGE-DATA.md](LARGE-DATA.md).
 
 ## Limits and ownership
 
-- Two V86 sessions; each has an independent **4096 KiB quota and eight blocks**.
+- Each V86 session has an **8192 KiB quota and eight blocks**, shared with
+  the [guest EMS/XMS services](HDD-READONLY.md#guest-memory-compatibility).
   Nested EXEC levels share that quota; every block belongs to one PSP.
-- Allocation sizes are whole KiB, 1..4096. Success depends on free host XMS and
+- Allocation sizes are whole KiB, 1..8192. Success depends on free host XMS and
   driver handles. The enhanced WebNP2 profile uses 16 MiB extended memory.
 - A single read/write transfers 0..4096 bytes. Offsets are unsigned 32-bit.
   Both block and conventional-buffer ranges are checked before any data copy;
@@ -59,7 +60,7 @@ byte array over one block; see [LARGE-DATA.md](LARGE-DATA.md).
   driver handle, driver entry point, address or physical page is returned.
 
 Before a newly allocated block is published, all of its bytes are cleared.
-Each real-mode broker turn clears at most **16 KiB** through the resident 4 KiB
+Each real-mode broker turn clears at most **16 KiB** through the resident 1 KiB
 bounce buffer; subsequent scheduler turns continue initialization before
 resuming that application's CPU. No guest instruction observes uncleared data.
 The GUI and the other session can run between turns. End/interruption also
@@ -71,7 +72,7 @@ calls are synchronous and this is not a hard real-time guarantee.
 AX=D389h is a distinct V86-only multiplex service. BX selects the operation.
 Unknown multiplex IDs keep their previous uninstalled behavior. Calling the
 host driver directly remains unavailable. Query returns AX=389Dh, BX=0100h,
-CX=4096 (session quota in KiB), DX=4096 (max transfer bytes), carry clear.
+CX=8192 (session quota in KiB), DX=4096 (max transfer bytes), carry clear.
 
 Other operations return AX=0 / carry clear, or AX=error / carry set. Input
 16-bit token and ES:DI buffer offset use the low word; offset ESI and count ECX

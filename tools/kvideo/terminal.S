@@ -66,6 +66,10 @@ wait:
     je analog
     cmp al,'g'
     je graphics
+    cmp al,'r'
+    je grcg
+    cmp al,'e'
+    je egc
     cmp al,'4'
     je forty
     cmp al,'8'
@@ -149,6 +153,75 @@ fill:
     mov cx,16384
     rep stosw
     ret
+grcg:
+    mov ax,0xa800
+    mov es,ax
+    mov al,0x80
+    out 0x7c,al
+    mov al,0xff
+    out 0x7e,al
+    xor al,al
+    out 0x7e,al
+    not al
+    out 0x7e,al
+    not al
+    out 0x7e,al
+    xor di,di
+    mov cx,2
+    cld
+    rep stosw
+    cmp di,4
+    jne fault
+    test cx,cx
+    jne fault
+    mov al,0xc0
+    out 0x7c,al
+    xor al,al
+    out 0x7e,al
+    not al
+    out 0x7e,al
+    out 0x7e,al
+    not al
+    out 0x7e,al
+    mov WORD PTR es:[0],0x0f0f
+    xor al,al
+    out 0x7c,al
+    jmp wait
+egc:
+    mov ax,0xa800
+    mov es,ax
+    mov al,7
+    out 0x6a,al
+    mov al,5
+    out 0x6a,al
+    mov al,6
+    out 0x6a,al
+    mov al,0x80
+    out 0x7c,al
+    mov dx,0x4a0
+    mov ax,0xfff0
+    out dx,ax
+    mov dx,0x4a4
+    mov ax,0x0c0f      /* NOT CPU source */
+    out dx,ax
+    mov dx,0x4a8
+    mov ax,0x00ff
+    out dx,ax
+    mov ax,0xaaaa
+    mov WORD PTR es:[0],ax
+    mov ax,0xff00
+    out dx,ax
+    mov ax,0x5555
+    mov WORD PTR es:[0],ax
+    xor al,al
+    out 0x7c,al
+    mov al,7
+    out 0x6a,al
+    mov al,4
+    out 0x6a,al
+    mov al,6
+    out 0x6a,al
+    jmp wait
 textmode:
     mov dx,0xa2
     mov al,12
@@ -208,4 +281,4 @@ skipfont: .byte 0
 pitch: .byte 80
 raster: .byte 0x8f
 sync: .byte 0,78,0,0,0,0,0x90,1
-banner: .ascii "KVTERM READY: g graphics, t text, 4/8 modes, n normal, f fault, q quit\r\n$"
+banner: .ascii "KVTERM READY: g graphics, r GRCG, e EGC, t text, 4/8 modes, n normal, f fault, q quit\r\n$"

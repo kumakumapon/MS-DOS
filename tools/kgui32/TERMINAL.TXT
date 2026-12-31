@@ -41,4 +41,7 @@ Run KVTERM.COM (or KVTERM.COM 2). Keys: g graphics, a analog palette,
 t text, 4 forty columns/twenty rows, 8 eighty columns/twenty-five rows,
 n normal attributes, f deliberate port fault, q quit. Semigraphic and
 gaiji cells and standard GDC 16-colour graphics fit the terminal viewport.
-Advanced GRCG/EGC, multiple partitions/pages and DOS FEP are not supported.
+After g use r for GRCG tile/RMW and e for masked EGC CPU operations.
+Shifted EGC blits, compare reads and DOS FEP remain unsupported.
+INT 67h maps four EMS pages at C000h. XMS locks return guest addresses.
+The 8 MiB per-VM quota is shared by both services (eight handles).

@@ -1,5 +1,5 @@
 /* Original small TSR. Called at the monitor's serialized real-mode boundary. */
-#include "video.h"
+#include "charger.h"
 #include "../window/hardware.h"
 extern unsigned short kv_sender_segment,kv_sender_offset;
 extern unsigned kv_old_vector;
@@ -39,9 +39,22 @@ void kv_dispatch(void){
  kv_record.busy=1;
  unsigned id=p.slot;
  if(generations[id]!=p.generation||handles[id]!=p.handle){kv_reset(&slots[id]);generations[id]=p.generation;handles[id]=p.handle;}
- unsigned instruction=p.operation==3,original_eax=p.value;
+ unsigned instruction=p.operation==3,store=p.operation==8,original_eax=p.value;
  KvMemory io={&p,read_memory,write_memory};
  if(p.operation==3){p.result=kv_decode(&p);if(p.result<0)goto publish;}
+ else if(store){
+  K386Frame frame;
+  if(p.value>65536-sizeof frame)goto publish;
+  mem_copy(self,(unsigned)&frame,monitor,p.value,sizeof frame);
+  unsigned di=frame.edi,cx=frame.ecx;
+  p.result=kv_store(&slots[id],&p,&frame,&io);
+  if(p.result>=0){
+   if(di!=frame.edi)mem_copy(monitor,p.value+__builtin_offsetof(K386Frame,edi),self,(unsigned)&frame.edi,sizeof frame.edi);
+   if(cx!=frame.ecx)mem_copy(monitor,p.value+__builtin_offsetof(K386Frame,ecx),self,(unsigned)&frame.ecx,sizeof frame.ecx);
+   p.operation=1;
+  }
+  goto publish;
+ }
  else if(p.operation!=2&&p.operation!=4&&p.operation!=5&&p.width!=1){p.result=-38;goto publish;}
 
  if(p.operation==4){
@@ -55,11 +68,12 @@ void kv_dispatch(void){
  }
  else if(p.operation==5)p.result=kv_bios(&slots[id],&p.port,p.width,p.value,&io);
  else if(p.operation==2)p.result=0;
- else if(p.operation==1||p.operation==7)p.result=kv_out(&slots[id],p.port,p.value,&io);
+ else if(p.operation==1)p.result=kv_out(&slots[id],p.port,p.value,&io);
+ else if(p.operation==7)p.result=kv_word_out(&slots[id],p.port,p.value,&io);
  else if(p.operation==0||p.operation==6)p.result=kv_in(&slots[id],p.port,p.ticks,&p.value,&io);
 publish:
  if(instruction&&p.result>=0){if(!(p.operation&1)){unsigned mask=p.operation==6?65535:255;p.value=(original_eax&~mask)|(p.value&mask);}p.operation&=1;}
- if(instruction||p.operation==5)p.ticks=(slots[id].meta.flags&KV_ACCESS_PAGE?0x2000:0)|(slots[id].meta.flags&KV_GRAPH?0x8000:0)|(slots[id].meta.font_writes||(slots[id].meta.flags&KV_SEMI)||slots[id].meta.columns!=80||slots[id].meta.rows!=25||slots[id].meta.text_start||slots[id].meta.text_pitch!=80?0x4000:0);
+ if(instruction||store||p.operation==5)p.ticks=(slots[id].grcg&128?0x1000:0)|(slots[id].meta.flags&KV_ACCESS_PAGE?0x2000:0)|(slots[id].meta.flags&KV_GRAPH?0x8000:0)|(slots[id].meta.font_writes||(slots[id].meta.flags&KV_SEMI)||slots[id].meta.columns!=80||slots[id].meta.rows!=25||slots[id].meta.text_start||slots[id].meta.text_pitch!=80?0x4000:0);
  p.meta=slots[id].meta;kv_record.generation[id]=p.generation;kv_record.handle[id]=p.handle;kv_record.meta[id]=p.meta;
  kv_record.busy=0;
 done:
