@@ -111,3 +111,9 @@ and a positive result of memory KiB plus one. A change of generation or
 a DOS session returns the full view. KGE1 at GuiState offset 396 records
 compact replies, background compact replies and current XMS frame pages
 as three little-endian u32 counters after the signature.
+
+The live task list shows +N next to the KiB count of a running PM32 program.
+This estimates additional instances from that EXE's current XMS allocation,
+20 KiB per-instance overhead, free client slots and DOS growth capacity. A
+single image must fit the largest extent. Fragmentation and shared allocations
+can change the result. The footer retains the 96 KiB baseline for comparison.

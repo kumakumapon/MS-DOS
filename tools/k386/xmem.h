@@ -1,7 +1,7 @@
 #ifndef K386_XMEM_H
 #define K386_XMEM_H
 #include "abi.h"
-enum { KX_QUERY, KX_ALLOC, KX_FREE, KX_READ, KX_WRITE, KX_USAGE };
+enum { KX_QUERY, KX_ALLOC, KX_FREE, KX_READ, KX_WRITE, KX_USAGE, KX_SIZE };
 enum { KX_VERSION=0x100, KX_QUOTA_KB=4096, KX_BLOCKS=8,
        KX_CHUNK=4096, KX_REQUEST=0x389, KX_ZERO_SLICE=16384 };
 typedef struct {k32 bytes,initialized;k16 owner,handle,token,reserved;} KXBlock;
