@@ -25,6 +25,13 @@ static void snapshots(void){
  assert(!kg_policy(&c,&r,c.generation,&serial,640,400)&&!kg_view_reuse(&c,&key,c.token));
 }
 int main(void){
+ {
+  KgClient c={.token=1,.input_flags=KG_INPUT_CLOSE};
+  kg_enqueue(&c,&(KgEvent){.type=KG_KEY});
+  kg_enqueue(&c,&(KgEvent){.type=KG_QUIT});
+  for(unsigned i=0;i<KG_EVENTS;i++)kg_enqueue(&c,&(KgEvent){.type=KG_KEY,.key=i});
+  assert(c.count==KG_EVENTS&&c.dropped==2&&c.event[c.head].type==KG_QUIT);
+ }
  snapshots();
  open_window();assert(kg_policy(&client,&request,7,&serial,640,400)==1);assert(client.width==344&&client.height==200&&client.generation==7);
  assert(kg_policy(&client,&request,7,&serial,640,400)==-16);

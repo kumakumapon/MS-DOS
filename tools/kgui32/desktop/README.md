@@ -78,7 +78,18 @@ A failed optional allocation bypasses caching for three timer samples.
 After 30 quiet samples with the same unused last owner the driver can
 return trailing GUI client pages to conventional memory. Live DOS banks,
 captured windows and active shell interactions prevent unsafe shrinkage.
-Free RAM remains available for immediate manual reclamation.
+The periodic check also releases unused DOS terminal pairs after a driver
+ownership check and halves the child table while the upper half is empty.
+Live child indexes stay fixed. Free RAM remains available for immediate
+manual reclamation.
+
+For KG_INPUT_CLOSE clients, Alt+F4 and the title button keep the window
+open and show a timer on the close button until cancellation or release.
+The client queue protects the pending quit from overflow. GuiState +452
+exposes five u32 values: guarded requests, completed requests, cancelled
+or superseded requests, peak feedback ticks and peak token-release ticks.
+The last two use the 24-bit 307200 Hz guest clock. Token release excludes
+the subsequent repaint and does not by itself imply XMS reclamation.
 
 The existing debugger prefix is unchanged. Seven little-endian u32 fields
 at offset 368 report KPC1, raster budget in bytes, cumulative hidden pages

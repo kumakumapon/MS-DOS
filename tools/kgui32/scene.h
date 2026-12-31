@@ -30,6 +30,7 @@ typedef struct {
  Rect restored;
  unsigned space_of,pan_x,pan_y,task_generation,faulted;
  int scroll_x,scroll_y,graphical,menu,shell,command,placement;
+ unsigned guarded_close;
  unsigned tree_slot,tree_depth,tree_seen,priority,reason,last_runs,idle_samples;
  KpStatus proc;
  unsigned task_group; /* one-based leader index, zero for ungrouped tasks */

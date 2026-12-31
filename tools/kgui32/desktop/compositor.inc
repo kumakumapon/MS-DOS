@@ -164,6 +164,10 @@ static int paint(void){
  unsigned ended=(unsigned)k32_call(GUI_TICKS,0,0);
  GuiPaintSample sample={(ended-started)&0xffffff,pixels,
                        input_pending?(ended-input_sample)&0xffffff:0,input_pending};
+ if(close_feedback_pending&&!deferred){
+  if(sample.input>gui_state.close_feedback)gui_state.close_feedback=sample.input;
+  close_feedback_pending=0;
+ }
  if(input_pending&&sample.input>gui_state.latency_peak){
   gui_state.latency_queue=(input_taken-input_sample)&0xffffff;
   gui_state.latency_work=(started-input_taken)&0xffffff;

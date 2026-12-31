@@ -823,6 +823,19 @@ static void packages(void){
 }
 int main(void){
  {
+  Scene s;scene_init(&s,800,600);scene_focus(&s,2);
+  s.above=2;s.task[0].guarded_close=1;s.damage_count=0;
+  GuiEvent quit={.type=GUI_KEY,.key=283,.buttons=KG_MOD_ALT};
+  assert(scene_event(&s,&quit)==ACT_END&&s.slot==0);
+  assert(s.active==2&&s.above==2&&s.window[2].open&&!s.damage_count);
+  Rect r=scene_title_control(s.window[2].r,1);
+  GuiEvent tap={.type=GUI_BUTTON,.buttons=1,.x=r.x+5,.y=r.y+5};
+  assert(scene_event(&s,&tap)==ACT_END);
+  assert(s.active==2&&s.above==2&&s.window[2].open);
+  s.task[0].guarded_close=0;
+  assert(scene_event(&s,&quit)==ACT_END&&!s.window[2].open&&!s.above);
+ }
+ {
   Scene s={.width=800,.height=600};
   scene_damage(&s,(Rect){0,0,10,60});
   scene_damage(&s,(Rect){40,10,300,250});
