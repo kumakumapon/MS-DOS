@@ -2,6 +2,7 @@ BUILD ?= build
 all: $(BUILD)/K386CPU.COM
 $(BUILD)/text.o: text.c text.h ../filer/sjis.h | $(BUILD)
 	$(CC) -m32 $(CFLAGS) -c $< -o $@
+$(BUILD)/monitor.elf: CFLAGS += -fomit-frame-pointer -mpreferred-stack-boundary=2 -mincoming-stack-boundary=2
 $(BUILD)/monitor.elf: $(BUILD)/text.o
 $(BUILD)/runtime.o $(BUILD)/engine.o: text.h
 $(BUILD)/text-test: text_test.c text.c text.h ../filer/sjis.h | $(BUILD)

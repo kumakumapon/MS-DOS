@@ -59,6 +59,10 @@ int xmem_service(unsigned id,k16 owner,K386Frame *f,k8 *buffer){
             }
         }
     }else if(op==KX_FREE)error=b?drop(id,b):6;
+    else if(op==KX_SIZE){
+        if(!b||b->initialized!=b->bytes)error=6;
+        else f->ecx=b->bytes/1024;
+    }
     else if(op==KX_READ||op==KX_WRITE){
         k32 n=f->ecx,off=f->edi&65535,at=(f->es&65535)*16+off;
         if(!b||b->initialized!=b->bytes)error=6;

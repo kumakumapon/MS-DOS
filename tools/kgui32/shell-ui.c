@@ -26,13 +26,16 @@ unsigned shell_block_share(const GuiStatus *s){
  return s->largest_kib*100/s->free_kib;
 }
 unsigned shell_app_room(const GuiStatus *s,unsigned dos_kib,unsigned empty,unsigned grow){
+ return shell_image_room(s,dos_kib,empty,grow,96);
+}
+unsigned shell_image_room(const GuiStatus *s,unsigned dos_kib,unsigned empty,unsigned grow,unsigned image){
  if(s->free_kib==~0u||dos_kib==~0u)return ~0u;
- /* 96 KiB contiguous image plus up to 20 KiB of separate PM32 state. */
- if(s->largest_kib<96)return 0;
+ /* Use the live contiguous image allocation including its alignment page. */
+ if(!image||image>4100||s->largest_kib<image)return 0;
  /* A new GUI owner uses a 1 KiB client record and a host bank of
   * under 4 KiB. This is an estimate: legacy fallback uses 3 KiB more. */
  if(grow>dos_kib/5)grow=dos_kib/5;
- unsigned room=s->free_kib/116;
+ unsigned room=s->free_kib/(image+20);
  return room<empty+grow?room:empty+grow;
 }
 Rect shell_close(const Scene *s){

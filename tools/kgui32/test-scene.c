@@ -730,6 +730,11 @@ static void memory_pressure(void){
  assert(panel.y+panel.h>=350&&panel.y+panel.h<=s.height-32);
  GuiStatus status={.free_kib=696,.largest_kib=348};
  assert(shell_block_share(&status)==50);
+ assert(shell_image_room(&status,100,2,10,48)==10);
+ assert(shell_image_room(&status,100,2,10,256)==2);
+ assert(shell_image_room(&status,100,2,10,349)==0);
+ assert(shell_image_room(&status,4,0,10,48)==0);
+ assert(shell_image_room(&status,100,2,10,0)==0);
  assert(shell_app_room(&status,24,2,10)==6);
  assert(shell_app_room(&status,4,2,10)==2);
  assert(shell_app_room(&status,5,2,10)==3);

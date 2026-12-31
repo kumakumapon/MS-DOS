@@ -19,6 +19,9 @@ int main(void){
     k16 a=alloc(0,0x8000,1024),b=alloc(1,0x8000,1024);assert(a!=b);
     KXBlock *block=&k386_xmem.blocks[0][0];assert(block->bytes==1024*1024&&block->initialized==block->bytes);
     for(unsigned i=0;i<block->bytes;i++)assert(store[block->handle][i]==0);
+    f=frame(KX_SIZE,a);assert(!run(0,0x8000,&f)&&f.ecx==1024);
+    f=frame(KX_SIZE,a);assert(run(1,0x8000,&f)==6);
+    f=frame(KX_SIZE,a);assert(run(0,0x8001,&f)==6);
     for(unsigned i=0;i<5;i++)guest[0][0x20005+i]=0x31+i;
     f=frame(KX_WRITE,a);f.esi=65535;f.ecx=5;assert(!run(0,0x8000,&f));
     memset(guest[0]+0x20005,0,5);f.ebx=KX_READ;assert(!run(0,0x8000,&f));for(unsigned i=0;i<5;i++)assert(guest[0][0x20005+i]==0x31+i);

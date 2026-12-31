@@ -61,3 +61,19 @@ precedence, original COMMAND.COM on HDD, two V86 contexts, mixed PM32 progress,
 forced/fault/normal cleanup and byte-identical FD/HDD on PEGC/Cirrus.
 
 Browser E2E runs in GitHub Actions. Do not start npm run preview in this chat.
+
+### D14 clone test exception
+
+The restrictions above describe shipped volumes. On a private KHD98 copy,
+adding the exact eight ASCII bytes `V86TEST1` to `APPS/V86TEST.TAG` enables
+INT 21h AH=5Bh (CX=0) for one new file, `WORK/V86OUT.TXT`, on that drive.
+This is an explicit media opt-in, not authentication. Do not add the marker to
+a production image. Existing output is never replaced. One V86 writer across
+both sessions may send 1–1024 bytes per AH=40h call, 4096 bytes total.
+Reads while open, duplication, inheritance and seeking are refused. Closing
+or reaping the owner releases the handle. An interrupted write can leave a
+partial new file. This lock does not cover PM32 operations or external tools.
+
+AH=36h resolves DL=0 using the VM's current drive. Invalid or unverified drives
+return AX=FFFFh. K386 XMS operation 6 (SDK kapp_xms_size) returns the size in
+KiB of an initialized token belonging to this session and PSP.

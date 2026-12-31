@@ -1,3 +1,4 @@
+static unsigned available_slots;
 static void sample_memory(int timer){
  GuiStatus next;
  if(k32_call(GUI_STATUS,(u32)&next,sizeof next)){
@@ -9,6 +10,11 @@ static void sample_memory(int timer){
  int block=k32_call(GUI_CAPACITY,7,0);
  unsigned dos=block<0?~0u:(unsigned)block,empty=0;
  for(int i=0;i<scene.slots;i++)empty+=!views[i].state&&!clients[i].token&&!scene.window[i+2].open;
+ if(available_slots!=empty||dos!=gui_state.dos_largest_kib||next.free_kib!=desktop_status.free_kib||
+    next.largest_kib!=desktop_status.largest_kib){
+  available_slots=empty;
+  if(scene.shell_page==SHELL_TASKS)scene_damage(&scene,(Rect){190,94,48,204});
+ }
  unsigned estimate=shell_app_room(&next,dos,empty,scene.dynamic?K386_SLOT_LIMIT-scene.slots:0);
  if(scene.shell_page==SHELL_TASKS&&(dos!=gui_state.dos_largest_kib||estimate!=gui_state.estimated_apps||
     next.free_kib!=desktop_status.free_kib||next.largest_kib!=desktop_status.largest_kib))
@@ -224,6 +230,11 @@ static void draw_shell(void){
     }
     text(121,row.y+16,"KiB",fg);
     number(151,row.y+16,tasks[at].memory,fg);
+    if(!scene.tree&&v->kind==1&&tasks[at].memory){
+     unsigned room=shell_image_room(&desktop_status,gui_state.dos_largest_kib,available_slots,
+        scene.dynamic?K386_SLOT_LIMIT-scene.slots:0,tasks[at].memory);
+     if(room!=~0u){text(192,row.y+16,"+",fg);number(201,row.y+16,room,fg);}
+    }
    }
    if(scene.tree)draw_process(at,row.y);
    if(scene.task[at].task_generation)button(246,row.y+2,64,v->state==4?"Retry":"End");

@@ -25,6 +25,7 @@ int main(void){
     if(kapp_xms_alloc(1024,&token))return fail("allocate");
     if(check(1024*1024,session))return 1;
     unsigned extra;KAppXmsUsage usage;
+    if(kapp_xms_size(token,&extra)||extra!=1024)return fail("block size");
     if(kapp_xms_usage(&usage)||usage.process_kib!=1024||usage.process_blocks!=1)return fail("usage");
     if(kapp_xms_alloc(0,&extra)!=87||kapp_xms_alloc(4096,&extra)!=8)return fail("quota");
     /* Odd offsets/counts, end byte and overflow must all be safe. */

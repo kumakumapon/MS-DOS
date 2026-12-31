@@ -47,9 +47,11 @@ void k386_clock(unsigned id){
     }
     if(r->timer_pending&&r->process.vif&&v->state==K386_WAITING)v->state=K386_RUNNING;
 }
-static void close_token(k16 token){if(token&&token<0xff00){unsigned old=fd_disk_critical(1,0);p_close(token-1);fd_disk_critical(0,old);}}
+/* A single non-inheritable DOS handle across the two serialized VMs. */
+static k16 writer, written;
+static void close_token(k16 token){if(token==writer)writer=0;if(token&&token<0xff00){unsigned old=fd_disk_critical(1,0);p_close(token-1);fd_disk_critical(0,old);}}
 static void close_files(unsigned id){for(int i=0;i<K386_HANDLES;i++){close_token(sessions[id].handles[i]);sessions[id].handles[i]=0;}}
-static int duplicate(k16 token){if(!token)return 0;if(token>=0xff00)return token;unsigned a=0x4500,b=token-1;__asm__ volatile("int $0x21; jnc 1f; neg %%eax; 1:":"+a"(a):"b"(b):"cc","memory");return (int)a<0?(int)a:(int)(a&65535)+1;}
+static int duplicate(k16 token){if(!token)return 0;if(token==writer)return -5;if(token>=0xff00)return token;unsigned a=0x4500,b=token-1;__asm__ volatile("int $0x21; jnc 1f; neg %%eax; 1:":"+a"(a):"b"(b):"cc","memory");return (int)a<0?(int)a:(int)(a&65535)+1;}
 static int inherit(unsigned id,k16 *out){for(int i=0;i<K386_HANDLES;i++)out[i]=0;for(int i=0;i<K386_HANDLES;i++){int n=duplicate(sessions[id].handles[i]);if(n<0){for(int j=0;j<i;j++)close_token(out[j]);return -n;}out[i]=n;}return 0;}
 static void jft(unsigned id){k8 table[20];for(int i=0;i<20;i++)table[i]=i<K386_HANDLES&&sessions[id].handles[i]?i:255;put(id,(k32)runtime[id].process.psp*16+0x18,table,20);}
 static void arenas(unsigned id){K386Arena *a=&runtime[id].arena;for(unsigned i=0;i<a->count;i++){k8 m[16]={0};K386Block *b=&a->block[i];m[0]=i+1==a->count?'Z':'M';m[1]=b->owner;m[2]=b->owner>>8;m[3]=b->size;m[4]=b->size>>8;put(id,(k32)(b->segment-1)*16,m,16);}}
@@ -69,11 +71,30 @@ static int disk_path(unsigned id,const char *input,char *out,int wild){
  K386Drives *d=&runtime[id].drives;int e=k386_drive_path(d,input,out,wild);
  return e?e:live_drive(d,out[0]-'A');
 }
+static int output_path(const char *path){return !fd_cmp(path+1,":\\WORK\\V86OUT.TXT");}
 static int regular_open(const char *path){
+ if(writer&&output_path(path))return -32;
  int h=p_open(path);if(h<0)return h;unsigned a=0x4400,device;
  __asm__ volatile("int $0x21; jnc 1f; movl $-1,%%eax; 1:":"+a"(a),"=d"(device):"b"(h):"cc","memory");
  if(a!=~0u&&!(device&128))return h;
  p_close(h);return -5;
+}
+/* Clone-only opt-in. DOS CREATE NEW is atomic and never truncates. */
+static int create_probe(K386Drives *d,const char *path){
+ char marker[]="A:\\APPS\\V86TEST.TAG", data[9];
+ if(!output_path(path)||path[0]!='A'+d->hdd||!fd_hdd_verified(d->hdd))return -5;
+ if(writer)return -32;
+ marker[0]=path[0];
+ int h=regular_open(marker);
+ if(h<0)return -5;
+ int n=p_read(h,data,sizeof data);
+ p_close(h);
+ if(n!=8)return -5;
+ for(int i=0;i<8;i++)if(data[i]!="V86TEST1"[i])return -5;
+ unsigned a=0x5b00;
+ __asm__ volatile("int $0x21; movzwl %%ax,%%eax; jnc 1f; negl %%eax; 1:":"+a"(a):"c"(0),"d"((unsigned)path):"cc","memory");
+ if((int)a>=0){writer=a+1;written=0;}
+ return (int)a;
 }
 static int file_length(int h,k32 *length) {
     unsigned a=0x4202,b=h,c=0,d=0;
@@ -218,6 +239,15 @@ static void broker_inner(unsigned id){
     if(s->request==KX_REQUEST){s->request=xmem_service(id,p->psp,f,transfer)?KX_REQUEST:0;return;}
     if(s->request==0x0e){unsigned drive=f->edx&255;result=-live_drive(&r->drives,drive);
         if(!result){r->drives.current=drive;result=r->drives.hdd<26?r->drives.hdd+1:1;}
+    }else if(s->request==0x36){
+        unsigned drive=(f->edx&255)?(f->edx&255)-1:r->drives.current;
+        unsigned a=0x3600,b,c,d=drive+1;
+        if(live_drive(&r->drives,drive))a=65535;
+        else{
+            __asm__ volatile("int $0x21":"+a"(a),"=b"(b),"=c"(c),"+d"(d)::"cc","memory");
+            if((a&65535)!=65535){f->ebx=b&65535;f->ecx=c&65535;f->edx=d&65535;}
+        }
+        result=a&65535;
     }else if(s->request==0x47){unsigned drive=(f->edx&255)?(f->edx&255)-1:r->drives.current;
         result=-live_drive(&r->drives,drive);if(!result){int slot=k386_drive_slot(&r->drives,drive);const char *cwd=r->drives.cwd[slot];
             unsigned n=fd_len(cwd+3)+1;result=put(id,(f->ds&65535)*16+(f->esi&65535),cwd+3,n)?0:-13;}
@@ -258,9 +288,13 @@ static void broker_inner(unsigned id){
         else if(s->request==0x49)result=-arena_free(&r->arena,f->es&65535,p->psp);
         else{result=-arena_resize(&r->arena,f->es&65535,f->ebx&65535,p->psp,&available);if(result)f->ebx=available;else if((f->es&65535)==p->psp)putword(id,(k32)p->psp*16+2,p->psp+(f->ebx&65535));}
         arenas(id);
-    }else if(s->request==0x3d){
+    }else if(s->request==0x3d||s->request==0x5b){
         int at;for(at=5;at<K386_HANDLES&&s->handles[at];at++);
         if(at==K386_HANDLES)result=-4;
+        else if(s->request==0x5b){
+            if((f->ecx&65535)||disk_path(id,(char *)transfer,path,0))result=-5;
+            else if((result=create_probe(&r->drives,path))>=0){s->handles[at]=writer;result=at;}
+        }
         else if(!fd_cmp((char *)transfer,"CON")||!fd_cmp((char *)transfer,"CON:")){s->handles[at]=0xff02;result=at;}
         else if(!fd_cmp((char *)transfer,"NUL")){s->handles[at]=0xff06;result=at;}
         else if(f->eax&3)result=-5;
@@ -272,6 +306,13 @@ static void broker_inner(unsigned id){
     else if(s->request==0x2a||s->request==0x2c){unsigned a=(unsigned)s->request<<8,c,d;__asm__ volatile("int $0x21":"+a"(a),"=c"(c),"=d"(d)::"ebx","cc","memory");f->eax=a&65535;f->ecx=c&65535;f->edx=d&65535;s->request=0;return;}
     else if(handle>=K386_HANDLES||!s->handles[handle])result=-6;
     else if(s->request==0x3e){close_token(s->handles[handle]);s->handles[handle]=0;jft(id);}
+    else if(s->handles[handle]==writer){
+        unsigned n=f->ecx&65535;
+        if(s->request!=0x40||!n||n>sizeof transfer||written+n>4096||!fd_hdd_verified(r->drives.hdd))result=-5;
+        else if(!get(id,(f->ds&65535)*16+(f->edx&65535),transfer,n))result=-13;
+        else{result=p_write(writer-1,transfer,n);if(result>0)written+=result;}
+    }
+    else if(s->request==0x40)result=-5;
     else if(s->request==0x45||s->request==0x46){
         unsigned dest=f->ecx&65535;if(s->request==0x45){for(dest=0;dest<K386_HANDLES&&s->handles[dest];dest++);}
         if(dest>=K386_HANDLES)result=-4;else{result=duplicate(s->handles[handle]);if(result>=0){close_token(s->handles[dest]);s->handles[dest]=result;result=dest;jft(id);}}

@@ -34,6 +34,13 @@ static inline unsigned kapp_xms_alloc(unsigned kb,unsigned *token) {*token=0;ret
 static inline unsigned kapp_xms_free(unsigned token) {return kapp_xms_call(2,&token,0,0,0);}
 static inline unsigned kapp_xms_read(unsigned token,unsigned offset,void *out,unsigned count) {return kapp_xms_call(3,&token,offset,out,count);}
 static inline unsigned kapp_xms_write(unsigned token,unsigned offset,const void *in,unsigned count) {return kapp_xms_call(4,&token,offset,(void *)in,count);}
+/* Query only a fully initialized block owned by this PSP. */
+static inline unsigned kapp_xms_size(unsigned token,unsigned *kib) {
+    unsigned a=0xd389,b=6,c=0,d=token;
+    __asm__ volatile("int $0x2f":"+a"(a),"+b"(b),"+c"(c),"+d"(d)::"cc","memory");
+    if(!a)*kib=c;
+    return a;
+}
 static inline unsigned kapp_xms_usage(KAppXmsUsage *usage) {
     unsigned a=0xd389,b=5,c,d,si,di;
     __asm__ volatile("int $0x2f":"+a"(a),"+b"(b),"=c"(c),"=d"(d),"=S"(si),"=D"(di)::"cc","memory");

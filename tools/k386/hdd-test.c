@@ -6,6 +6,11 @@ extern volatile HddStats v86_hdd_stats;
 static u8 buffer[4096],dta[43],env[1536] __attribute__((aligned(16)));
 static void check(int condition,int actual){v86_hdd_stats.checks++;if(!condition){if(!v86_hdd_stats.error){v86_hdd_stats.first=v86_hdd_stats.checks;v86_hdd_stats.actual=actual;}v86_hdd_stats.error++;}}
 static unsigned drive(void){unsigned a=0x1900;__asm__ volatile("int $0x21":"+a"(a)::"cc","memory");return a&255;}
+static unsigned sectors(unsigned letter){
+ unsigned a=0x3600,b,c,d=letter;
+ __asm__ volatile("int $0x21":"+a"(a),"=b"(b),"=c"(c),"+d"(d)::"cc","memory");
+ return a&65535;
+}
 static int select_drive(unsigned d){unsigned a=0x0e00;__asm__ volatile("int $0x21; movzwl %%ax,%%eax; jnc 1f; negl %%eax; 1:":"+a"(a):"d"(d):"cc","memory");return (int)a;}
 static int cwd(unsigned d,char *out){unsigned a=0x4700;__asm__ volatile("int $0x21; movzwl %%ax,%%eax; jnc 1f; negl %%eax; 1:":"+a"(a):"d"(d),"S"((unsigned)out):"cc","memory");return (int)a;}
 static int path_call(unsigned fn,const char *path,unsigned value){unsigned a=fn,c=value;__asm__ volatile("int $0x21; movzwl %%ax,%%eax; jnc 1f; negl %%eax; 1:":"+a"(a),"+c"(c):"d"((unsigned)path):"cc","memory");return (int)a;}
@@ -43,6 +48,31 @@ int main(void){
  }
  unsigned own=drive();check(own<26,own);if(own>25)return report("unused");path[0]='A'+own;
  check(!cwd(0,directory)&&!fd_cmp(directory,"APPS"),directory[0]);
+ const char *out="\\WORK\\V86OUT.TXT";
+ if(mode[0]=='W'||mode[0]=='L'||mode[0]=='R'){
+  int file=path_call(0x5b00,out,0);
+  if(mode[0]=='L'){
+   check(file==-32,file);check(p_open(out)==-32,32);
+  }else if(mode[0]=='R'){
+   check(file==-80,file);
+   file=p_open(out);check(file>=0,file);
+   if(file>=0){check(p_read(file,buffer,16)==8,8);check(!p_close(file),file);}
+  }else{
+   check(file>=0,file);
+   if(file>=0){
+    check(duplicate(file,10)==-5,file);
+    check(p_write(file,buffer,1025)<0,file);
+    check(p_write(file,"K386",4)==4,file);
+    v86_hdd_stats.stage=6;p_output("V86 WRITE HELD\r\n");p_key();
+    check(p_write(file,"TEST",4)==4,file);
+    check(!p_close(file),file);
+   }
+  }
+  return report("V86 CLONE PASS\r\n");
+ }
+ check(sectors(0)!=65535&&sectors(0)==sectors(own+1),36);
+ check(sectors(27)==65535,27);
+ check(path_call(0x5b00,out,0)==-5,5);
  int h=p_open("VDATA.BIN");check(h>=0,h);if(h<0)return report("unused");
  if(mode[0]=='H'||mode[0]=='X'){
   v86_hdd_stats.stage=5;p_output("V86 HDD HANDLE HELD\r\n");p_key();
