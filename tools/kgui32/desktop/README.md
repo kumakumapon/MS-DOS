@@ -126,3 +126,8 @@ checks this between bands (up to 120 rows). It can yield once before a full
 pass must complete. The remaining rectangles are merged with new damage.
 The scheduler requests up to four peer slices at that capacity, one while
 input is queued. Older drivers reject the query and the full paint continues.
+
+While ready, the driver publishes 0x80 plus the low two sampled mouse
+button bits at KG32DRV1 byte 152 (a little-endian u32). At shutdown this
+word returns to its original use as the stack guard result. A browser can
+wait for both edges with a bounded timeout instead of a fixed pulse.

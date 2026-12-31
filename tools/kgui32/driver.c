@@ -130,6 +130,9 @@ static void pump(void){
   Mouse m=mouse_read();
   if(m.x!=previous.x||m.y!=previous.y||m.buttons!=previous.buttons)
    enqueue((GuiEvent){.type=m.buttons!=previous.buttons?GUI_BUTTON:GUI_MOTION,.x=m.x,.y=m.y,.buttons=m.buttons,.ticks=m.ticks});
+  /* Byte 152 reports sampled buttons only while ready. Shutdown replaces
+   * the word with the original stack guard result. */
+  gui_record.reserved[0]=0x80|(m.buttons&3);
   previous=m;if(!mouse_queued())break;
  }
  volatile u8 *gesture=(volatile u8 *)&gui_record.reserved[25]+2;
