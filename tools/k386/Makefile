@@ -121,6 +121,9 @@ $(BUILD)/resourcecheck.elf: $(BUILD)/resourcecheck.o $(BUILD)/resource-client.o 
 $(BUILD)/KRESCHK.COM: $(BUILD)/resourcecheck.elf
 	objcopy -O binary $< $@
 all: $(BUILD)/KSH.COM
+# Keep the shell and DOS wrappers compact on the complete GUI floppy.
+$(BUILD)/shell.o $(BUILD)/app-dos.o: private CFLAGS += -fomit-frame-pointer
+$(BUILD)/shell.o $(BUILD)/app-dos.o: Makefile
 $(BUILD)/shell.o: shell.c ../filer/filer.h | $(BUILD)
 	$(CC) -m16 -mpreferred-stack-boundary=2 -mincoming-stack-boundary=2 $(CFLAGS) -DDOS -c $< -o $@
 $(BUILD)/shell.elf: $(BUILD)/shell.o $(BUILD)/start.o $(BUILD)/dos.o $(BUILD)/core.o ../filer/com.ld

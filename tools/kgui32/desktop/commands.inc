@@ -40,7 +40,11 @@ static void launch_app(int act,const char *document){
  const ShellApp *app=shell_app(act);if(!app)return;
  const char *path=document?document:app->command;
  for(unsigned i=0;i<128;i++){tasks[id].path[i]=path[i];if(!path[i])break;}
+ unsigned before=k32_call(GUI_TICKS,0,0);
  tasks[id].error=session_command(id,GS_CREATE,0);scene.action_result=tasks[id].error;
+ unsigned cost=((unsigned)k32_call(GUI_TICKS,0,0)-before)&0xffffff;
+ gui_state.launch_count++;
+ if(cost>gui_state.launch_max)gui_state.launch_max=cost;
  tasks[id].resume=tasks[id].error?0:resume_launch;
  if(!tasks[id].error){shell_record_launch(&scene,act);scene_focus(&scene,id+2);}
  else {

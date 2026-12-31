@@ -131,3 +131,14 @@ While ready, the driver publishes 0x80 plus the low two sampled mouse
 button bits at KG32DRV1 byte 152 (a little-endian u32). At shutdown this
 word returns to its original use as the stack guard result. A browser can
 wait for both edges with a bounded timeout instead of a fixed pulse.
+
+### Launcher burst latency
+
+Plain printable keys and backspace in Search are handled by the shell.
+They need no child snapshot. When more input is queued, the desktop can
+merge up to eight edits into one paint, keeping the first timestamp. Enter,
+focus changes and other application events retain normal ownership checks.
+The peak input sample at GuiState +420 records 307200 Hz ticks from event
+timestamp to dequeue, dequeue to composition, and composition to present.
+The source categories are pointer, Enter, shell key and other key. No typed
+text is recorded. The GS_CREATE maximum is independent of that peak.

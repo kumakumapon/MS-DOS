@@ -146,6 +146,27 @@ static int begin(Owner *o,K32Io *r,int recovery,int creation){
  if(recovery)copy(next.destination,buffer,r->bytes);
  e=begin_paths(o,&next,creation);if(!e)r->token=o->tx.token;return e;
 }
+/* Capture the revision before accepting an update. The ordinary commit
+ * path rechecks it under the same TMP lock before publishing the file. */
+static int begin_replace(Owner *o,K32Io *r){
+ char path[24];int e=k32_io_path(o->drive,r->name,0,path);
+ if(e)return e;
+ int h=file_open(o,path);if(h<0)return h;
+ File *f=&o->file[file_index(o,h)];
+ unsigned hash=2166136261u,n=0;
+ if(f->bytes>65536)e=-27;
+ while(!e&&n<f->bytes){
+  unsigned left=f->bytes-n;
+  int got=data_io(f->h,left>4096?4096:left,0);
+  if(got<=0||(unsigned)got>left){e=-5;break;}
+  for(int j=0;j<got;j++)hash=(hash^buffer[j])*16777619u;
+  n+=got;
+ }
+ if(file_close(o,h))return -117;
+ if(e)return e;
+ r->exists=1;r->length=n;r->hash=hash;
+ return begin(o,r,0,0);
+}
 static int advance(Owner *o){
  Transaction *t=&o->tx;
  if(t->phase>3)return -117;
@@ -226,7 +247,7 @@ void io_dispatch(void){
  if(io_sender_offset>65536-sizeof(K32IoPacket))return;
  K32IoPacket p;mem_copy(self,(unsigned)&p,io_sender_segment,io_sender_offset,sizeof p);p.result=-22;
  unsigned short msw;__asm__ volatile("smsw %0":"=r"(msw));
- if(p.version!=1||p.size!=sizeof p||(msw&1)||mem_get(indos_segment,indos_offset)||p.owner<0x100000||p.owner>=0x2000000||(p.owner&4095)||!p.epoch||p.operation<1||p.operation>4)goto done;
+ if(p.version!=1||p.size!=sizeof p||(msw&1)||mem_get(indos_segment,indos_offset)||p.owner<0x100000||p.owner>=0x2000000||(p.owner&4095)||!p.epoch||p.operation<1||p.operation>5)goto done;
  for(unsigned i=0;i<16;i++)if(mem_get(self,(unsigned)__io_stack_guard+i)!=0xa5)io_record.stack_ok=0;
  if(!io_record.stack_ok){p.result=-75;goto done;}
  io_record.calls++;io_record.busy=1;
@@ -251,13 +272,12 @@ void io_dispatch(void){
  }
  K32Io r;mem_copy(self,(unsigned)&r,io_sender_segment,p.request,sizeof r);
  if((r.operation==K32_IO_WRITE||r.operation==K32_IO_RECOVER||r.operation==K32_IO_FS)&&r.bytes<=4096)mem_copy(self,(unsigned)buffer,io_sender_segment,p.buffer,r.bytes);
- /* Trusted V86 CREATE NEW uses the same path lock and TMP transaction
-  * as PM32, but can never replace an existing file. */
- if(p.operation==4){
+ /* Separate create-only and update-only V86 requests. */
+ if(p.operation==4||p.operation==5){
   p.result=-13;
   if(r.operation==K32_IO_BEGIN&&!k32_io_validate(&r)&&!r.exists&&o->hdd&&
      o->drive==r.offset&&fd_hdd_verified(o->drive)&&!ready(o)){
-   disk_access(1);p.result=begin(o,&r,0,1);
+   disk_access(1);p.result=p.operation==5?begin_replace(o,&r):begin(o,&r,0,1);
   }
  }
  else if((r.operation==K32_IO_OPEN||r.operation==K32_IO_BEGIN)&&(same(r.name,KG_LAYOUT_FILE)||same(r.name,KG_HISTORY_FILE))&&!fd_hdd_verified(o->drive))p.result=-13;

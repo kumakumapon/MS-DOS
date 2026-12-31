@@ -36,15 +36,15 @@ static void type_file(const char *path) {
     p_close(h);output("\r\n");
 }
 /* SAVE accepts a full DOS path or a relative name in the Work directory. */
-static void save_line(char *path) {
+static void save_line(char *path,int update) {
     char *text=path;
     while(*text&&*text!=' ')text++;
     if(*text)*text++=0;
     if(!*text){output("SAVE \\WORK\\DOSNOTE.TXT text\r\n");return;}
-    unsigned a=0x5b00;
+    unsigned a=update?0x3c00:0x5b00;
     __asm__ volatile("int $0x21; movzwl %%ax,%%eax; jnc 1f; negl %%eax; 1:"
                      :"+a"(a):"c"(0),"d"((unsigned)path):"cc","memory");
-    if((int)a<0){output((int)a==-80?"File exists\r\n":(int)a==-32?"File busy\r\n":"Cannot create Work file\r\n");return;}
+    if((int)a<0){output((int)a==-2?"File not found\r\n":(int)a==-80?"File exists\r\n":(int)a==-32?"File busy\r\n":"Cannot save Work file\r\n");return;}
     int n=fd_len(text);
     text[n++]='\r';text[n++]='\n';
     int wrote=p_write(a,text,n);
@@ -79,11 +79,12 @@ int main(void) {
         if(same(command,"EXIT"))return 0;
         if(command[0]>='A'&&command[0]<='Z'&&command[1]==':'&&!command[2]&&!args[0]){
             unsigned a=0x0e00,d=command[0]-'A';__asm__ volatile("int $0x21; jnc 1f; neg %%eax; 1:":"+a"(a):"d"(d):"cc","memory");if((int)a<0)output("Drive unavailable\r\n");
-        }else if(same(command,"HELP"))output("VER DIR TYPE CD A:/HDD: ECHO CLS TIME EXIT\r\nKDESK/386 EXE apps: NAME [arguments]\r\nSAVE \\WORK\\DOSNOTE.TXT text (new only)\r\n");
+        }else if(same(command,"HELP"))output("VER DIR TYPE CD A:/HDD: ECHO CLS TIME EXIT\r\nKDESK/386 EXE apps: NAME [arguments]\r\nSAVE \\WORK\\DOSNOTE.TXT text (new only)\r\nREPLACE path text (existing only)\r\n");
         else if(same(command,"VER"))output("MS-DOS 4.00 / K386 guest shell\r\n");
         else if(same(command,"ECHO")){output(args);output("\r\n");}
         else if(same(command,"DIR"))list(args);
-        else if(same(command,"SAVE"))save_line(args);
+        else if(same(command,"SAVE"))save_line(args,0);
+        else if(same(command,"REPLACE"))save_line(args,1);
         else if(same(command,"TYPE"))type_file(args);
         else if(same(command,"TIME"))clock_time();
         else if(same(command,"CLS")){unsigned a=0x0c00;__asm__ volatile("int $0x18":"+a"(a)::"cc","memory");}

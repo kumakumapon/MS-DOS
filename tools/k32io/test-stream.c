@@ -319,6 +319,37 @@ static void test_external(const char *fixture){
  assert(!dispatch(o,&list));
  clear();puts("KGP2: packer, enumeration, install, update failures, explicit recovery, rollback, removal PASS");
 }
+static void test_dos_replace(void){
+ clear();
+ Owner *o=&owners[0];K32Io r=request(K32_IO_BEGIN,"DOSNOTE.TXT");
+ assert(begin_replace(o,&r)==-2);
+ const char *target="A:\\WORK\\DOSNOTE.TXT";
+ int h=open_path(target,1);
+ memset(buffer,'A',4096);
+ assert(data_io(h,4096,1)==4096&&data_io(h,4096,1)==4096&&!close_handle(h));
+ assert(!begin_replace(o,&r)&&r.length==8192);
+ K32Io peer=request(K32_IO_BEGIN,"DOSNOTE.TXT");
+ assert(dispatch(&owners[1],&peer)==-16);
+ disk[find(target)].data[4100]='B';
+ assert(commit(o,&r)==-116);
+ abort_request(o,&r,0);
+ assert(disk[find(target)].bytes==8192&&disk[find(target)].data[4100]=='B');
+ r=request(K32_IO_BEGIN,"DOSNOTE.TXT");
+ assert(!begin_replace(o,&r));
+ r.operation=K32_IO_WRITE;r.bytes=3;memcpy(buffer,"new",3);
+ assert(dispatch(o,&r)==3);
+ fail_rename=2;
+ assert(commit(o,&r)<0);
+ assert(disk[find(target)].bytes==8192&&disk[find(target)].data[4100]=='B');
+ abort_request(o,&r,0);
+ r=request(K32_IO_BEGIN,"DOSNOTE.TXT");
+ assert(!begin_replace(o,&r));
+ r.operation=K32_IO_WRITE;r.bytes=3;memcpy(buffer,"new",3);
+ assert(dispatch(o,&r)==3&&!commit(o,&r));
+ assert(disk[find(target)].bytes==3&&!memcmp(disk[find(target)].data,"new",3));
+ assert(!handles(o)&&find("A:\\WORK\\DOSNOTE.TMP")==-1&&find("A:\\WORK\\DOSNOTE.BAK")==-1);
+ clear();
+}
 static void test_dos_create(void){
  clear();
  K32Io dos=request(K32_IO_BEGIN,"DOSNOTE.TXT"),pm=dos;
@@ -335,7 +366,7 @@ static void test_dos_create(void){
  clear();
 }
 int main(int argc,char **argv){
- test_dos_create();
+ test_dos_create();test_dos_replace();
  assert(argc==2);
  test_external(argv[1]);
  test_packages();

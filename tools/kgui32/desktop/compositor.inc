@@ -156,6 +156,13 @@ static int paint(void){
  unsigned ended=(unsigned)k32_call(GUI_TICKS,0,0);
  GuiPaintSample sample={(ended-started)&0xffffff,pixels,
                        input_pending?(ended-input_sample)&0xffffff:0,input_pending};
+ if(input_pending&&sample.input>gui_state.latency_peak){
+  gui_state.latency_queue=(input_taken-input_sample)&0xffffff;
+  gui_state.latency_work=(started-input_taken)&0xffffff;
+  gui_state.latency_paint=sample.elapsed;
+  gui_state.latency_source=input_source;
+  gui_state.latency_peak=sample.input;
+ }
  k32_call(GUI_PERFORMANCE,(u32)&sample,sizeof sample);
  if(!deferred){input_pending=0;scene.damage_count=0;gui_state.presents++;gui_state.frames++;}
  return 0;

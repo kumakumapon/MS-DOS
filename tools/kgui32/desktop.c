@@ -36,6 +36,8 @@ typedef struct {u32 magic,version,frames,events,mx,my,x0,y0,x1,y1,active,drag,pr
  u32 pressure_magic,cache_limit,hidden_pages,cache_misses,fragment_kib,samples,auto_trimmed;
  u32 efficiency_magic,compact_views,compact_background,xms_slots;
  u32 queue_checks,paint_yields;
+ u32 latency_peak,latency_queue,latency_work,latency_paint,latency_source;
+ u32 launch_count,launch_max,search_merges;
 } GuiState;
 _Static_assert(__builtin_offsetof(GuiState,efficiency_magic)==396,"efficiency ABI");
 _Static_assert(__builtin_offsetof(GuiState,pressure_magic)==368,"pressure debugger ABI");
@@ -52,7 +54,7 @@ static K32Revision pins_revision,history_revision;
 static unsigned history_available,history_serial;
 static unsigned pins_available;
 static GuiStatus desktop_status;
-static unsigned desktop_slots,desktop_ime,input_pending,input_sample;
+static unsigned desktop_slots,desktop_ime,input_pending,input_sample,input_taken,input_source;
 static KgPreferences preferences;
 static Rect status_rect;
 static void invalidate_canvases(void);
@@ -1263,6 +1265,7 @@ int main(int argc,char **argv){
   if(preferences.startup==KG_APP_SESSION)resume_session();
   else if(preferences.startup)launch_app(startup[preferences.startup],0);
  }
+ unsigned batched=0;
  for(;;){
   GuiEvent4 event4={0};int got=k32_call(GUI_EVENT,(u32)&event4,sizeof event4);GuiEvent event=event4.base;
   if(got<0){gui_state.error=7;return 7;}
@@ -1275,8 +1278,15 @@ int main(int argc,char **argv){
    int note=k32_call(GUI_NOTICE,0,0);
    if(note>=KG_NOTICE_SAVED&&note<=KG_NOTICE_CANCELLED)scene_notice_set(&scene,GN_SAVED+note-KG_NOTICE_SAVED);
   }
-  if(event.type==GUI_KEY||(event.type==GUI_BUTTON&&(event.buttons&1))){
+  /* Preserve the oldest timestamp until the merged frame is visible. */
+  int editing_search=scene.shell_page==SHELL_SEARCH&&event.type==GUI_KEY&&
+     !(event.buttons&(KG_MOD_ALT|KG_MOD_CTRL))&&
+     (event.key==8||(event.key>=32&&event.key<=126));
+  if(!input_pending)batched=0;
+  if(!batched&&(event.type==GUI_KEY||(event.type==GUI_BUTTON&&(event.buttons&1)))){
    input_sample=event.ticks;input_pending=1;
+   input_taken=k32_call(GUI_TICKS,0,0);
+   input_source=event.type==GUI_BUTTON?1:event.key==13?2:scene.shell_page?3:4;
   }
   collect_history();
   gui_state.events++;gui_state.heartbeat++;key_modifiers=event.type==GUI_KEY?event.buttons:0;if(event.type==GUI_KEY)gui_state.last_key=event.key;
@@ -1314,7 +1324,8 @@ int main(int argc,char **argv){
   for(int id=0;id<previous_slots;id++)tasks[id].previous=scene.window[id+2].r;
   /* A child may OPEN/SUBSCRIBE between timer events. Route input against
    * its current generation/token, never the ended root's cached canvas. */
-  if(event.type==GUI_KEY||event.type==GUI_BUTTON)refresh();
+  /* Plain search edits belong to the desktop, not to a child window. */
+  if((event.type==GUI_KEY&&!editing_search)||event.type==GUI_BUTTON)refresh();
   Rect prior[2]={scene.window[0].r,scene.window[1].r};
   for(int id=0;id<scene.slots;id++){
    tasks[id].prior=scene.window[id+2].r;tasks[id].placement=scene.task[id].placement;tasks[id].space=scene.task[id].space_of;
@@ -1412,6 +1423,12 @@ int main(int argc,char **argv){
   input_focus();
   gui_state.mx=scene.mx;gui_state.my=scene.my;gui_state.x0=scene.window[0].r.x;gui_state.y0=scene.window[0].r.y;gui_state.x1=scene.window[1].r.x;gui_state.y1=scene.window[1].r.y;gui_state.active=scene.active;gui_state.drag=scene.drag;
   terminal_report();
+  /* Consume input in order, but avoid repainting obsolete search results.
+   * A short burst is bounded even when the keyboard never goes idle. */
+  if(editing_search&&scene.shell_page==SHELL_SEARCH&&batched<7&&k32_call(GUI_EVENT,0,0)>0){
+   batched++;gui_state.search_merges++;continue;
+  }
+  batched=0;
   e=paint();if(e){gui_state.error=8;return 8;}
   if((once&&gui_state.events>=20)||(proof&&gui_state.events>=16))return 0;
  }
