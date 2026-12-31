@@ -15,7 +15,7 @@ extern unsigned io_old_vector;extern void io_api(void);
 /* DOS handles are below the broker PSP's 96-handle ceiling. */
 typedef struct __attribute__((packed)) {unsigned token,bytes;unsigned char h,lock,hdd;} File;
 typedef struct {
- unsigned token,length,limit,old_length,old_hash,hash,scanned,reader;
+ unsigned token,length,limit,old_length,old_hash,hash,scanned,reader,position;
  short writer;unsigned char phase,exists,kind,lock[2];
  char target[WORK_PATH_BYTES],destination[21];
 } Transaction;
@@ -148,24 +148,57 @@ static int begin(Owner *o,K32Io *r,int recovery,int creation){
 }
 /* Capture the revision before accepting an update. The ordinary commit
  * path rechecks it under the same TMP lock before publishing the file. */
-static int begin_replace(Owner *o,K32Io *r){
+static int begin_update(Owner *o,K32Io *r,int edit){
  char path[24];int e=k32_io_path(o->drive,r->name,0,path);
  if(e)return e;
  int h=file_open(o,path);if(h<0)return h;
  File *f=&o->file[file_index(o,h)];
  unsigned hash=2166136261u,n=0;
- if(f->bytes>65536)e=-27;
+ if(f->bytes>K32_V86_LIMIT)e=-27;
+ if(edit&&!e){
+  r->exists=1;r->length=f->bytes;
+  e=begin(o,r,0,0);
+  if(e){file_close(o,h);return e;}
+ }
  while(!e&&n<f->bytes){
   unsigned left=f->bytes-n;
   int got=data_io(f->h,left>4096?4096:left,0);
   if(got<=0||(unsigned)got>left){e=-5;break;}
   for(int j=0;j<got;j++)hash=(hash^buffer[j])*16777619u;
+  if(edit&&data_io(o->tx.writer,got,1)!=got){e=-28;break;}
   n+=got;
  }
- if(file_close(o,h))return -117;
+ if(file_close(o,h))e=-117;
+ if(edit&&r->token){
+  if(!e)e=seek_handle(o->tx.writer,0);
+  if(e){abort_tx(o,0);return e;}
+  o->tx.old_hash=hash;o->tx.length=n;o->tx.limit=K32_V86_LIMIT;
+  return 0;
+ }
  if(e)return e;
  r->exists=1;r->length=n;r->hash=hash;
  return begin(o,r,0,0);
+}
+static int begin_replace(Owner *o,K32Io *r){return begin_update(o,r,0);}
+/* Private V86 transaction. Seek within the staged file, including EOF. */
+static int edit_io(Owner *o,K32Io *r){
+ Transaction *t=&o->tx;
+ if(t->phase!=1||t->limit!=K32_V86_LIMIT||r->token!=t->token||r->bytes>1024)return -9;
+ if(r->operation==K32_IO_SEEK){
+  if(r->hash>2)return -22;
+  unsigned pos=(r->hash==2?t->length:r->hash?t->position:0)+r->offset;
+  if(pos>t->length||seek_handle(t->writer,pos))return -22;
+  t->position=pos;return pos;
+ }
+ int write=r->operation==K32_IO_WRITE;
+ if(!write&&r->operation!=K32_IO_READ)return -22;
+ if(write&&(!r->bytes||r->bytes>t->limit-t->position))return -27;
+ if(!r->bytes)return 0;
+ int n=data_io(t->writer,r->bytes,write);
+ if(n<0||(unsigned)n>r->bytes||(write&&(unsigned)n!=r->bytes)){t->phase=4;return -5;}
+ t->position+=n;
+ if(t->position>t->length)t->length=t->position;
+ return n;
 }
 static int advance(Owner *o){
  Transaction *t=&o->tx;
@@ -247,7 +280,7 @@ void io_dispatch(void){
  if(io_sender_offset>65536-sizeof(K32IoPacket))return;
  K32IoPacket p;mem_copy(self,(unsigned)&p,io_sender_segment,io_sender_offset,sizeof p);p.result=-22;
  unsigned short msw;__asm__ volatile("smsw %0":"=r"(msw));
- if(p.version!=1||p.size!=sizeof p||(msw&1)||mem_get(indos_segment,indos_offset)||p.owner<0x100000||p.owner>=0x2000000||(p.owner&4095)||!p.epoch||p.operation<1||p.operation>5)goto done;
+ if(p.version!=1||p.size!=sizeof p||(msw&1)||mem_get(indos_segment,indos_offset)||p.owner<0x100000||p.owner>=0x2000000||(p.owner&4095)||!p.epoch||p.operation<1||p.operation>K32_V86_EDIT_IO)goto done;
  for(unsigned i=0;i<16;i++)if(mem_get(self,(unsigned)__io_stack_guard+i)!=0xa5)io_record.stack_ok=0;
  if(!io_record.stack_ok){p.result=-75;goto done;}
  io_record.calls++;io_record.busy=1;
@@ -273,11 +306,17 @@ void io_dispatch(void){
  K32Io r;mem_copy(self,(unsigned)&r,io_sender_segment,p.request,sizeof r);
  if((r.operation==K32_IO_WRITE||r.operation==K32_IO_RECOVER||r.operation==K32_IO_FS)&&r.bytes<=4096)mem_copy(self,(unsigned)buffer,io_sender_segment,p.buffer,r.bytes);
  /* Separate create-only and update-only V86 requests. */
- if(p.operation==4||p.operation==5){
+ if(p.operation==K32_V86_EDIT_IO){
+   disk_access(1);p.result=edit_io(o,&r);
+ }
+ else if(p.operation>=K32_V86_CREATE){
   p.result=-13;
   if(r.operation==K32_IO_BEGIN&&!k32_io_validate(&r)&&!r.exists&&o->hdd&&
      o->drive==r.offset&&fd_hdd_verified(o->drive)&&!ready(o)){
-   disk_access(1);p.result=p.operation==5?begin_replace(o,&r):begin(o,&r,0,1);
+   disk_access(1);
+   if(p.operation==K32_V86_EDIT)p.result=begin_update(o,&r,1);
+   else if(p.operation==K32_V86_REPLACE)p.result=begin_replace(o,&r);
+   else p.result=begin(o,&r,0,1);
   }
  }
  else if((r.operation==K32_IO_OPEN||r.operation==K32_IO_BEGIN)&&(same(r.name,KG_LAYOUT_FILE)||same(r.name,KG_HISTORY_FILE))&&!fd_hdd_verified(o->drive))p.result=-13;

@@ -56,6 +56,20 @@ int main(void){
    check(file==-32,file);check(p_open(out)==-32,32);
   }else if(mode[0]=='R'){
    check(file==-80,file);
+   if(mode[1]=='D'){
+    file=path_call(0x3d02,out,0);check(file>=0,file);
+    if(file>=0){
+     check(p_seek(file,4)>=0,file);
+     check(p_read(file,buffer,4)==4&&buffer[0]=='T'&&buffer[3]=='T',file);
+     check(p_seek(file,0)>=0,file);
+     check(p_write(file,"X",1)==1,file);
+     check(p_seek(file,0)>=0,file);
+     check(p_read(file,buffer,2)==2&&buffer[0]=='X'&&buffer[1]=='3',file);
+     /* An ignored invalid write must invalidate the entire edit. */
+     check(p_write(file,buffer,1025)<0,file);
+     check(p_close(file)<0,file);
+    }
+   }
    file=p_open(out);check(file>=0,file);
    if(file>=0){check(p_read(file,buffer,16)==8,8);check(!p_close(file),file);}
   }else{

@@ -58,16 +58,18 @@ static K32Io output;
 static int stream(unsigned operation,unsigned n){
  output.operation=operation;output.bytes=n;
  K32IoPacket p={1,sizeof p,writer_owner,1,(unsigned)&output,(unsigned)transfer,
-    operation==K32_IO_BEGIN?4+replacing:operation?1:2,-38,0};
+    operation==K32_IO_BEGIN?K32_V86_CREATE+replacing:
+    replacing==2&&(operation==K32_IO_READ||operation==K32_IO_WRITE||operation==K32_IO_SEEK)
+      ?K32_V86_EDIT_IO:operation?1:2,-38,0};
  unsigned a=0xd39f,b=1,di=(unsigned)&p;
  __asm__ volatile("pushw %%es; pushw %%ds; popw %%es; int $0x2f; popw %%es":"+a"(a),"+b"(b),"+D"(di)::"ecx","edx","esi","cc","memory");
  return (a&65535)==0x39fd?p.result:-38;
 }
 static int finish_output(int commit){
- int failed=commit&&replacing&&(!written||write_failed);
- int e=stream(commit&&!failed?K32_IO_COMMIT:K32_IO_ABORT,0);
- /* Each continuation scans one 4 KiB page of the original (max 64 KiB). */
- for(unsigned i=0;commit&&!failed&&e==-11&&i<16;i++)e=stream(K32_IO_COMMIT,0);
+ int failed=commit&&replacing&&((!written&&replacing==1)||write_failed);
+ int e=stream(commit&&!failed&&(written||replacing!=2)?K32_IO_COMMIT:K32_IO_ABORT,0);
+ /* Each continuation scans one 4 KiB page of the original (max 128 KiB). */
+ for(unsigned i=0;commit&&!failed&&e==-11&&i<K32_V86_LIMIT/4096;i++)e=stream(K32_IO_COMMIT,0);
  writer=0;
  int closed=stream(0,0);
  return failed||e<0||closed<0?-5:0;
@@ -324,9 +326,9 @@ static void broker_inner(unsigned id){
     }else if(s->request==0x3d||s->request==0x5b||s->request==0x3c){
         int at;for(at=5;at<K386_HANDLES&&s->handles[at];at++);
         if(at==K386_HANDLES)result=-4;
-        else if(s->request==0x5b||s->request==0x3c){
-            if((f->ecx&65535)||disk_path(id,(char *)transfer,path,0))result=-5;
-            else if((result=create_output(id,path,s->request==0x3c))>=0){s->handles[at]=writer;result=at;}
+        else if(s->request!=0x3d||(f->eax&255)==2){
+            if((s->request!=0x3d&&(f->ecx&65535))||disk_path(id,(char *)transfer,path,0))result=-5;
+            else if((result=create_output(id,path,s->request==0x3d?2:s->request==0x3c))>=0){s->handles[at]=writer;result=at;}
         }
         else if(!fd_cmp((char *)transfer,"CON")||!fd_cmp((char *)transfer,"CON:")){s->handles[at]=0xff02;result=at;}
         else if(!fd_cmp((char *)transfer,"NUL")){s->handles[at]=0xff06;result=at;}
@@ -343,11 +345,17 @@ static void broker_inner(unsigned id){
         result=-13;
     }
     else if(s->request==0x3e){if(s->handles[handle]==writer)result=finish_output(1);else close_token(s->handles[handle]);s->handles[handle]=0;jft(id);}
-    else if(s->handles[handle]==writer){
+    else if(s->handles[handle]==writer&&replacing==2&&s->request==0x42){
+        output.offset=(f->ecx<<16)|(f->edx&65535);output.hash=f->eax&255;
+        result=stream(K32_IO_SEEK,0);
+        if(result<0)result=-1;
+        else{f->edx=result>>16;result&=65535;}
+    }
+    else if(s->handles[handle]==writer&&!(replacing==2&&s->request==0x3f)){
         unsigned n=f->ecx&65535;
-        if(s->request!=0x40||!n||n>sizeof transfer||written+n>65536||!fd_hdd_verified(r->drives.hdd))result=-5;
+        if(s->request!=0x40||!n||n>sizeof transfer||(replacing!=2&&written+n>K32_V86_LIMIT)||!fd_hdd_verified(r->drives.hdd))result=-5;
         else if(!get(id,(f->ds&65535)*16+(f->edx&65535),transfer,n))result=-13;
-        else{result=stream(K32_IO_WRITE,n);if(result>0)written+=result;else result=-5;}
+        else{result=stream(K32_IO_WRITE,n);if(result>0)written=replacing==2?1:written+result;else result=-5;}
         if(s->request==0x40&&result<0)write_failed=1;
     }
     else if(s->request==0x40)result=-5;
@@ -357,7 +365,7 @@ static void broker_inner(unsigned id){
     }else if(s->request==0x3f){
         if(s->handles[handle]==0xff06)result=0;
         else if(s->handles[handle]>=0xff00)result=-6;
-        else{unsigned wanted=f->ecx&65535;k32 at=(f->ds&65535)*16+(f->edx&65535);while((unsigned)result<wanted){unsigned chunk=wanted-result;if(chunk>sizeof transfer)chunk=sizeof transfer;int n=p_read(s->handles[handle]-1,transfer,chunk);if(n<0){if(!result)result=n;break;}if(n&&!put(id,at+result,transfer,n)){result=-13;break;}result+=n;if(n<(int)chunk)break;}}
+        else{unsigned wanted=f->ecx&65535;k32 at=(f->ds&65535)*16+(f->edx&65535);while((unsigned)result<wanted){unsigned chunk=wanted-result;if(chunk>sizeof transfer)chunk=sizeof transfer;int n=s->handles[handle]==writer?stream(K32_IO_READ,chunk):p_read(s->handles[handle]-1,transfer,chunk);if(n<0){if(!result)result=n;break;}if(n&&!put(id,at+result,transfer,n)){result=-13;break;}result+=n;if(n<(int)chunk)break;}}
     }else if(s->request==0x42){
         if(s->handles[handle]>=0xff00){f->eax=f->edx=0;s->request=0;return;}
         unsigned a=0x4200|(f->eax&255),b=s->handles[handle]-1,c=f->ecx&65535,d=f->edx&65535;

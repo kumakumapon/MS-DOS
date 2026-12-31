@@ -12,7 +12,7 @@ With K32IO loaded, type `SAVE A:\WORK\DOSNOTE.TXT first note` in DOS Shell
 on a standalone HDD (use B: for the FD + APPS HDD profile). The shell adds
 CRLF. Use TYPE or Editor to read the result. The V86 broker accepts AH=5Bh
 (CX=0) for a new DOS*.TXT in the verified Work root, then AH=40h writes
-of 1–1024 bytes up to 64 KiB total, and AH=3Eh to commit. Only one V86
+of 1–1024 bytes up to 128 KiB total, and AH=3Eh to commit. Only one V86
 writer is active. Handle duplication, inheritance and seek are denied.
 The K32IO transaction holds the same TMP lock as PM32. Existing documents,
 TMP and BAK block creation. A forced end cancels the transaction. A failed
@@ -23,6 +23,15 @@ document. This restricted AH=3Ch (CX=0) returns file not found for a
 missing target. It uses the same path and write limits as SAVE. The driver
 checks the original length and hash again before swapping TMP into place
 with BAK rollback. Empty replacements and in-place writes are unsupported.
+
+Use `PATCH A:\WORK\DOSNOTE.TXT 1 X` to overwrite bytes from zero-based
+offset 1 without adding CRLF. AX=3D02h opens an existing Work document
+as a private TMP copy. AH=3Fh reads staged bytes, AH=42h seeks relative
+to start, current position or EOF within [0, length], and AH=40h can
+overwrite or append up to a file size of 128 KiB. Check CF after each
+operation including close. No-write closes discard the copy. Failed
+writes cancel publication even when a later close is attempted. No
+sparse writes, zero-byte truncation, duplication or inheritance.
 
 ## Use and distribution
 
@@ -86,7 +95,7 @@ adding the exact eight ASCII bytes `V86TEST1` to `APPS/V86TEST.TAG` enables
 INT 21h AH=5Bh (CX=0) for one new file, `WORK/V86OUT.TXT`, on that drive.
 This is an explicit media opt-in, not authentication. Do not add the marker to
 a production image. Existing output is never replaced. One V86 writer across
-both sessions may send 1–1024 bytes per AH=40h call, 64 KiB total.
+both sessions may send 1–1024 bytes per AH=40h call, 128 KiB total.
 Reads while open, duplication, inheritance and seeking are refused. Closing
 or reaping the owner releases the handle. The same K32IO transaction and lock now cover the probe.
 

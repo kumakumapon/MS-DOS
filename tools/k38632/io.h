@@ -3,6 +3,10 @@
 #include "directory.h"
 #define K32_FEATURE_IO 256u
 #define K32_IO_LIMIT 1048576u
+#define K32_V86_LIMIT (128u*1024u)
+/* Trusted K32IoPacket operations. EDIT_IO uses offset for the signed
+ * seek distance and hash for the DOS origin. The revision stays private. */
+enum { K32_V86_CREATE=4,K32_V86_REPLACE,K32_V86_EDIT,K32_V86_EDIT_IO };
 #define KG_LAYOUT_FILE "KGUILAY.DAT"
 #define KG_PINS_FILE "KGUIPINS.DAT"
 #define KG_HISTORY_FILE "KGUIHIST.DAT"

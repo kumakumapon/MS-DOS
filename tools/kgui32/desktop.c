@@ -1425,7 +1425,7 @@ int main(int argc,char **argv){
   terminal_report();
   /* Consume input in order, but avoid repainting obsolete search results.
    * A short burst is bounded even when the keyboard never goes idle. */
-  if(editing_search&&scene.shell_page==SHELL_SEARCH&&batched<7&&k32_call(GUI_EVENT,0,0)>0){
+  if((editing_search||(event.type==GUI_KEY&&event.key==11))&&scene.shell_page==SHELL_SEARCH&&batched<7&&k32_call(GUI_EVENT,0,0)>0){
    batched++;gui_state.search_merges++;continue;
   }
   batched=0;

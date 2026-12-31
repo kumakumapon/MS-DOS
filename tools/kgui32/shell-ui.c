@@ -408,7 +408,9 @@ int shell_key(Scene *s,const GuiEvent *e){
  if(s->shell_page==SHELL_SEARCH){
   if(e->key==8&&s->shell_length)s->shell_length--;
   else if(e->key>=32&&e->key<=126&&s->shell_length+1<sizeof s->shell_query)s->shell_query[s->shell_length++]=e->key;
-  s->shell_query[s->shell_length]=0;s->shell_selected=s->shell_top=0;scene_damage(s,shell_panel(s));
+  s->shell_query[s->shell_length]=0;s->shell_selected=s->shell_top=0;
+  /* Search changes only the body, not the title or rounded border. */
+  Rect body=shell_panel(s);body.y+=26;body.h-=28;scene_damage(s,body);
  }
  return ACT_NOTICE_INPUT;
 }
