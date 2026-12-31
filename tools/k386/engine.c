@@ -93,8 +93,14 @@ void kernel_map(void) {
     k32 pages=runtime[selected].backing.pages;
     for(k32 i=0;i<32;i++){
         k32 page=i<24?0xa8+i:0xe0+i-24;
-        k32 entry=(pages&4095)>=0xe8?physical+kv_vram_page(page,pages&0x2000)*4096+7:page*4096+3;
+        k32 entry=(pages&4095)>=0xe8?physical+kv_vram_page(page,pages&0x2000)*4096+((pages&0x1000)?5:7):page*4096+3;
         writen(0x400000+pd+4096+page*4,entry,4);
+    }
+    /* A bank or EXEC switch must also revoke every stale page-frame entry. */
+    for(k32 i=0;i<16;i++){
+        k32 page=runtime[selected].process.ems[i>>2];
+        k32 entry=page?(page+(i&3))*4096+7:(0xc0+i)*4096+3;
+        writen(0x400000+pd+4096+(0xc0+i)*4,entry,4);
     }
     /* COMMAND probes the model byte at FFFF:000Eh. Expose the actual PC-98
        firmware read-only; never map host DOS RAM or writable device apertures. */
@@ -102,7 +108,7 @@ void kernel_map(void) {
     __asm__ volatile("movl %0,%%cr3"::"r"(page_directory[selected]):"memory");
 }
 void kernel_unmap(void) {
-    k32 pd=guest_tables[selected],first=monitor_base>>12,last=(monitor_base+0xffff)>>12;
+    k32 pd=guest_tables[selected],first=monitor_base>>12,last=(monitor_base+0x10fff)>>12;
     for(k32 i=first;i<=last;i++)writen(0x400000+pd+4096+i*4,i*4096+3,4);
     __asm__ volatile("movl %0,%%cr3"::"r"(page_directory[selected]):"memory");
 }
@@ -325,6 +331,13 @@ int __attribute__((regparm(0))) kernel_trap(K386Frame *f) {
     if(!(f->eflags&0x20000)){v->state=K386_FAULTED;v->fault=0x8000|f->vector;v->eip=f->eip;v->eflags=f->eflags;v->exit_code=f->error;return 1;}
     v->eflags=f->eflags;v->eip=f->eip;__asm__ volatile("movl %%cr3,%0":"=r"(v->cr3));
     if(f->vector==32){v->ticks++;s->frame=*f;return 1;}
+    /* Only a user write to a protected private plane can be a charger store. */
+    if(f->vector==14&&(f->error&7)==7&&(runtime[selected].backing.pages&0x1000)){
+        k32 at;__asm__ volatile("movl %%cr2,%0":"=r"(at));
+        if((at>=0xa8000&&at<0xc0000)||(at>=0xe0000&&at<0xe8000)){
+            v->cr2=at;s->request=KV_STORE_REQUEST;s->frame=*f;return 1;
+        }
+    }
     if(f->vector==13) {
         k32 pc=address(f->cs,f->eip,1),length=1;int wide=0;k8 op=pc?read8(pc):0;
         if(op==0x66&&address(f->cs,f->eip,2)){wide=1;length++;op=read8(++pc);}

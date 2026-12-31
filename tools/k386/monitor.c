@@ -45,7 +45,7 @@ static void step(unsigned id){
     }
     k32 start=k386_clock_ticks();
     if(!s->request)pm_run();
-    for(unsigned i=0;i<16;i++)if(mem_get(ds_segment,0xd000+i)!=0xa5){v->state=K386_FAULTED;v->fault=0x8002;}
+    for(unsigned i=0;i<16;i++)if(mem_get(ds_segment,0xe000+i)!=0xa5||mem_get(ds_segment,0xf000+i)!=0xa5){v->state=K386_FAULTED;v->fault=0x8002;}
     backing_a20(0);if(s->request)k386_broker(id);
     resource_charge(id,(k386_clock_ticks()-start)&0xffffff);
     if(v->state==K386_FAULTED)event(id,K386_EVENT_FAULT,K386_REASON_FAULT);
@@ -158,16 +158,16 @@ void api_dispatch(void) {
 }
 int monitor_init(void) {
     __asm__ volatile("movw %%ds,%0":"=r"(ds_segment));monitor_base=(k32)ds_segment*16;
-    for(unsigned i=0;i<16;i++)mem_put(ds_segment,0xd000+i,0xa5);
+    for(unsigned i=0;i<16;i++){mem_put(ds_segment,0xe000+i,0xa5);mem_put(ds_segment,0xf000+i,0xa5);}
     unsigned service=0x6200,psp;
     __asm__ volatile("int $0x21":"+a"(service),"=b"(psp)::"cc","memory");owner_psp=psp;
-    if(monitor_base+0x10000>=0x80000)return 0;
+    if(monitor_base+0x11000>=0x80000)return 0;
     unsigned a=0x3400,b; k16 seg;
     __asm__ volatile("pushw %%es; int $0x21; movw %%es,%1; popw %%es":"+a"(a),"=c"(seg),"=b"(b)::"cc","memory");
     indos_segment=seg;indos_offset=b;
     if(!backing_init())return 0;
     resource_init();
-    tables=mem_alloc(28672);if(!tables)return 0;
+    tables=mem_alloc(24576);if(!tables)return 0;
     k32 at=((k32)tables*16+4095)&~4095u;
     page_directory[0]=guest_tables[0]=at;page_directory[1]=guest_tables[1]=at+12288;
     for(int id=0;id<2;id++){runtime[id].process.vif=1;runtime[id].process.dta=0x80000080;for(int i=0;i<2000;i++)k386_mailbox.view[id].screen[i]=' ';}

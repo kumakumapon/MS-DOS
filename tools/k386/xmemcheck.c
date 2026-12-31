@@ -27,7 +27,7 @@ int main(void){
     unsigned extra;KAppXmsUsage usage;
     if(kapp_xms_size(token,&extra)||extra!=1024)return fail("block size");
     if(kapp_xms_usage(&usage)||usage.process_kib!=1024||usage.process_blocks!=1)return fail("usage");
-    if(kapp_xms_alloc(0,&extra)!=87||kapp_xms_alloc(4096,&extra)!=8)return fail("quota");
+    if(kapp_xms_alloc(0,&extra)!=87||kapp_xms_alloc(KAPP_XMS_QUOTA_KIB,&extra)!=8)return fail("quota");
     /* Odd offsets/counts, end byte and overflow must all be safe. */
     buffer[0]=0xa5;
     if(kapp_xms_write(token,1024*1024-1,buffer,1)||kapp_xms_read(token,1024*1024-1,buffer,1)||buffer[0]!=0xa5)return fail("last odd byte");

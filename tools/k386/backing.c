@@ -52,9 +52,15 @@ int backing_write(const K386Backing *p,k32 at,const void *in,unsigned n) {
 }
 int backing_copy(const K386Backing *p,k32 to,k32 from,unsigned count){return to<=backing_size(p)&&from<=backing_size(p)&&count<=backing_size(p)-to&&count<=backing_size(p)-from&&!(count&1)&&move(p->handle,p->offset+from,p->handle,p->offset+to,count);}
 
-/* Application blocks stay unlocked and are reachable only through the broker. */
+/* EMS pages remain pinned. Nested guest XMS locks use a single driver lock. */
 #include "xmem.h"
 int xmem_new(k16 kb,k16 *handle){unsigned b=0,d=kb;if(call(9,&b,&d,0)!=1)return 0;*handle=d;return 1;}
+int xmem_pin(k16 handle,k32 *address){
+    unsigned b=0,d=handle;
+    if(call(12,&b,&d,0)!=1)return 0;
+    *address=((k32)d<<16)|b;return 1;
+}
+int xmem_unpin(k16 handle){unsigned b=0,d=handle;return call(13,&b,&d,0)==1;}
 int xmem_free(k16 handle){unsigned b=0,d=handle;return call(10,&b,&d,0)==1;}
 int xmem_read(k16 handle,k32 at,void *out,unsigned n){
     unsigned even=n&~1u;if(even&&!move(handle,at,0,local(out),even))return 0;

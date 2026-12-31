@@ -1,11 +1,125 @@
 #include <assert.h>
 #include <string.h>
-#include "video.h"
+#include "charger.h"
 static unsigned char ram[2][KV_BACKING_BYTES];
 static unsigned reads,writes;
 static int read_mem(void *context,unsigned at,void *p,unsigned n){unsigned id=*(unsigned *)context;if(at>KV_BACKING_BYTES||n>KV_BACKING_BYTES-at)return 0;reads++;memcpy(p,ram[id]+at,n);return 1;}
 static int write_mem(void *context,unsigned at,const void *p,unsigned n){unsigned id=*(unsigned *)context;if(at>KV_BACKING_BYTES||n>KV_BACKING_BYTES-at)return 0;writes++;memcpy(ram[id]+at,p,n);return 1;}
 static void cursor(KvVideo *v,unsigned at,const KvMemory *io){assert(kv_out(v,0xa2,0x49,io)>=0);assert(!kv_out(v,0xa0,at&255,io));assert(!kv_out(v,0xa0,at>>8,io));assert(kv_out(v,0xa0,0,io)>=0);}
+static void charger(KvVideo *v,const KvMemory *io){
+ memset(ram,0,sizeof ram);ram[0][0xa8000]=0x5a;
+ kv_reset(v);
+ K386Frame f={.cs=0x1000,.eip=0x100,.es=0xa800,.ds=0xb000,.ss=0xb800,.eax=0xaabb55aa,
+              .edi=0xdeaf0000,.ecx=0xface0002};
+ KvPacket p={.operation=8,.port=0xa8000};
+ unsigned char *code=ram[0]+0x10100;
+ /* The guest's 'r' probe. Verify both REP register writeback and TDW/RMW
+  * under CPU page 1 while page 0 and the second owner stay unchanged. */
+ assert(kv_out(v,0xa6,1,io)&KV_CHANGED);
+ unsigned char old=ram[0][0xa8000];
+ memcpy(code,"\xf3\xab",2);
+ assert(kv_store(v,&p,&f,io)==-38);
+ assert(!kv_out(v,0x7c,0x80,io));
+ for(unsigned i=0;i<4;i++)assert(!kv_out(v,0x7e,i&1?0:255,io));
+ assert(kv_store(v,&p,&f,io)==KV_CHANGED&&p.width==2);
+ assert(f.edi==0xdeaf0004&&f.ecx==0xface0000&&f.eax==0xaabb55aa);
+ assert(!kv_out(v,0x7c,0xc0,io));
+ for(unsigned i=0;i<4;i++)assert(!kv_out(v,0x7e,i==1||i==2?255:0,io));
+ memcpy(code,"\x26\xc7\x06\0\0\x0f\x0f",7);
+ assert(kv_store(v,&p,&f,io)==KV_CHANGED&&p.width==7);
+ unsigned char expected[4]={240,15,255,0};
+ for(unsigned i=0;i<4;i++){
+  unsigned at=kv_page_plane(v,i,0);
+  assert(ram[0][at]==expected[i]&&ram[0][at+1]==expected[i]);
+  assert(ram[0][at+2]==(i&1?0:255)&&ram[0][at+3]==ram[0][at+2]);
+  assert(!ram[1][at]);
+ }
+ assert(ram[0][0xa8000]==old&&kv_page_plane(v,0,1)==0xa8000);
+
+ /* Plane inhibition, index reset, BP + DI - 2 defaults to SS; mask in AH. */
+ assert(!kv_out(v,0x7c,0xce,io));assert(!kv_out(v,0x7e,255,io));
+ f.ebp=2;memcpy(code,"\x88\x63\xfe",3);p.port=0xb8004;
+ assert(kv_store(v,&p,&f,io)==KV_CHANGED&&p.width==3);
+ assert(ram[0][KV_PAGE_BASE+4]==0x55&&!ram[0][KV_PAGE_BASE+5]);
+ assert(!ram[0][kv_page_plane(v,2,0)+4]);
+ /* Reverse odd REP across a chunk boundary, preserving high halves. */
+ assert(!kv_out(v,0x7c,0x8e,io));assert(!kv_out(v,0x7e,0x67,io));
+ memcpy(code,"\xf3\xaa",2);f.eflags=1024;f.edi=0xabcd0400;f.ecx=0x12340401;p.port=0xa8400;
+ unsigned before=writes;
+ assert(kv_store(v,&p,&f,io)==KV_CHANGED&&f.edi==0xabcdffff&&f.ecx==0x12340000);
+ assert(writes-before==2&&!ram[0][KV_PAGE_BASE+1025]);
+ for(unsigned i=0;i<1025;i++)assert(ram[0][KV_PAGE_BASE+i]==0x67);
+
+ /* Reject mismatched CR2, segment or plane wrap, invalid C7 /1, dword
+  * prefixes, truncated instructions and REP that exceeds the window. */
+ before=writes;f.edi=0;f.ecx=2;p.port=0xa8000;
+ assert(kv_store(v,&p,&f,io)==-22&&f.edi==0&&f.ecx==2);
+ f.eflags=0;f.ecx=32769;
+ assert(kv_store(v,&p,&f,io)==-22);
+ f.ecx=2;p.port=0xb0000;assert(kv_store(v,&p,&f,io)==-22);
+ p.port=0xc0000;assert(kv_store(v,&p,&f,io)==-38);
+ memcpy(code,"\x26\xa3\xff\x7f",4);p.port=0xaffff;
+ assert(kv_store(v,&p,&f,io)==-22);
+ memcpy(code,"\xc7\x0e\0\0\x51\x34",6);p.port=0xb0000;
+ assert(kv_store(v,&p,&f,io)==-38);
+ memcpy(code,"\x66\xab",2);assert(kv_store(v,&p,&f,io)==-38);
+ f.eip=65535;ram[0][0x1ffff]=0xa3;assert(kv_store(v,&p,&f,io)==-22);
+ f.cs=0xa000;f.eip=0;assert(kv_store(v,&p,&f,io)==-22);
+ assert(writes==before);
+
+ /* The guest's 'e' probe uses full word OUT DX,AX. Neither a word IN nor
+  * a dword OUT may reach a register, including when the EGC is enabled. */
+ f.cs=0x1000;f.eip=0x100;p.port=0xa8000;
+ KvPacket w={.width=0xef,.port=0x4a4,.value=0x56780c0f};
+ assert(!kv_decode(&w)&&w.value==0x0c0f&&w.operation==7&&w.width==1);
+ assert(kv_word_out(v,w.port,w.value,io)==-38);
+ assert(!kv_out(v,0x6a,7,io)&&!kv_out(v,0x6a,5,io)&&!kv_out(v,0x6a,6,io));
+ assert(kv_out(v,0x6a,4,io)==-38&&v->egc_enabled);
+ assert(!kv_word_out(v,w.port,w.value,io));
+ w.width=0xed;assert(kv_decode(&w)==-38);w.width=0xef66;assert(kv_decode(&w)==-38);
+ w.width=0xef;w.port++;assert(kv_decode(&w)==-38);
+ assert(!kv_out(v,0x7c,0x80,io));memcpy(code,"\x26\xa3\0\0",4);
+ f.eax=0xaaaa;assert(!kv_word_out(v,0x4a8,0xff,io));
+ assert(kv_store(v,&p,&f,io)==KV_CHANGED&&p.width==4);
+ f.eax=0x5555;assert(!kv_word_out(v,0x4a8,0xff00,io));
+ assert(kv_store(v,&p,&f,io)==KV_CHANGED);
+ for(unsigned i=0;i<4;i++){
+  unsigned at=kv_page_plane(v,i,0);
+  assert(ram[0][at]==0x55&&ram[0][at+1]==0xaa);
+ }
+
+ /* A byte on the odd lane uses the high mask, fg/bg constants and the
+  * active-low plane register. The mask is latched under colour selection. */
+ assert(!kv_out(v,0x4a9,0x0f,io)&&v->egc[4]==0x0f00);
+ assert(!kv_word_out(v,0x4a0,0xfffe,io));
+ assert(!kv_word_out(v,0x4a2,0x4000,io));
+ assert(!kv_word_out(v,0x4a6,1,io)&&!kv_word_out(v,0x4a4,0x1000,io));
+ assert(!kv_word_out(v,0x4a8,0,io)&&v->egc[4]==0x0f00);
+ memcpy(code,"\xa2\x01\0",3);p.port=0xb0001;
+ assert(kv_store(v,&p,&f,io)==KV_CHANGED&&ram[0][KV_PAGE_BASE+1]==0xaf);
+ assert(ram[0][kv_page_plane(v,1,0)+1]==0xaa);
+ assert(!kv_word_out(v,0x4a2,0x2000,io));
+ assert(kv_store(v,&p,&f,io)==KV_CHANGED&&ram[0][KV_PAGE_BASE+1]==0xa0);
+ /* Every truth table, independently evaluated bit by bit. */
+ assert(!kv_word_out(v,0x4a2,0,io)&&!kv_word_out(v,0x4a8,0xffff,io));
+ assert(!kv_word_out(v,0x4a2,0x4000,io));
+ memcpy(code,"\x89\x0f",2);p.port=0xb0000;f.ebx=0;f.ecx=0xf0f0;
+ for(unsigned table=0;table<256;table++){
+  assert(!kv_word_out(v,0x4a4,0x0c00|table,io));
+  for(unsigned pat=0;pat<=1;pat++){
+   assert(!kv_word_out(v,0x4a6,pat,io));ram[0][KV_PAGE_BASE]=0xcc;
+   assert(kv_store(v,&p,&f,io)==KV_CHANGED&&p.width==2);
+   unsigned want=0;
+   for(unsigned bit=0;bit<8;bit++)want|=((table>>((bit&6)|pat))&1)<<bit;
+   assert(ram[0][KV_PAGE_BASE]==want);
+  }
+ }
+ before=writes;
+ assert(!kv_word_out(v,0x4a4,0x08f0,io)&&kv_store(v,&p,&f,io)==-38);
+ assert(!kv_word_out(v,0x4a4,0,io)&&!kv_word_out(v,0x4ac,1,io));
+ assert(kv_store(v,&p,&f,io)==-38&&writes==before);
+ kv_reset(v);assert(!v->egc_enabled&&!v->egc_unlock&&!v->grcg&&v->egc[4]==65535);
+}
 int main(void){
  unsigned ids[]={0,1};KvMemory io[2]={{ids,read_mem,write_mem},{ids+1,read_mem,write_mem}};KvVideo v[2];
  for(unsigned id=0;id<2;id++)kv_reset(v+id);
@@ -57,5 +171,6 @@ int main(void){
   assert(at<0xa4000||at>=0xa5000);assert(at<KV_FONT_BASE||at>=KV_FONT_BASE+KV_FONT_BYTES);
   assert(at==kv_vram_page(kv_plane(plane)/4096+off/4096,page)*4096+off%4096);
  }
+ charger(v,io);
  return 0;
 }

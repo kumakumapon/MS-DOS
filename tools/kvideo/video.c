@@ -18,7 +18,8 @@ static void palette(KvVideo *v){
  }
 }
 void kv_reset(KvVideo *v){
- *v=(KvVideo){.meta={.version=1,.size=sizeof(KvMeta),.flags=KV_TEXT|KV_CURSOR|KV_GAIJI,.columns=80,.rows=25,.width=640,.height=400,.pitch=80,.text_pitch=80}};
+ *v=(KvVideo){.meta={.version=1,.size=sizeof(KvMeta),.flags=KV_TEXT|KV_CURSOR|KV_GAIJI,.columns=80,.rows=25,.width=640,.height=400,.pitch=80,.text_pitch=80},
+              .egc={0xfff0,0xff,0,0,0xffff,0,0,15}};
  for(unsigned i=0;i<2;i++){v->gdc[i].mask=65535;v->gdc[i].count=1;v->gdc[i].pitch=i?40:80;v->gdc[i].raster=16;}
  for(unsigned c=0;c<4;c++)v->digital[c]=(c<<4)|(c+4);
  for(unsigned c=0;c<16;c++)for(unsigned k=0;k<3;k++)v->analog[c][k]=c==8?4:c&(k==0?2:k==1?4:1)?(c<8?7:15):0;
@@ -71,13 +72,39 @@ static int gdc_command(KvVideo *v,unsigned channel,unsigned value){
  else return -38;
  return 0;
 }
+static int egc_register(KvVideo *v,unsigned port,unsigned value,unsigned mask){
+ if(!v->egc_enabled)return -38;
+ unsigned i=(port-0x4a0)/2;
+ if(i!=4||!(v->egc[1]&0x6000))v->egc[i]=(v->egc[i]&~mask)|(value&mask);
+ return 0;
+}
+int kv_word_out(KvVideo *v,unsigned port,unsigned value,const KvMemory *io){
+ if(value>65535)return -22;
+ if(port>=0x4a0&&port<=0x4ae&&!(port&1)){
+  v->meta.io_count++;
+  return egc_register(v,port,value,65535);
+ }
+ if(port!=0x60&&port!=0x62&&port!=0xa0&&port!=0xa2&&port!=0xa4&&port!=0xa6)return -38;
+ return kv_out(v,port,value&255,io);
+}
 int kv_out(KvVideo *v,unsigned port,unsigned value,const KvMemory *io){
  if(value>255)return -22;
  v->meta.io_count++;
  if(port==0xa1){v->cg_high=value;return 0;}if(port==0xa3){v->cg_low=value;return 0;}if(port==0xa5){v->cg_line=value;return 0;}
  if(port==0xa9){int i=font_index(v);if(i<0)return 0;unsigned char b=value;if(!io->write(io->context,font_address(v,i),&b,1))return -5;v->meta.valid[i/8]|=1u<<(i&7);v->meta.font_writes++;return KV_CHANGED;}
  if(port==0x68){if(value>1)return -38;unsigned bit=1u<<(value>>1);if(value&1)v->mode1|=bit;else v->mode1&=~bit;v->meta.flags=(v->meta.flags&~KV_SEMI)|(v->mode1&1?KV_SEMI:0);return KV_CHANGED|KV_MODE_CHANGED;}
- if(port==0x6a){if(value>1)return -38;v->meta.flags=(v->meta.flags&~KV_ANALOG)|(value?KV_ANALOG:0);palette(v);return KV_CHANGED;}
+ if(port==0x7c){v->grcg=value;v->tile_index=0;return 0;}
+ if(port==0x7e){v->tile[v->tile_index++&3]=value;return 0;}
+ if(port==0x6a){
+  if(value==6||value==7){v->egc_unlock=value&1;return 0;}
+  if((value==4||value==5)&&v->egc_unlock){v->egc_enabled=value&1;return 0;}
+  if(value>1)return -38;
+  v->meta.flags=(v->meta.flags&~KV_ANALOG)|(value?KV_ANALOG:0);palette(v);return KV_CHANGED;
+ }
+ if(port>=0x4a0&&port<=0x4af){
+  unsigned shift=(port&1)*8;
+  return egc_register(v,port,value<<shift,255u<<shift);
+ }
  if(port>=0xa8&&port<=0xae&&!(port&1)){
   if(v->meta.flags&KV_ANALOG){if(port==0xa8)v->palette=value&15;else v->analog[v->palette][port==0xac?0:port==0xaa?1:2]=value&15;}
   else {unsigned i=port==0xa8?3:port==0xaa?1:port==0xac?2:0;v->digital[i]=value&0x77;}
@@ -127,6 +154,7 @@ int kv_decode(KvPacket *p){
  if(op==0x66){wide=1;code>>=8;op=code&255;length++;}
  if(!((op>=0xe4&&op<=0xe7)||(op>=0xec&&op<=0xef))||((op&1)&&wide))return -38;
  unsigned port=op<0xe8?(code>>8)&255:p->port&65535;if(op<0xe8)length++;
- if((op&1)&&port!=0x60&&port!=0x62&&port!=0xa0&&port!=0xa2&&port!=0xa4&&port!=0xa6)return -38;
- p->port=port;p->operation=(op&2)?1:0;if(op&1)p->operation+=6;p->width=length;p->value&=255;return 0;
+ unsigned egc=op==0xef&&port>=0x4a0&&port<=0x4ae&&!(port&1);
+ if((op&1)&&!egc&&port!=0x60&&port!=0x62&&port!=0xa0&&port!=0xa2&&port!=0xa4&&port!=0xa6)return -38;
+ p->port=port;p->operation=(op&2)?1:0;if(op&1)p->operation+=6;p->width=length;p->value&=egc?65535:255;return 0;
 }

@@ -35,6 +35,11 @@ static int child(void){
  v86_hdd_stats.stage=3;p_output("V86 HDD CHILD WAIT\r\n");p_key();
  return report("V86 HDD CHILD PASS\r\n");
 }
+static unsigned ems_map(unsigned token,unsigned slot,unsigned page){
+ unsigned a=0x4400+slot;
+ __asm__ volatile("int $0x67":"+a"(a):"b"(page),"d"(token):"cc","memory");
+ return (a>>8)&255;
+}
 static void compat(void){
  unsigned a=0x4310,b,seg;
  __asm__ volatile("pushw %%es; int $0x2f; movw %%es,%w2; popw %%es":"+a"(a),"=b"(b),"=r"(seg)::"cc","memory");
@@ -43,10 +48,17 @@ static void compat(void){
  if(!entry.seg)return;
  unsigned d=32;
  #define XCALL(fn) do{a=(fn)<<8;__asm__ volatile("lcallw *%3":"+a"(a),"+b"(b),"+d"(d):"m"(entry),"S"((unsigned)buffer):"cc","memory");}while(0)
- XCALL(9);check(a==1,9);
+ XCALL(8);check(a==8192&&d==8192,d);
+ d=32;XCALL(9);check(a==1,9);
  if(a!=1)return;
  unsigned handle=d;
- XCALL(14);check(a==1&&d==32,14);
+ XCALL(12);check(a==1&&d>=16,12);unsigned hi=d,lo=b&65535;
+ d=handle;XCALL(12);check(a==1&&d==hi&&(b&65535)==lo,12);
+ d=handle;XCALL(10);check(!a&&(b&255)==0xab,b);
+ d=handle;XCALL(13);check(a==1,13);
+ d=handle;XCALL(14);check(a==1&&d==32&&((b>>8)&255)==1,b);
+ d=handle;XCALL(13);check(a==1,13);
+ d=handle;XCALL(13);check(!a&&(b&255)==0xaa,b);
  u16 ds;__asm__ volatile("movw %%ds,%0":"=r"(ds));
  struct __attribute__((packed)) {u32 bytes;u16 src;u32 from;u16 dst;u32 to;} *x=(void *)buffer;
  u32 address=((unsigned)ds<<16)|(unsigned)(buffer+32);
@@ -60,6 +72,9 @@ static void compat(void){
  d=handle;XCALL(10);check(a==1,10);
  d=handle;XCALL(14);check(!a&&(b&255)==0xa2,0xa2);
  #undef XCALL
+ a=0x4100;
+ __asm__ volatile("int $0x67":"+a"(a),"=b"(b)::"cc","memory");
+ check(!(a&0xff00)&&b==0xc000,b);unsigned frame=b;
  a=0x4300;b=2;
  __asm__ volatile("int $0x67":"+a"(a),"+b"(b),"=d"(d)::"cc","memory");
  check(!(a&0xff00),a);
@@ -72,12 +87,21 @@ static void compat(void){
  *m=(typeof(*m)){2,0,0,address,ds,1,d,0,1};
  a=0x5700;__asm__ volatile("int $0x67":"+a"(a):"S"(m):"cc","memory");
  check(!(a&0xff00),a);
+ check(!ems_map(d,0,1),0x4400);
+ check(peek(frame,0)==86,peek(frame,0));
+ check(!ems_map(d,3,1),0x4403);
+ __asm__ volatile("pushw %%es; movw %w0,%%es; movb $87,%%es:0xc000; popw %%es"::"r"(frame):"memory");
+ check(peek(frame,0)==87,peek(frame,0));
+ check(ems_map(d,0,2)==0x8a&&ems_map(d,4,0)==0x8b,0x8a);
+ check(!ems_map(d,0,0)&&!peek(frame,0)&&peek(frame,0xc000)==87,0x4400);
+ check(!ems_map(d,3,65535),0xffff);
  buffer[32]=0;
  *m=(typeof(*m)){2,1,d,0,1,0,0,address,ds};
  a=0x5700;__asm__ volatile("int $0x67":"+a"(a):"S"(m):"cc","memory");
- check(!(a&0xff00)&&buffer[32]==86,buffer[32]);
+ check(!(a&0xff00)&&buffer[32]==87,buffer[32]);
  a=0x4500;__asm__ volatile("int $0x67":"+a"(a):"d"(d):"cc","memory");
  check(!(a&0xff00),0x45);
+ check(ems_map(d,0,0)==0x83,0x83);
  a=0x4c00;__asm__ volatile("int $0x67":"+a"(a):"d"(d):"cc","memory");
  check((a&0xff00)==0x8300,a);
 }

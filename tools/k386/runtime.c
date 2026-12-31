@@ -24,6 +24,7 @@ static int put(unsigned id,k32 at,const void *b,unsigned n){
     if(ok&&n&&at<0xa2fa0&&(at>=0xa0000||n>0xa0000-at))runtime[id].text_valid=0;
     return ok;
 }
+k16 *xmem_frame(unsigned id){return runtime[id].process.ems;}
 int xmem_guest(unsigned id,k32 at,void *b,unsigned n,int write){return write?put(id,at,b,n):get(id,at,b,n);}
 static k16 getword(unsigned id,k32 at){k8 b[2]={0};get(id,at,b,2);return word(b);}
 static void putword(unsigned id,k32 at,k16 w){k8 b[2]={w,w>>8};put(id,at,b,2);}
@@ -82,10 +83,11 @@ static void jft(unsigned id){k8 table[20];for(int i=0;i<20;i++)table[i]=i<K386_H
 static void arenas(unsigned id){K386Arena *a=&runtime[id].arena;for(unsigned i=0;i<a->count;i++){k8 m[16]={0};K386Block *b=&a->block[i];m[0]=i+1==a->count?'Z':'M';m[1]=b->owner;m[2]=b->owner>>8;m[3]=b->size;m[4]=b->size>>8;put(id,(k32)(b->segment-1)*16,m,16);}}
 static void mapping(unsigned id){
     /* All pairs retain distinct XMS and CPU frames. Only one guest runs,
-       so the two primary page tables can be rewritten on every entry. */
-    k32 pd=page_directory[id],pt=guest_tables[id];mem_fill(pd>>4,0,4096,0);
-    physical32(pd,pt+4096+7);physical32(pd+4,pt+8192+3);
-    for(k32 i=0;i<1024;i++){physical32(pt+4096+i*4,i*4096+3);physical32(pt+8192+i*4,i*4096+3);}
+       so the two primary low page tables can be rewritten on every entry.
+       All directories share the same supervisor-only high identity map. */
+    k32 pd=page_directory[id],pt=guest_tables[id],hi=guest_tables[0]+8192;mem_fill(pd>>4,0,4096,0);
+    physical32(pd,pt+4096+7);physical32(pd+4,hi+3);
+    for(k32 i=0;i<1024;i++){physical32(pt+4096+i*4,i*4096+3);physical32(hi+i*4,i*4096+3);}
     sessions[id].pd=pd;k386_mailbox.view[id].cr3=pd;
 }
 static int live_drive(const K386Drives *d,unsigned drive){
@@ -273,7 +275,7 @@ static int directory(unsigned id,int next,const char *path){
 static void broker_inner(unsigned id){
     K386Session *s=&sessions[id];K386Frame *f=&s->frame;K386Runtime *r=&runtime[id];K386Process *p=&r->process;
     int result=0;unsigned handle=f->ebx&65535;char path[128];
-    if(s->request==KV_IO_REQUEST||s->request==KV_BIOS_REQUEST){k386_video_broker(id);return;}
+    if(s->request==KV_IO_REQUEST||s->request==KV_BIOS_REQUEST||s->request==KV_STORE_REQUEST){k386_video_broker(id);return;}
     f->eflags&=~1u;
     if(s->request==KX_REQUEST){s->request=xmem_service(id,p->psp,f,transfer)?KX_REQUEST:0;return;}
     if(s->request==0x0e){unsigned drive=f->edx&255;result=-live_drive(&r->drives,drive);

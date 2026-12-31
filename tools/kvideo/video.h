@@ -3,6 +3,7 @@
 #define KV98_VIDEO_H
 #define KV_IO_REQUEST 0x38eu
 #define KV_BIOS_REQUEST 0x38fu
+#define KV_STORE_REQUEST 0x390u
 #define KV_PAGE_BASE 0xc8000u
 #define KV_PAGE_DELTA 0x20000u
 #define KV_BACKING_BYTES 0xe8000u
@@ -36,6 +37,8 @@ typedef struct {
 typedef struct {
  KvMeta meta;KvGdc gdc[2];
  unsigned char analog[16][3],digital[4],mode1,cg_high,cg_low,cg_line,palette;
+ unsigned char grcg,tile[4],tile_index,egc_enabled,egc_unlock;
+ unsigned short egc[8];
 } KvVideo;
 typedef struct {
  void *context;
@@ -52,6 +55,7 @@ _Static_assert(sizeof(KvPacket)==176,"trusted monitor display packet");
 typedef struct {KvPacket packet;unsigned char data[KV_READ_BYTES];} KvRead;
 _Static_assert(sizeof(KvRead)==1024,"bounded private video read");
 int kv_decode(KvPacket *);
+int kv_word_out(KvVideo *,unsigned,unsigned,const KvMemory *);
 void kv_reset(KvVideo *);
 int kv_out(KvVideo *,unsigned,unsigned,const KvMemory *);
 int kv_in(KvVideo *,unsigned,unsigned,unsigned *,const KvMemory *);
