@@ -41,12 +41,26 @@ static void save_line(char *path,int update) {
     while(*text&&*text!=' ')text++;
     if(*text)*text++=0;
     if(!*text){output("SAVE \\WORK\\DOSNOTE.TXT text\r\n");return;}
-    unsigned a=update?0x3c00:0x5b00;
+    unsigned offset=0;
+    if(update==2){
+        if(*text<'0'||*text>'9')return;
+        while(*text>='0'&&*text<='9'){
+            offset=offset*10+*text++-'0';
+            if(offset>131072){output("Bad offset\r\n");return;}
+        }
+        if(*text!=' '||!*++text){output("PATCH path offset text\r\n");return;}
+    }
+    unsigned a=update==2?0x3d02:update?0x3c00:0x5b00;
     __asm__ volatile("int $0x21; movzwl %%ax,%%eax; jnc 1f; negl %%eax; 1:"
                      :"+a"(a):"c"(0),"d"((unsigned)path):"cc","memory");
     if((int)a<0){output((int)a==-2?"File not found\r\n":(int)a==-80?"File exists\r\n":(int)a==-32?"File busy\r\n":"Cannot save Work file\r\n");return;}
     int n=fd_len(text);
-    text[n++]='\r';text[n++]='\n';
+    if(update==2){
+        unsigned op=0x4200,d=offset&65535;
+        __asm__ volatile("int $0x21; jnc 1f; movl $-1,%%eax; 1:"
+                         :"+a"(op),"+d"(d):"b"(a),"c"(offset>>16):"cc","memory");
+        if(op==~0u){p_close(a);output("Bad offset\r\n");return;}
+    }else{text[n++]='\r';text[n++]='\n';}
     int wrote=p_write(a,text,n);
     int closed=p_close(a);
     output(wrote==n&&!closed?"Saved\r\n":"Save failed\r\n");
@@ -79,11 +93,12 @@ int main(void) {
         if(same(command,"EXIT"))return 0;
         if(command[0]>='A'&&command[0]<='Z'&&command[1]==':'&&!command[2]&&!args[0]){
             unsigned a=0x0e00,d=command[0]-'A';__asm__ volatile("int $0x21; jnc 1f; neg %%eax; 1:":"+a"(a):"d"(d):"cc","memory");if((int)a<0)output("Drive unavailable\r\n");
-        }else if(same(command,"HELP"))output("VER DIR TYPE CD A:/HDD: ECHO CLS TIME EXIT\r\nKDESK/386 EXE apps: NAME [arguments]\r\nSAVE \\WORK\\DOSNOTE.TXT text (new only)\r\nREPLACE path text (existing only)\r\n");
+        }else if(same(command,"HELP"))output("VER DIR TYPE CD A:/HDD: ECHO CLS TIME EXIT\r\nKDESK/386 EXE apps: NAME [arguments]\r\nSAVE \\WORK\\DOSNOTE.TXT text (new only)\r\nREPLACE path text (existing only)\r\nPATCH path offset text\r\n");
         else if(same(command,"VER"))output("MS-DOS 4.00 / K386 guest shell\r\n");
         else if(same(command,"ECHO")){output(args);output("\r\n");}
         else if(same(command,"DIR"))list(args);
         else if(same(command,"SAVE"))save_line(args,0);
+        else if(same(command,"PATCH"))save_line(args,2);
         else if(same(command,"REPLACE"))save_line(args,1);
         else if(same(command,"TYPE"))type_file(args);
         else if(same(command,"TIME"))clock_time();

@@ -74,6 +74,14 @@ static void dusk(void){
  }
 }
 static void compose(void){
+ /* The title fills the top corners. Keep the bottom two rounded rows
+  * composited over real window pixels. */
+ if(scene.shell_page){
+  Rect p=shell_panel(&scene);
+  if(clip.x>=p.x&&clip.x+clip.w<=p.x+p.w&&clip.y>=p.y&&clip.y+clip.h<=p.y+p.h-2){
+   draw_shell();return;
+  }
+ }
  unsigned dark=preferences.theme!=KG_THEME_CLASSIC;
  if(wall_pixels)draw_bitmap(wall_pixels,wall_info.width,0,0,wall_info.width,wall_info.height,(Rect){0,0,info.width,info.height},clip);
  else if((preferences.wallpaper==KG_WALL_GRADIENT||preferences.wallpaper==KG_WALL_BMP)&&!dark)dusk();
