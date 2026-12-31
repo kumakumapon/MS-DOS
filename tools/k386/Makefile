@@ -2,6 +2,11 @@ BUILD ?= build
 all: $(BUILD)/K386CPU.COM
 $(BUILD)/text.o: text.c text.h ../filer/sjis.h | $(BUILD)
 	$(CC) -m32 $(CFLAGS) -c $< -o $@
+# Optimize real mode together. PM32 engine and text must retain their own
+# instruction mode. Fat objects also support the other direct ld links.
+REAL_OBJECTS = video zero verified-disk drives monitor runtime loader backing arena memory dos core resources report app xmem bank extended
+$(addprefix $(BUILD)/,$(addsuffix .o,$(REAL_OBJECTS))): private CFLAGS += -flto -ffat-lto-objects
+$(addprefix $(BUILD)/,$(addsuffix .o,$(REAL_OBJECTS))): Makefile
 $(BUILD)/monitor.elf: CFLAGS += -fomit-frame-pointer -mpreferred-stack-boundary=2 -mincoming-stack-boundary=2
 $(BUILD)/monitor.elf: $(BUILD)/text.o
 $(BUILD)/runtime.o $(BUILD)/engine.o: text.h
@@ -30,7 +35,7 @@ $(BUILD)/monitor.o: monitor.c abi.h runtime.h resources.h extended.h | $(BUILD)
 	$(CC) -m16 -mpreferred-stack-boundary=2 -mincoming-stack-boundary=2 $(CFLAGS) -DDOS -c $< -o $@
 $(BUILD)/engine.o: engine.c abi.h runtime.h backing.h arena.h | $(BUILD)
 	$(CC) -m32 $(CFLAGS) -c $< -o $@
-$(BUILD)/transition.o: monitor.S | $(BUILD)
+$(BUILD)/transition.o: monitor.S guest-memory.inc | $(BUILD)
 	as --32 $< -o $@
 $(BUILD)/memory.o: ../window/memory.c | $(BUILD)
 	$(CC) -m16 -mpreferred-stack-boundary=2 -mincoming-stack-boundary=2 $(CFLAGS) -DDOS -c $< -o $@
@@ -51,7 +56,7 @@ $(BUILD)/drives.o: drives.c drives.h | $(BUILD)
 $(BUILD)/zero.o: zero.c backing.h | $(BUILD)
 	$(CC) -m16 -mpreferred-stack-boundary=2 -mincoming-stack-boundary=2 $(CFLAGS) -DDOS -c $< -o $@
 $(BUILD)/monitor.elf: $(BUILD)/video.o $(BUILD)/zero.o $(BUILD)/verified-disk.o $(BUILD)/drives.o $(BUILD)/transition.o $(BUILD)/monitor.o $(BUILD)/runtime.o $(BUILD)/loader.o $(BUILD)/backing.o $(BUILD)/arena.o $(BUILD)/engine.o $(BUILD)/memory.o $(BUILD)/dos.o $(BUILD)/core.o $(BUILD)/resources.o $(BUILD)/report.o monitor.ld
-	ld -m elf_i386 --gc-sections -T monitor.ld -Map $(BUILD)/monitor.map $(filter %.o,$^) -o $@
+	$(CC) -flto -m16 -march=i386 -mregparm=3 -Oz -nostdlib -no-pie -Wl,--build-id=none,--gc-sections,-T,monitor.ld,-Map,$(BUILD)/monitor.map $(filter %.o,$^) -o $@
 $(BUILD)/K386.EXE: $(BUILD)/monitor.elf ../mz/build.py
 	python3 ../mz/build.py $< $@
 all: $(BUILD)/COUNTER.COM $(BUILD)/ECHO.COM $(BUILD)/FAULT.COM
@@ -290,7 +295,8 @@ $(BUILD)/zero-test: zero_test.c zero.c backing.h | $(BUILD)
 
 $(BUILD)/hdd-stats.o: hdd-stats.S | $(BUILD)
 	as --32 $< -o $@
-$(BUILD)/hdd-test.o: hdd-test.c sdk.h ../filer/filer.h | $(BUILD)
+$(BUILD)/hdd-test.o: private CFLAGS += -fomit-frame-pointer
+$(BUILD)/hdd-test.o: hdd-test.c Makefile sdk.h ../filer/filer.h | $(BUILD)
 	$(CC) -m16 -mpreferred-stack-boundary=2 -mincoming-stack-boundary=2 $(CFLAGS) -DDOS -c $< -o $@
 $(BUILD)/hdd-test.app.elf: $(BUILD)/hdd-test.o $(BUILD)/app-c-start.o $(BUILD)/hdd-stats.o $(BUILD)/app-dos.o $(BUILD)/core.o app.ld
 	ld -m elf_i386 --gc-sections -T app.ld $(filter %.o,$^) -o $@

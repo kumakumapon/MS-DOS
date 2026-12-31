@@ -172,6 +172,11 @@ $(BUILD)/test-resources4: resources4-test.c ../k386/resources.c ../k386/resource
 
 $(BUILD)/services-dos.host.o $(BUILD)/services-dos.o: ../kproc/process.h
 
+# Keep the i386 process tools compact on the complete floppy. The SDK
+# objects also accept 4-byte stack alignment from these freestanding apps.
+PROCESS_OBJS = shell.ext shell-parse.app process-test.ext io.app libc.app
+$(addprefix $(BUILD)/,$(addsuffix .o,$(PROCESS_OBJS))): private CFLAGS += -Oz -fomit-frame-pointer -mpreferred-stack-boundary=2 -mincoming-stack-boundary=2
+$(addprefix $(BUILD)/,$(addsuffix .o,$(PROCESS_OBJS))): Makefile
 # Keep the bundled pipeline utility within three 1 KiB FD clusters.
 $(BUILD)/tool.ext.o: private CFLAGS += -Oz -fomit-frame-pointer
 $(BUILD)/tool.ext.o: Makefile

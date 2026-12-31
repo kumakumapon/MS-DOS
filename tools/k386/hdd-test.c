@@ -35,6 +35,52 @@ static int child(void){
  v86_hdd_stats.stage=3;p_output("V86 HDD CHILD WAIT\r\n");p_key();
  return report("V86 HDD CHILD PASS\r\n");
 }
+static void compat(void){
+ unsigned a=0x4310,b,seg;
+ __asm__ volatile("pushw %%es; int $0x2f; movw %%es,%w2; popw %%es":"+a"(a),"=b"(b),"=r"(seg)::"cc","memory");
+ struct {u16 off,seg;} entry={b,seg};
+ check(entry.seg&&entry.off,seg);
+ if(!entry.seg)return;
+ unsigned d=32;
+ #define XCALL(fn) do{a=(fn)<<8;__asm__ volatile("lcallw *%3":"+a"(a),"+b"(b),"+d"(d):"m"(entry),"S"((unsigned)buffer):"cc","memory");}while(0)
+ XCALL(9);check(a==1,9);
+ if(a!=1)return;
+ unsigned handle=d;
+ XCALL(14);check(a==1&&d==32,14);
+ u16 ds;__asm__ volatile("movw %%ds,%0":"=r"(ds));
+ struct __attribute__((packed)) {u32 bytes;u16 src;u32 from;u16 dst;u32 to;} *x=(void *)buffer;
+ u32 address=((unsigned)ds<<16)|(unsigned)(buffer+32);
+ buffer[32]=75;
+ *x=(typeof(*x)){2,0,address,handle,1024};
+ XCALL(11);check(a==1,11);
+ buffer[32]=0;
+ *x=(typeof(*x)){2,handle,1024,0,address};
+ XCALL(11);check(a==1&&buffer[32]==75,buffer[32]);
+ x->bytes=4098;XCALL(11);check(!a&&(b&255)==0xa7,0xa7);
+ d=handle;XCALL(10);check(a==1,10);
+ d=handle;XCALL(14);check(!a&&(b&255)==0xa2,0xa2);
+ #undef XCALL
+ a=0x4300;b=2;
+ __asm__ volatile("int $0x67":"+a"(a),"+b"(b),"=d"(d)::"cc","memory");
+ check(!(a&0xff00),a);
+ if(a&0xff00)return;
+ a=0x4c00;
+ __asm__ volatile("int $0x67":"+a"(a),"=b"(b):"d"(d):"cc","memory");
+ check(!(a&0xff00)&&b==2,0x4c);
+ struct __attribute__((packed)) {u32 bytes;u8 source;u16 src,off,page;u8 destination;u16 dst,at,base;} *m=(void *)buffer;
+ buffer[32]=86;
+ *m=(typeof(*m)){2,0,0,address,ds,1,d,0,1};
+ a=0x5700;__asm__ volatile("int $0x67":"+a"(a):"S"(m):"cc","memory");
+ check(!(a&0xff00),a);
+ buffer[32]=0;
+ *m=(typeof(*m)){2,1,d,0,1,0,0,address,ds};
+ a=0x5700;__asm__ volatile("int $0x67":"+a"(a):"S"(m):"cc","memory");
+ check(!(a&0xff00)&&buffer[32]==86,buffer[32]);
+ a=0x4500;__asm__ volatile("int $0x67":"+a"(a):"d"(d):"cc","memory");
+ check(!(a&0xff00),0x45);
+ a=0x4c00;__asm__ volatile("int $0x67":"+a"(a):"d"(d):"cc","memory");
+ check((a&0xff00)==0x8300,a);
+}
 int main(void){
  char args[128],directory[68],path[32]="A:\\APPS\\VDATA.BIN";p_arguments(args,sizeof args);
  char *mode=args;while(*mode==' ')mode++;
@@ -57,6 +103,20 @@ int main(void){
   }else if(mode[0]=='R'){
    check(file==-80,file);
    if(mode[1]=='D'){
+    compat();
+    const char *src="\\WORK\\DOSPROBE.CSV",*dst="\\WORK\\DOSMOVED.DAT";
+    int tmp=path_call(0x5b00,src,0);check(tmp>=0,tmp);
+    if(tmp>=0){
+     check(p_write(tmp,"abc",3)==3,3);check(!p_close(tmp),tmp);
+     tmp=path_call(0x3d02,src,0);check(tmp>=0,tmp);
+     if(tmp>=0){
+      check(!p_seek(tmp,1),tmp);check(!p_write(tmp,buffer,0),tmp);check(!p_close(tmp),tmp);
+      unsigned ax=0x5600;
+      __asm__ volatile("pushw %%es; pushw %%ds; popw %%es; int $0x21; popw %%es; jnc 1f; negl %%eax; 1:":"+a"(ax):"d"((unsigned)src),"D"((unsigned)dst):"cc","memory");
+      check(!(int)ax,ax);
+      check(!path_call(0x4100,dst,0),0x41);
+     }
+    }
     file=path_call(0x3d02,out,0);check(file>=0,file);
     if(file>=0){
      check(p_seek(file,4)>=0,file);

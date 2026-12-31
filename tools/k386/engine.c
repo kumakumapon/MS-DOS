@@ -27,7 +27,7 @@ static void writen(k32 at,k32 value,int size){
     if(size==2)__asm__ volatile("movw %w0,%%fs:(%1)"::"r"(value),"r"(at):"memory");
     else __asm__ volatile("movl %0,%%fs:(%1)"::"r"(value),"r"(at):"memory");
 }
-static int name(k32 seg,k32 off){for(k32 i=0;i<128;i++){if(i>0xffff-(off&0xffff))return 0;k32 at=address(seg,off+i,1);if(!at)return 0;transfer[i]=read8(at);if(!transfer[i])return 1;}return 0;}
+static int name(k32 seg,k32 off,unsigned at_buffer){for(k32 i=0;i<128;i++){if(i>0xffff-(off&0xffff))return 0;k32 at=address(seg,off+i,1);if(!at)return 0;transfer[at_buffer+i]=read8(at);if(!transfer[at_buffer+i])return 1;}return 0;}
 static k32 dta_address(K386Process *r){return address(r->dta>>16,r->dta&65535,43);}
 static k32 flags(K386Frame *f){return (f->eflags&0xcd5)|2|(runtime[selected].process.vif?0x200:0);}
 static void set_flags(K386Frame *f,k32 value){runtime[selected].process.vif=(value&0x200)!=0;f->eflags=(value&0xcd5)|0x20202;}
@@ -135,6 +135,8 @@ static int service(K386Frame *f,k8 number) {
         clock->clock=clock->accumulator=0;return 0;
     }
     if(number==0x2f) {
+        if((f->eax&65535)==0x4300){f->eax=0x4380;return 0;}
+        if((f->eax&65535)==0x4310){f->es=0x900;f->ebx=4;return 0;}
         if((f->eax&65535)==0xd389){s->request=KX_REQUEST;return 1;}
         if((f->eax&65535)==0xd388&&(f->ebx&65535)<=1){
             int yield=(f->ebx&65535)==1;
@@ -274,12 +276,12 @@ static int service(K386Frame *f,k8 number) {
             v->state=K386_WAITING;return 2;
         }
         s->request=ah;if(!address(f->ds,f->edx,f->ecx&65535)){error(f,13);s->request=0;break;}return 1;
-    case 0x39:case 0x3a:case 0x41:case 0x56:error(f,5);break;
+    case 0x39:case 0x3a:error(f,5);break;
 
-    case 0x36:case 0x3c:case 0x5b:case 0x3d:case 0x3e:case 0x42:case 0x2a:case 0x2c:case 0x3b:case 0x43:case 0x4e:case 0x4f:case 0x4b:case 0x48:case 0x49:case 0x4a:case 0x45:case 0x46:
+    case 0x41:case 0x56:case 0x36:case 0x3c:case 0x5b:case 0x3d:case 0x3e:case 0x42:case 0x2a:case 0x2c:case 0x3b:case 0x43:case 0x4e:case 0x4f:case 0x4b:case 0x48:case 0x49:case 0x4a:case 0x45:case 0x46:
         s->request=ah;
         if(ah==0x43&&(f->eax&255)){error(f,5);s->request=0;break;}
-        if(ah==0x3c||ah==0x5b||ah==0x3d||ah==0x3b||ah==0x43||ah==0x4e||ah==0x4b){if(!name(f->ds,f->edx)){error(f,3);s->request=0;break;}}
+        if(ah==0x41||ah==0x56||ah==0x3c||ah==0x5b||ah==0x3d||ah==0x3b||ah==0x43||ah==0x4e||ah==0x4b){if(!name(f->ds,f->edx,0)||(ah==0x56&&!name(f->es,f->edi,128))){error(f,3);s->request=0;break;}}
         if((ah==0x4e||ah==0x4f)&&!dta_address(r)){error(f,13);s->request=0;break;}
         if(ah==0x4b){
             ptr=address(f->es,f->ebx,14);

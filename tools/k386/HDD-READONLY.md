@@ -3,7 +3,7 @@
 V86 accepts A: and the KHD98 volume identified through the actual DOS DPB and
 resident driver record. A matching label/file on an unrelated volume is not
 sufficient. The broker never formats a disk or changes host DOS's
-current drive or directories. Writable opens, deletion and rename are denied. Private CON/NUL and
+current drive or directories. Writes and metadata changes are confined to the Work paths below. Private CON/NUL and
 console output retain their existing behavior.
 
 ### SAVE and CREATE NEW
@@ -11,7 +11,7 @@ console output retain their existing behavior.
 With K32IO loaded, type `SAVE A:\WORK\DOSNOTE.TXT first note` in DOS Shell
 on a standalone HDD (use B: for the FD + APPS HDD profile). The shell adds
 CRLF. Use TYPE or Editor to read the result. The V86 broker accepts AH=5Bh
-(CX=0) for a new DOS*.TXT in the verified Work root, then AH=40h writes
+(CX=0) for a new DOS*.TXT, DOS*.CSV or DOS*.DAT in the verified Work root or its existing DOS subdirectory, then AH=40h writes
 of 1–1024 bytes up to 128 KiB total, and AH=3Eh to commit. Only one V86
 writer is active. Handle duplication, inheritance and seek are denied.
 The K32IO transaction holds the same TMP lock as PM32. Existing documents,
@@ -31,7 +31,24 @@ to start, current position or EOF within [0, length], and AH=40h can
 overwrite or append up to a file size of 128 KiB. Check CF after each
 operation including close. No-write closes discard the copy. Failed
 writes cancel publication even when a later close is attempted. No
-sparse writes, zero-byte truncation, duplication or inheritance.
+sparse writes, duplication or inheritance. AH=40h with CX=0 truncates
+a 3D02h staging file at the current position, including position zero.
+
+AH=56h renames a regular document between permitted paths without replacing
+a destination. AH=41h moves it to the Files trash (WORK\KTRASH). Restore
+with Files. Pending TMP/BAK files block these changes. Directories, other
+extensions and the clone-only V86OUT marker path are excluded.
+
+### Guest memory compatibility
+
+INT 2Fh 4300h/4310h advertises a guest-local XMS entry for functions
+00h, 08h, 09h, 0Ah, 0Bh and 0Eh. INT 67h supports 40h, 42h, 43h, 45h,
+46h, 4Bh, 4Ch and 5700h (move). These are subsets: no EMS page frame,
+mapping, XMS lock, A20 switching, HMA or UMB services. Both share the KX
+quota (4 MiB and eight handles per VM). Free counts report quota, not a
+reservation. Transfers require one conventional endpoint, one owned
+extended block and at most 4096 bytes. XMS moves require an even length.
+The monitor checks each transfer and revokes handles at process exit.
 
 ## Use and distribution
 
@@ -67,12 +84,12 @@ and drives outside A:/the verified HDD are rejected. Search continuation retains
 its original verified drive and checks the owner's private DTA state.
 
 This is a bounded DOS subset, not complete DOS/BIOS compatibility. Disk BIOS
-access is not forwarded. V86 uses the K32IO broker for limited creation. All disk services run at the serialized real-mode boundary with a temporary
+access is not forwarded. V86 uses the K32IO broker for bounded Work operations. All disk services run at the serialized real-mode boundary with a temporary
 fail-critical-error handler; INT24 is restored on every outcome.
 
 ## Memory and validation
 
-The mailbox/session wire, two application slots, 0xc000 monitor stack boundary
+The mailbox/session wire, two application slots, 0xd000 monitor stack boundary
 and public 4096-byte XMS transfer contract remain unchanged. The private scratch
 buffer is 1024 bytes; larger reads/transfers and environments are staged in
 bounded pieces. Guest zero initialization seeds 32 bytes and copies only already
