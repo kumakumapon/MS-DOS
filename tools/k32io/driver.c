@@ -148,16 +148,18 @@ static int begin(Owner *o,K32Io *r,int recovery,int creation){
 }
 /* Capture the revision before accepting an update. The ordinary commit
  * path rechecks it under the same TMP lock before publishing the file. */
-static int begin_update(Owner *o,K32Io *r,int edit){
- char path[24];int e=k32_io_path(o->drive,r->name,0,path);
- if(e)return e;
+static int stage_update(Owner *o,K32Io *r,int edit,const char *path){
+ int e=0;
+ Transaction tx={.exists=1,.limit=K32_IO_LIMIT};
+ for(unsigned i=0;;i++){tx.target[i]=path[i];if(!path[i])break;}
  int h=file_open(o,path);if(h<0)return h;
  File *f=&o->file[file_index(o,h)];
  unsigned hash=2166136261u,n=0;
  if(f->bytes>K32_V86_LIMIT)e=-27;
  if(edit&&!e){
   r->exists=1;r->length=f->bytes;
-  e=begin(o,r,0,0);
+  tx.old_length=f->bytes;e=begin_paths(o,&tx,0);
+  if(!e)r->token=tx.token;
   if(e){file_close(o,h);return e;}
  }
  while(!e&&n<f->bytes){
@@ -177,7 +179,13 @@ static int begin_update(Owner *o,K32Io *r,int edit){
  }
  if(e)return e;
  r->exists=1;r->length=n;r->hash=hash;
- return begin(o,r,0,0);
+ tx.old_length=n;tx.old_hash=hash;
+ e=begin_paths(o,&tx,0);if(!e)r->token=tx.token;
+ return e;
+}
+static int begin_update(Owner *o,K32Io *r,int edit){
+ char path[24];int e=k32_io_path(o->drive,r->name,0,path);
+ return e?e:stage_update(o,r,edit,path);
 }
 static int begin_replace(Owner *o,K32Io *r){return begin_update(o,r,0);}
 /* Private V86 transaction. Seek within the staged file, including EOF. */
@@ -192,8 +200,14 @@ static int edit_io(Owner *o,K32Io *r){
  }
  int write=r->operation==K32_IO_WRITE;
  if(!write&&r->operation!=K32_IO_READ)return -22;
- if(write&&(!r->bytes||r->bytes>t->limit-t->position))return -27;
- if(!r->bytes)return 0;
+ if(write&&r->bytes>t->limit-t->position)return -27;
+ if(!r->bytes){
+  if(write){
+   if(data_io(t->writer,0,1)){t->phase=4;return -5;}
+   t->length=t->position;
+  }
+  return 0;
+ }
  int n=data_io(t->writer,r->bytes,write);
  if(n<0||(unsigned)n>r->bytes||(write&&(unsigned)n!=r->bytes)){t->phase=4;return -5;}
  t->position+=n;
@@ -226,6 +240,42 @@ static int advance(Owner *o){
 }
 #include "filesystem.inc"
 #include "package.inc"
+/* Private V86 path envelope. Check both canonical operands before using
+ * the same parent, trash and TMP lock policy as Files. */
+static int dos_path_request(Owner *o,K32Io *r){
+ unsigned op=r->flags;
+ if(op>4||r->token)return -13;
+ K32Fs fs={.version=1,.size=sizeof fs,.action=op==4?K32_FS_MOVE:op==3?K32_FS_TRASH:K32_FS_CREATE};
+ char path[DOS_PATH];
+ for(unsigned i=0;i<1+(op==4);i++){
+  const char *s=(const char *)buffer+256*i;
+  unsigned n=0;while(n<WORK_PATH_BYTES&&s[n])n++;
+  if(n<15||n>=WORK_PATH_BYTES||s[0]!='A'+o->drive)return -13;
+  char *name=i?fs.destination:fs.path;
+  copy(name,s+8,n-7);
+  if(work_path(o,name,0,0,path)||!same(s,path))return -13;
+  const char *base=name;
+  if(name[0]=='D'&&name[1]=='O'&&name[2]=='S'&&name[3]=='\\')base+=4;
+  if(op||!same(name,"V86OUT.TXT")){
+   if(base[0]!='D'||base[1]!='O'||base[2]!='S')return -13;
+   for(const char *p=base;*p;p++)if(*p=='\\')return -13;
+   const char *ext=s+n-4;
+   if(!same(ext,".TXT")&&!same(ext,".DAT")&&!same(ext,".CSV"))return -13;
+  }
+  if(!i&&op>=3){
+   int a=attributes(path);
+   if(a<0)return a;
+   if(a&0x5f)return -13;
+  }
+ }
+ if(op==1||op==2){
+  int e=parents(path,0,0,0);if(e)return e;
+  if(tree.owner&&below(tree.source,path))return -16;
+  return stage_update(o,r,op==2,path);
+ }
+ int e=filesystem(o,&fs);if(!e)r->token=fs.token;
+ return e;
+}
 static int dispatch(Owner *o,K32Io *r){
  if(r->operation==K32_IO_PACKAGE)return package_request(o,r);
  if(r->operation==K32_IO_FS){
@@ -280,7 +330,7 @@ void io_dispatch(void){
  if(io_sender_offset>65536-sizeof(K32IoPacket))return;
  K32IoPacket p;mem_copy(self,(unsigned)&p,io_sender_segment,io_sender_offset,sizeof p);p.result=-22;
  unsigned short msw;__asm__ volatile("smsw %0":"=r"(msw));
- if(p.version!=1||p.size!=sizeof p||(msw&1)||mem_get(indos_segment,indos_offset)||p.owner<0x100000||p.owner>=0x2000000||(p.owner&4095)||!p.epoch||p.operation<1||p.operation>K32_V86_EDIT_IO)goto done;
+ if(p.version!=1||p.size!=sizeof p||(msw&1)||mem_get(indos_segment,indos_offset)||p.owner<0x100000||p.owner>=0x2000000||(p.owner&4095)||!p.epoch||p.operation<1||p.operation>K32_V86_PATH)goto done;
  for(unsigned i=0;i<16;i++)if(mem_get(self,(unsigned)__io_stack_guard+i)!=0xa5)io_record.stack_ok=0;
  if(!io_record.stack_ok){p.result=-75;goto done;}
  io_record.calls++;io_record.busy=1;
@@ -306,7 +356,14 @@ void io_dispatch(void){
  K32Io r;mem_copy(self,(unsigned)&r,io_sender_segment,p.request,sizeof r);
  if((r.operation==K32_IO_WRITE||r.operation==K32_IO_RECOVER||r.operation==K32_IO_FS)&&r.bytes<=4096)mem_copy(self,(unsigned)buffer,io_sender_segment,p.buffer,r.bytes);
  /* Separate create-only and update-only V86 requests. */
- if(p.operation==K32_V86_EDIT_IO){
+ if(p.operation==K32_V86_PATH){
+  p.result=-13;
+  if(o->hdd&&o->drive==r.offset&&fd_hdd_verified(o->drive)&&!ready(o)&&r.operation==K32_IO_BEGIN){
+   mem_copy(self,(unsigned)buffer,io_sender_segment,p.buffer,384);
+   disk_access(1);p.result=dos_path_request(o,&r);
+  }
+ }
+ else if(p.operation==K32_V86_EDIT_IO){
    disk_access(1);p.result=edit_io(o,&r);
  }
  else if(p.operation>=K32_V86_CREATE){

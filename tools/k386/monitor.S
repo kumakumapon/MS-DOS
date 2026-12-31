@@ -543,3 +543,5 @@ tss: .space 104
 
 .section .data
 extended_call: .word 0
+
+.include "guest-memory.inc"

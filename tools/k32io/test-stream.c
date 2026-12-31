@@ -43,7 +43,7 @@ static int remove_path(const char *p){if(fail_remove)return -5;int i=find(p);if(
 static int open_path(const char *p,int create){int i=find(p);if(create&&i>=0)return -17;if(!create&&i<0)return -2;if(i<0){for(i=0;i<24&&disk[i].name[0];i++);assert(i<24);strcpy(disk[i].name,p);disk[i].data=calloc(1,K32_IO_LIMIT);}assert(!disk[i].opened);disk[i].opened=1;disk[i].position=0;return i;}
 static int seek_handle(int h,unsigned at){assert(at<=disk[h].bytes);disk[h].position=at;return 0;}
 static int size_handle(int h,unsigned *n){*n=disk[h].bytes;return 0;}
-static int data_io(int h,unsigned n,int write){assert(n<=4096);MockFile *f=&disk[h];assert(f->opened);if(write){if(short_write){n/=2;short_write=0;}assert(n<=K32_IO_LIMIT-f->position);memcpy(f->data+f->position,buffer,n);if(corrupt_write&&n){f->data[f->position+n-1]^=1;corrupt_write=0;}if(f->bytes<f->position+n)f->bytes=f->position+n;}else{if(n>f->bytes-f->position)n=f->bytes-f->position;memcpy(buffer,f->data+f->position,n);}f->position+=n;return (int)n;}
+static int data_io(int h,unsigned n,int write){assert(n<=4096);MockFile *f=&disk[h];assert(f->opened);if(write){if(!n)f->bytes=f->position;if(short_write){n/=2;short_write=0;}assert(n<=K32_IO_LIMIT-f->position);memcpy(f->data+f->position,buffer,n);if(corrupt_write&&n){f->data[f->position+n-1]^=1;corrupt_write=0;}if(f->bytes<f->position+n)f->bytes=f->position+n;}else{if(n>f->bytes-f->position)n=f->bytes-f->position;memcpy(buffer,f->data+f->position,n);}f->position+=n;return (int)n;}
 static unsigned digest(const void *p,unsigned n){const unsigned char *s=p;unsigned h=2166136261u;for(unsigned i=0;i<n;i++)h=(h^s[i])*16777619u;return h;}
 static K32Io request(unsigned op,const char *name){K32Io r={.version=1,.size=sizeof r,.operation=op};if(name)strcpy(r.name,name);return r;}
 static int commit(Owner *o,K32Io *r){int e;r->operation=K32_IO_COMMIT;do{e=dispatch(o,r);}while(e==-11);return e;}
@@ -319,7 +319,36 @@ static void test_external(const char *fixture){
  assert(!dispatch(o,&list));
  clear();puts("KGP2: packer, enumeration, install, update failures, explicit recovery, rollback, removal PASS");
 }
+static void test_dos_paths(void){
+ clear();Owner *o=owners;
+ assert(!change_dir("A:\\WORK\\DOS",0));
+ K32Io r=request(K32_IO_BEGIN,"");
+ strcpy((char *)buffer,"A:\\WORK\\DOS\\DOS1.CSV");
+ assert(!dos_path_request(o,&r));
+ r.operation=K32_IO_WRITE;r.bytes=5;memcpy(buffer,"first",5);
+ assert(dispatch(o,&r)==5&&!commit(o,&r));
+ r=request(K32_IO_BEGIN,"");r.flags=2;
+ strcpy((char *)buffer,"A:\\WORK\\DOS\\DOS1.CSV");
+ assert(!dos_path_request(o,&r));
+ r.flags=0;r.operation=K32_IO_SEEK;r.offset=2;assert(edit_io(o,&r)==2);
+ r.operation=K32_IO_WRITE;r.bytes=0;assert(!edit_io(o,&r)&&!commit(o,&r));
+ assert(disk[find("A:\\WORK\\DOS\\DOS1.CSV")].bytes==2);
+ r=request(K32_IO_BEGIN,"");r.flags=4;
+ strcpy((char *)buffer,"A:\\WORK\\DOS\\DOS1.CSV");
+ strcpy((char *)buffer+256,"A:\\WORK\\AUTOEXEC.BAT");
+ assert(dos_path_request(o,&r)<0);
+ strcpy((char *)buffer+256,"A:\\WORK\\DOS2.DAT");
+ int collision=open_path("A:\\WORK\\DOS2.DAT",1);
+ assert(collision>=0&&!close_handle(collision));
+ assert(dos_path_request(o,&r)==-17);
+ assert(find("A:\\WORK\\DOS\\DOS1.CSV")>=0&&!remove_path("A:\\WORK\\DOS2.DAT"));
+ assert(!dos_path_request(o,&r));
+ r.flags=3;strcpy((char *)buffer,"A:\\WORK\\DOS2.DAT");
+ assert(!dos_path_request(o,&r)&&find("A:\\WORK\\KTRASH\\DOS2.DAT")>=0);
+ clear();
+}
 static void test_dos_limit(void){
+ test_dos_paths();
  clear();
  Owner *o=&owners[0];K32Io r=request(K32_IO_BEGIN,"DOSBIG.TXT");
  int h=open_path("A:\\WORK\\DOSBIG.TXT",1);
