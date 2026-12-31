@@ -18,6 +18,12 @@ The K32IO transaction holds the same TMP lock as PM32. Existing documents,
 TMP and BAK block creation. A forced end cancels the transaction. A failed
 commit can leave a TMP for inspection. Check each write and the close result.
 
+Use `REPLACE A:\WORK\DOSNOTE.TXT revised` to update an existing
+document. This restricted AH=3Ch (CX=0) returns file not found for a
+missing target. It uses the same path and write limits as SAVE. The driver
+checks the original length and hash again before swapping TMP into place
+with BAK rollback. Empty replacements and in-place writes are unsupported.
+
 ## Use and distribution
 
 In webnp2's standalone HDD profile the boot root and verified HDD are A:.

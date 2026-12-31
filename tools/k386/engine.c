@@ -249,8 +249,9 @@ static int service(K386Frame *f,k8 number) {
         c=f->ebx&65535;
         if(c>=K386_HANDLES||!s->handles[c]){error(f,6);break;}
         if(s->handles[c]<0xff00){
-            if(!address(f->ds,f->edx,f->ecx&65535)){error(f,13);break;}
-            s->request=ah;return 1;
+            /* Let the broker invalidate an update even if the guest ignores CF. */
+            s->request=address(f->ds,f->edx,f->ecx&65535)?ah:K386_INVALID_WRITE;
+            return 1;
         }
         n=f->ecx&0xffff;
         ptr=address(f->ds,f->edx,n);if(!ptr){error(f,13);break;}
@@ -273,12 +274,12 @@ static int service(K386Frame *f,k8 number) {
             v->state=K386_WAITING;return 2;
         }
         s->request=ah;if(!address(f->ds,f->edx,f->ecx&65535)){error(f,13);s->request=0;break;}return 1;
-    case 0x39:case 0x3a:case 0x3c:case 0x41:case 0x56:error(f,5);break;
+    case 0x39:case 0x3a:case 0x41:case 0x56:error(f,5);break;
 
-    case 0x36:case 0x5b:case 0x3d:case 0x3e:case 0x42:case 0x2a:case 0x2c:case 0x3b:case 0x43:case 0x4e:case 0x4f:case 0x4b:case 0x48:case 0x49:case 0x4a:case 0x45:case 0x46:
+    case 0x36:case 0x3c:case 0x5b:case 0x3d:case 0x3e:case 0x42:case 0x2a:case 0x2c:case 0x3b:case 0x43:case 0x4e:case 0x4f:case 0x4b:case 0x48:case 0x49:case 0x4a:case 0x45:case 0x46:
         s->request=ah;
         if(ah==0x43&&(f->eax&255)){error(f,5);s->request=0;break;}
-        if(ah==0x5b||ah==0x3d||ah==0x3b||ah==0x43||ah==0x4e||ah==0x4b){if(!name(f->ds,f->edx)){error(f,3);s->request=0;break;}}
+        if(ah==0x3c||ah==0x5b||ah==0x3d||ah==0x3b||ah==0x43||ah==0x4e||ah==0x4b){if(!name(f->ds,f->edx)){error(f,3);s->request=0;break;}}
         if((ah==0x4e||ah==0x4f)&&!dta_address(r)){error(f,13);s->request=0;break;}
         if(ah==0x4b){
             ptr=address(f->es,f->ebx,14);

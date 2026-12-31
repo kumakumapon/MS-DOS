@@ -1,6 +1,6 @@
 CC ?= gcc
 BUILD ?= build
-CFLAGS = -m16 -march=i386 -Oz -flto -mregparm=3 -mpreferred-stack-boundary=2 -mincoming-stack-boundary=2 -ffreestanding -fno-pie -fno-pic -fno-stack-protector -fno-asynchronous-unwind-tables -fno-builtin -msoft-float -mno-sse -mno-mmx -ffunction-sections -fdata-sections -Wall -Wextra -Werror
+CFLAGS = -m16 -march=i386 -Oz -fomit-frame-pointer -flto -mregparm=3 -mpreferred-stack-boundary=2 -mincoming-stack-boundary=2 -ffreestanding -fno-pie -fno-pic -fno-stack-protector -fno-asynchronous-unwind-tables -fno-builtin -msoft-float -mno-sse -mno-mmx -ffunction-sections -fdata-sections -Wall -Wextra -Werror
 all: $(BUILD)/K32IO.EXE
 $(BUILD):
 	mkdir -p $@
