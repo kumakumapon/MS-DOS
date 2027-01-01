@@ -54,7 +54,7 @@ No guest runs while one synchronous GUI snapshot is assembled; slot/revision
 checks prevent mixing producers. Failed snapshots are discarded by the CPL3
 desktop. The public XMS 4096-byte transfer contract is unchanged.
 
-K386 uses 68 KiB plus 24 KiB for paging by sharing the supervisor table.
+K386 uses 70 KiB plus 24 KiB for paging by sharing the supervisor table.
 KGUILDR retains its 64 KiB allocation. Link guards reserve at least 8 KiB of
 protected stack in K386 and about 6.8 KiB in KGUILDR (7 KiB before the per-task XMS budget loader, whose code moved the sentinel from D400h to D500h; the deepest use measured across the GUI, file-manager and bitmap suites is 4.4 KiB, shared by the real-mode and protected stacks), plus the existing 4 KiB
 real-mode stack. Sentinels detect crossing those bounds during real execution;

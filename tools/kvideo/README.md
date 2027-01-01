@@ -50,7 +50,7 @@ Unit tests cover private fonts, GDC/ROP/bounds, palette ports, semigraphics,
 40x20/ring rendering, and rejected read requests. Actual CPU/XMS/PTE, Canvas,
 multiple owners, fault/restart and HDD/FD cleanup are verified in webnp2 CI.
 
-Further work includes register-indexed compare reads and cross-word EGC shifts,
+Further work includes persistent EGC latches and multi-line transfers,
 PEGC/SVGA, multiple display partitions, additional raster/timing combinations,
 a complete BIOS mode API and DOS-resident Japanese FEP.
 Unsupported CG-ROM port reads are explicit faults. Normal Japanese
@@ -100,8 +100,8 @@ Private glyphs occupy A5000h-A677Fh, outside mapped guest RAM and the A4000h-A4F
 Port 7Ch bit 7 enables charger writes. K386 maps only the owner's VRAM
 windows read-only while enabled. On a write fault the helper checks the
 actual instruction in private conventional memory against CR2 and the guest
-registers. It updates only the A6-selected page. GRCG tile-direct mode traps MOV AL/AX from a 16-bit absolute offset
-(A0/A1) for pixel comparison. A bit matches if every enabled plane matches
+registers. It updates only the A6-selected page. GRCG tile-direct mode traps absolute and register-indexed byte/word MOV reads
+(A0/A1, 8A/8B) for pixel comparison. A bit matches if every enabled plane matches
 its tile. Other modes retain direct plane reads. Disabling the charger restores direct writable mappings.
 
 * GRCG supports tile direct write (80h) and read-modify-write (C0h).
@@ -118,9 +118,12 @@ its tile. Other modes retain direct plane reads. Disabling the charger restores 
   For CPU writes, shift and length must be 0 and 15. Word stores must be aligned.
   EGC 08F0h also copies aligned MOVSW words between private planes on the
   access page. Source and destination offsets in 4ACh count pixels from
-  the left. 4AEh specifies length minus one. One span must fit in both
-  words. REP repeats that operation in DF order within a single plane.
-  Cross-word shifts and persistent source latches are unsupported.
+  the left. 4AEh specifies length minus one. Each span covers up to 32 pixels across
+  word boundaries. REP repeats in DF order within a single plane. Input
+  words are read together before output. Persistent latches are unsupported.
+* INT 18h AH=45h draws a patterned horizontal line using the guest UCW
+  at DS:BX, with a length of 1..640 pixels within a scanline. CH selects
+  one plane or three-plane colour. Patterns use the most significant bit first.
 * Byte and word MOV stores accept a 16-bit effective address and an optional
   segment override. STOSB/W accepts optional REP and either direction.
   A repeated transfer must fit in one segment and one 32 KiB plane. The

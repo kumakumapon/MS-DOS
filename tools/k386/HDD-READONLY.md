@@ -42,7 +42,7 @@ extensions and the clone-only V86OUT marker path are excluded.
 ### Guest memory compatibility
 
 INT 2Fh 4300h/4310h advertises a guest-local XMS entry for functions
-00h, 01h, 02h, 07h and 08h through 11h. Lock and unlock nest up to 255 times. The first
+00h through 11h. Lock and unlock nest up to 255 times. The first
 lock pins the driver block. DX:BX identifies a stable guest-only range.
 It cannot be used for host DMA or as a real-mode pointer. Locked blocks
 reject free (ABh). Exit also releases outstanding locks.
@@ -57,14 +57,21 @@ Unmapped access faults the guest. DOS broker buffers still require
 conventional RAM. AH=47h saves one map per handle. AH=48h consumes it.
 Releasing a mapped block clears saved references before reuse. AX=5000h
 validates up to four logical-page/slot pairs at DS:SI before applying any
-entry. Segment-based lists (5001h) are unsupported.
+entry. AX=5001h accepts segments C000h, C400h, C800h and CC00h
+instead of slot numbers. An invalid segment leaves the entire map intact.
 
-XMS 0Fh resizes by copying in 16 KiB slices, preserving the token and
-zeroing growth. Both blocks must fit the quota during the transaction.
+XMS 0Fh shrinks through the driver without needing another block.
+Growth copies in 16 KiB slices, preserving the token and zeroing the tail.
+The quota is checked against the final size. Growth still requires a
+temporary free handle and driver space for the replacement.
 Failure leaves the original usable. Functions 01h/02h claim/release the
-private HMA (FFFF:0010..FFFF). Functions 10h/11h offer a single private
-4096-paragraph UMB at D000h. Each consumes one handle and 64 KiB.
-Only active regions are guest-accessible. A20 remains enabled (07h).
+private HMA (FFFF:0010..FFFF). Functions 10h/11h divide D000h..DFFFh
+into first-fit runs of 4 KiB pages. The first request reserves 64 KiB
+and one handle. Releasing the last run returns the pool. Only allocated
+pages are accessible. A20 starts enabled. Calls 03h/05h enable, 04h/06h
+disable and 07h senses the per-process virtual gate. Disabled accesses
+alias the first 64 KiB of private RAM. Local and global calls control the
+same flag without nesting.
 No host memory manager or device mapping is exposed.
 
 Both services share the KX quota (8 MiB and eight handles per VM).
@@ -113,9 +120,8 @@ fail-critical-error handler; INT24 is restored on every outcome.
 ## Memory and validation
 
 The mailbox/session wire and public 4096-byte XMS transfer contract remain
-unchanged. Stack guards at E000h and F000h protect the 4 KiB real and 8 KiB
-protected stacks. The shared supervisor page table offsets the extra 4 KiB
-of monitor space. The private scratch
+unchanged. Stack guards at E800h and F800h protect the 4 KiB real and 8 KiB
+protected stacks. The monitor and shared paging structures total 94 KiB. The private scratch
 buffer is 1024 bytes; larger reads/transfers and environments are staged in
 bounded pieces. Guest zero initialization seeds 32 bytes and copies only already
 zeroed, disjoint XMS ranges, avoiding a resident 1 KiB zero table.

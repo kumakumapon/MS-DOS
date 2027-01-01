@@ -72,12 +72,27 @@ static void compat(void){
  *x=(typeof(*x)){2,handle,1024,0,address};
  XCALL(11);check(a==1&&buffer[32]==75,buffer[32]);
  x->bytes=4098;XCALL(11);check(!a&&(b&255)==0xa7,0xa7);
+ d=handle;b=8;XCALL(15);check(a==1,b);
+ d=handle;XCALL(14);check(a==1&&d==8,d);
  d=handle;XCALL(10);check(a==1,10);
  d=handle;XCALL(14);check(!a&&(b&255)==0xa2,0xa2);
  d=65535;XCALL(1);check(a==1,1);
- if(a==1){check(!peek(0xffff,16),0xffff);XCALL(2);check(a==1,2);}
- d=256;XCALL(16);check(a==1&&(b&65535)==0xd000&&d==4096,b);
- if(a==1){check(!peek(0xd000,0),0xd000);d=0xd000;XCALL(17);check(a==1,17);}
+ if(a==1){
+  check(!peek(0xffff,16),0xffff);
+  XCALL(4);check(a==1,4);
+  XCALL(7);check(!a&&peek(0xffff,16)==peek(0,0),7);
+  XCALL(3);check(a==1,3);
+  XCALL(7);check(a==1&&!peek(0xffff,16),7);
+  XCALL(2);check(a==1,2);
+ }
+ d=256;XCALL(16);check(a==1&&(b&65535)==0xd000&&d==256,b);
+ if(a==1){
+  check(!peek(0xd000,0),0xd000);
+  d=257;XCALL(16);check(a==1&&(b&65535)==0xd100&&d==512,b);
+  d=0xd200;XCALL(17);check(!a&&(b&255)==0xb2,b);
+  d=0xd000;XCALL(17);check(a==1,17);
+  d=0xd100;XCALL(17);check(a==1,17);
+ }
  #undef XCALL
  a=0x4100;
  __asm__ volatile("int $0x67":"+a"(a),"=b"(b)::"cc","memory");
@@ -108,6 +123,9 @@ static void compat(void){
  check(!(a&0xff00)&&peek(frame,0)==87&&!peek(frame,0xc000),a);
  a=0x4800;__asm__ volatile("int $0x67":"+a"(a):"d"(d):"cc","memory");
  check(!(a&0xff00)&&!peek(frame,0)&&peek(frame,0xc000)==87,a);
+ pages[1]=0xc000;pages[3]=0xcc00;
+ a=0x5001;__asm__ volatile("int $0x67":"+a"(a):"d"(d),"c"(2),"S"(pages):"cc","memory");
+ check(!(a&0xff00)&&peek(frame,0)==87&&!peek(frame,0xc000),a);
  check(!ems_map(d,3,65535),0xffff);
  buffer[32]=0;
  *m=(typeof(*m)){2,1,d,0,1,0,0,address,ds};

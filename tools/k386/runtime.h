@@ -8,7 +8,7 @@
 typedef struct {
     K386Frame frame;
     k32 dta;
-    k16 ems[6]; /* EMS slots 0..3, HMA and UMB in 4 KiB pages. */
+    k16 ems[23]; /* EMS[4], HMA, UMB, 16 UMB allocation tags, virtual A20 mask. */
     k16 probe,psp,vif,last_exit,search_valid,search_drive,handles[K386_HANDLES];
     k8 search[21];
     char program[16];

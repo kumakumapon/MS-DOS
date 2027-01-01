@@ -46,13 +46,11 @@ void kv_dispatch(void){
   K386Frame frame;
   if(p.value>65536-sizeof frame)goto publish;
   mem_copy(self,(unsigned)&frame,monitor,p.value,sizeof frame);
-  unsigned di=frame.edi,cx=frame.ecx,si=frame.esi,ax=frame.eax;
   p.result=kv_store(&slots[id],&p,&frame,&io);
   if(p.result>=0){
-   if(ax!=frame.eax)mem_copy(monitor,p.value+__builtin_offsetof(K386Frame,eax),self,(unsigned)&frame.eax,sizeof frame.eax);
-   if(si!=frame.esi)mem_copy(monitor,p.value+__builtin_offsetof(K386Frame,esi),self,(unsigned)&frame.esi,sizeof frame.esi);
-   if(di!=frame.edi)mem_copy(monitor,p.value+__builtin_offsetof(K386Frame,edi),self,(unsigned)&frame.edi,sizeof frame.edi);
-   if(cx!=frame.ecx)mem_copy(monitor,p.value+__builtin_offsetof(K386Frame,ecx),self,(unsigned)&frame.ecx,sizeof frame.ecx);
+   /* MOV may target any byte or word register. The validated frame is
+    * copied from the monitor, never from guest-controlled memory. */
+   mem_copy(monitor,p.value,self,(unsigned)&frame,sizeof frame);
    p.operation=1;
   }
   goto publish;

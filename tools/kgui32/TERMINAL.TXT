@@ -26,6 +26,6 @@ n normal attributes, f deliberate port fault, q quit. Semigraphic and
 gaiji cells and standard GDC 16-colour graphics fit the terminal viewport.
 After g use r for GRCG tile/RMW and e for masked EGC CPU operations.
 r checks tile reads. e shifts a word between VRAM locations.
-INT 67h maps four EMS pages at C000h. 47/48 save and restore. 5000 maps a list.
-XMS supports resize, private HMA and one 64 KiB UMB at D000h.
+INT 67h maps four EMS pages at C000h. 47/48 save and restore. 5000/5001 map lists.
+XMS supports resize, virtual A20, HMA and 4 KiB UMB units at D000h.
 The 8 MiB per-VM quota is shared by both services (eight handles).

@@ -79,23 +79,28 @@ static int copy_words(KvVideo *v,K386Frame *f,const KvMemory *io,unsigned seg,un
  unsigned from=(seg&65535)*16+(f->esi&65535),to=(f->es&65535)*16+(f->edi&65535);
  unsigned back=f->eflags&1024,step=back?-2u:2u;
  if(!v->egc_enabled||v->egc[2]!=0x08f0||shift>255||!count||count>16384||
-    bits>16-src||bits>16-dst||!plane_address(from)||!plane_address(to)||((from|to)&1))return -38;
+    bits>32||!plane_address(from)||!plane_address(to)||((from|to)&1))return -38;
  unsigned span=(count-1)*2;
+ unsigned read_bytes=((src+bits+15)/16)*2,write_bytes=((dst+bits+15)/16)*2;
  for(unsigned k=0;k<2;k++){
   unsigned off=(k?to:from)&32767,index=(k?f->edi:f->esi)&65535;
-  if(back?(span>off||span>index):(span+2>32768-off||span+2>65536-index))return -22;
+  unsigned extent=(k?write_bytes:read_bytes)+(back?0:span);
+  if((back&&(span>off||span>index))||extent>32768-off||extent>65536-index)return -22;
  }
  for(unsigned w=0;w<count;w++,from+=step,to+=step){
   for(unsigned plane=0;plane<4;plane++){
    if(v->egc[0]&(1u<<plane))continue;
    unsigned base=kv_page_plane(v,plane,0),at=base+(to&32767);
-   unsigned short in,out;
-   if(!io->read(io->context,base+(from&32767),&in,2)||!io->read(io->context,at,&out,2))return -5;
+   /* Snapshot before writing, including overlapping and straddling pixels. */
+   unsigned char in[6],out[6];
+   if(!io->read(io->context,base+(from&32767),in,read_bytes)||
+      !io->read(io->context,at,out,write_bytes))return -5;
    for(unsigned i=0;i<bits;i++){
-    unsigned mask=(1u<<((dst+i)^7))&v->egc[4];
-    if(in&(1u<<((src+i)^7)))out|=mask;else out&=~mask;
+    unsigned x=src+i,y=dst+i,mask=128u>>(y&7);
+    if(!(v->egc[4]&(mask<<((y&8)?8:0))))continue;
+    if(in[x>>3]&(128u>>(x&7)))out[y>>3]|=mask;else out[y>>3]&=~mask;
    }
-   if(!io->write(io->context,at,&out,2))return -5;
+   if(!io->write(io->context,at,out,write_bytes))return -5;
   }
  }
  f->esi=(f->esi&~65535u)|((f->esi+step*count)&65535);
@@ -134,26 +139,14 @@ int kv_store(KvVideo *v,KvPacket *p,K386Frame *f,const KvMemory *io){
   return result;
  }
  if(rep&&!stos)return -38;
- if((op&~1u)==0xa0){
-  if(v->egc_enabled||(v->grcg&64)||i+2>n)return -38;
-  offset=code[i]+256u*code[i+1];
-  if((seg&65535)*16+offset!=at||offset+size>65536||(at&32767)+size>32768)return -22;
-  unsigned match=size==1?255:65535;
-  for(unsigned plane=0;plane<4;plane++){
-   unsigned short data=0;
-   if(v->grcg&(1u<<plane))continue;
-   if(!io->read(io->context,kv_page_plane(v,plane,0)+(at&32767),&data,size))return -5;
-   match&=~(data^(257u*v->tile[plane]));
-  }
-  f->eax=(f->eax&(size==1?~255u:~65535u))|match;
-  p->width=i+2;return 0;
- }
+ unsigned compare=(op&~1u)==0xa0||(op&~1u)==0x8a,target=0;
  if(stos){
   seg=f->es;offset=f->edi;
- }else if((op&~1u)==0xa2){
+ }else if((op&~3u)==0xa0){
   offset=code[i]+256u*code[i+1];i+=2;
- }else if((op&~1u)==0x88||(op&~1u)==0xc6){
+ }else if((op&~3u)==0x88||(op&~1u)==0xc6){
   unsigned modrm=code[i++],mod=modrm>>6,reg=(modrm>>3)&7,rm=modrm&7;
+  target=reg;
   if(mod==3)return -38;
   if(rm<4)offset=(rm&2?f->ebp:f->ebx)+(rm&1?f->edi:f->esi);
   else offset=rm==4?f->esi:rm==5?f->edi:rm==6?(mod?f->ebp:0):f->ebx;
@@ -170,6 +163,21 @@ int kv_store(KvVideo *v,KvPacket *p,K386Frame *f,const KvMemory *io){
   * instructions and cross-plane writes before touching any destination. */
  offset&=65535;
  if(i>n||(seg&65535)*16+offset!=at)return -22;
+ if(compare){
+  if(v->egc_enabled||(v->grcg&64)||offset+size>65536||(at&32767)+size>32768)return -38;
+  unsigned mask=size==1?255:65535,match=mask;
+  for(unsigned plane=0;plane<4;plane++){
+   unsigned short data=0;
+   if(v->grcg&(1u<<plane))continue;
+   if(!io->read(io->context,kv_page_plane(v,plane,0)+(at&32767),&data,size))return -5;
+   match&=~(data^(257u*v->tile[plane]));
+  }
+  unsigned shift=size==1&&target>=4?8:0;
+  if(size==1)target&=3;
+  k32 *regs[]={&f->eax,&f->ecx,&f->edx,&f->ebx,&f->esp,&f->ebp,&f->esi,&f->edi};
+  *regs[target]=(*regs[target]&~(mask<<shift))|(match<<shift);
+  p->width=i;return 0;
+ }
  unsigned bytes=(rep?f->ecx&65535:1)*size,off=at&32767,back=f->eflags&1024;
  if(!bytes)return -22;
  if(back){
