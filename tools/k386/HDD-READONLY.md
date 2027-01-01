@@ -150,3 +150,22 @@ or reaping the owner releases the handle. The same K32IO transaction and lock no
 AH=36h resolves DL=0 using the VM's current drive. Invalid or unverified drives
 return AX=FFFFh. K386 XMS operation 6 (SDK kapp_xms_size) returns the size in
 KiB of an initialized token belonging to this session and PSP.
+
+### Per-program DOS startup
+
+A root launch looks for DOSCFG.TXT in WORK on the verified HDD (A: when
+there is no verified HDD). Use Editor or KSH32. One record per line:
+
+~~~text
+KVTERM.COM 2 4 3
+~~~
+
+Match the executable basename including extension, ASCII case insensitive.
+Separate fields with one space. Priority is 0 low, 1 normal or 2 high.
+The next digit limits shared XMS/EMS allocations to 1 through 8 MiB,
+including children. It does not reserve RAM. The initial KV98VID text mode
+is 0 for 80x25, 1 for 80x20, 2 for 40x25 or 3 for 40x20. Programs may
+change modes and users may change priority after launch. The last valid
+matching line wins. Delete matching lines to restore defaults on relaunch.
+Missing files and files over 1023 bytes are ignored. KVTERM.COM 4 checks
+EMS and XMS availability for this example before drawing its test pattern.

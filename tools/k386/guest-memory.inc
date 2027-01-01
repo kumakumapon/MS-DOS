@@ -76,12 +76,11 @@ map_call:
     jmp ems_count
 4:  cmp ah,0x42
     jne 5f
-    mov bx,5
+    mov bx,23
     call kx_call
-    neg cx
-    add cx,8192
     shr cx,4
-    mov word ptr [bp+20],512
+    shr dx,4
+    mov [bp+20],dx
     jmp ems_count
 5:  cmp ax,0x5700
     je ems_move
@@ -198,10 +197,9 @@ region_call:
     jmp xms_done
 1:  cmp ah,8
     jne 2f
-    mov bx,5
+    mov bx,23
     call kx_call
-    mov dx,8192
-    sub dx,cx
+    mov dx,cx
     mov [bp+28],dx
     mov byte ptr [bp+16],0
     jmp xms_dx

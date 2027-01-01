@@ -6,6 +6,11 @@
 volatile unsigned shell_stats[16] __attribute__((section(".data.stats")))={0x3248534b,1};
 static KpSpool spool;
 static KpShell plan;
+static KpEnv env;
+static int parse(const char *line){
+ int e=kp_shell_parse(line,&plan);
+ return e?e:kp_resolve(&env,&plan);
+}
 static KpJob *jobs;
 static unsigned capacity;
 
@@ -74,6 +79,23 @@ static int launch(Pipeline *p,int background){
  k32_memcpy(p->output,plan.output,sizeof p->output);
  int e=0;
  if(p->output[0]&&(e=k32_io_revision(p->output,0,&p->revision)))return e;
+ /* Seed the private spool before starting children. Publish still checks
+  * the original revision and happens only after all stages succeed. */
+ if(plan.append&&p->revision.exists){
+  unsigned left;
+  int h=k32_io_open(p->output,0,&left);
+  if(h<0)return h;
+  if(left!=p->revision.length)e=-11;
+  while(!e&&left){
+   unsigned n=left>sizeof bulk?sizeof bulk:left;
+   int got=k32_io_read(h,bulk,n);
+   if(got<=0){e=got?got:-5;break;}
+   e=kp_append(&spool,&p->buffer,bulk,(unsigned)got);
+   left-=(unsigned)got;
+  }
+  int closed=k32_io_close(h);
+  if(e||closed)return e?e:closed;
+ }
  if(plan.input[0]){
   int h=k32_io_open(plan.input,0,&p->length);
   if(h<0)return h;
@@ -175,7 +197,7 @@ static int pump(Pipeline *p,int key,int background,unsigned *reason){
 }
 static int execute(const char *line){
  shell_stats[4]=shell_stats[5]=shell_stats[6]=0;
- int e=kp_shell_parse(line,&plan);if(e)return e;
+ int e=parse(line);if(e)return e;
  Pipeline p={0};
  e=launch(&p,0);if(e)return release(&p,e);
  shell_stats[1]=2;shell_stats[2]=p.children[0];shell_stats[3]=p.children[1];
@@ -194,8 +216,68 @@ static int execute(const char *line){
  }
  return release(&p,e<0?e:0);
 }
+static int builtin(const char *,const char *);
+static int dispatch(const char *line,int script);
+static int script_file(const char *name){
+ unsigned size;
+ int h=k32_io_open(name,0,&size);
+ if(h<0)return h;
+ static char data[4097];
+ int e=size>=sizeof data?-7:0;
+ for(unsigned i=0;!e&&i<size;){
+  int got=k32_io_read(h,data+i,size-i);
+  if(got<=0)e=got?got:-5;
+  else i+=(unsigned)got;
+ }
+ int closed=k32_io_close(h);
+ if(e||closed)return e?e:closed;
+ data[size]=0;
+ for(unsigned i=0,number=1;i<size;number++){
+  unsigned start=i;
+  while(i<size&&data[i]!='\r'&&data[i]!='\n'){
+   if(data[i]<32||data[i]>126||i-start>=126)return -22;
+   i++;
+  }
+  if(i<size){
+   if(data[i]=='\r'&&data[i+1]=='\n')data[i++]=0;
+   data[i++]=0;
+  }
+  char *line=data+start;
+  while(*line==' ')line++;
+  if(!*line||builtin(line,"rem"))continue;
+  if(k32_poll_key()==3)return -130;
+  e=dispatch(line,1);
+  if(e){k32_printf("batch line %u\r\n",number);break;}
+ }
+ return e;
+}
+static int dispatch(const char *line,int script){
+ char expanded[128];
+ int e=kp_expand(&env,line,expanded);if(e)return e;
+ line=expanded;
+ while(*line==' ')line++;
+ if(builtin(line,"set")||builtin(line,"path")){
+  int path=*line=='p';
+  line+=path?4:3;
+  while(*line==' ')line++;
+  if(!*line){
+   for(unsigned i=0;i<(path?1:KP_VARS);i++)
+    if(env.vars[i].name[0])k32_printf("%s=%s\r\n",env.vars[i].name,env.vars[i].value);
+   return 0;
+  }
+  if(!path)return kp_set(&env,line);
+  char assignment[134]="PATH=";
+  k32_memcpy(assignment+5,line,k32_strlen(line)+1);
+  return kp_set(&env,assignment);
+ }
+ if(builtin(line,"batch")){
+  line+=5;while(*line==' ')line++;
+  return script||!*line?-22:script_file(line);
+ }
+ return execute(line);
+}
 static int run_line(const char *line){
- int e=execute(line);
+ int e=dispatch(line,0);
  shell_stats[1]=1;shell_stats[7]=(unsigned)e;shell_stats[8]++;
  return e;
 }
@@ -251,7 +333,10 @@ static int reserve_job(void){
  return index;
 }
 static int start_job(const char *command,unsigned service){
- int e=kp_shell_parse(command,&plan);if(e)return e;
+ char expanded[128];
+ int e=kp_expand(&env,command,expanded);if(e)return e;
+ command=expanded;
+ e=parse(command);if(e)return e;
  refresh_jobs(0);
  int index=reserve_job();if(index<0)return index;
  KpJob job={.service=service};
@@ -288,7 +373,8 @@ static int builtin(const char *line,const char *name){
  while(*name)if(*line++!=*name++)return 0;
  return !*line||*line==' ';
 }
-static void select_job(const char *arg,int cancel,int service){
+static void select_job(const char *arg,int mode,int service){
+ int cancel=mode==1;
  refresh_jobs(0);
  int index=kp_job_target(jobs,capacity,arg);
  if(index<0|| (service&&!jobs[index].service)){
@@ -298,6 +384,7 @@ static void select_job(const char *arg,int cancel,int service){
   return;
  }
  KpJob *job=jobs+index;
+cancel_selected:
  if(cancel&&!job->done){
   if(job->pipeline){complete(job,-130,KP_CANCELLED);refresh_jobs(0);}
   else{
@@ -308,12 +395,16 @@ static void select_job(const char *arg,int cancel,int service){
  /* Ctrl+C interrupts a wait without killing the selected background job. */
  while(!job->done){
   int key=cancel?-1:k32_poll_key();
-  if(key>=0&&(key&255)==3){k32_printf("^C\r\n");return;}
+  if(key>=0&&(key&255)==3){
+   k32_printf("^C\r\n");
+   if(mode!=2)return;
+   cancel=1;goto cancel_selected;
+  }
   k32_wait(K32_WAIT_TIME,16);
   refresh_jobs(0);
  }
  report_job(job);
- if(!cancel){
+ if(mode!=1){
   shell_stats[7]=0u-job->code;*job=(KpJob){0};
   for(unsigned i=0;i<capacity;i++)if(jobs[i].token)return;
   k32_free_memory(jobs);jobs=0;capacity=0;
@@ -359,6 +450,7 @@ static int batch(int argc,char **argv,char line[128]){
  return e<0?-e:e;
 }
 int main(int argc,char **argv){
+ kp_set(&env,"PATH=TOOLS;APPS");
  if(!(k32_query()&K32_FEATURE_PROCESS))return 38;
  k32_printf("KSH32: protected processes, up to four pipes, Work <input >output\r\n");
  char line[128];
@@ -392,10 +484,11 @@ int main(int argc,char **argv){
   if(!k32_strcmp(line,"jobs")){list_jobs(0);continue;}
   if(!k32_strcmp(line,"service list")){list_jobs(1);continue;}
   if(builtin(line,"service stop")){select_job(line+12,1,1);continue;}
+  if(builtin(line,"fg")){select_job(line+2,2,0);continue;}
   if(builtin(line,"wait")){select_job(line+4,0,0);continue;}
   if(builtin(line,"cancel")){select_job(line+6,1,0);continue;}
   if(!k32_strcmp(line,"status")){k32_printf("KSH32 status %d\r\n",(int)shell_stats[7]);continue;}
-  if(!k32_strcmp(line,"help")){k32_printf("KTOOL32.EXE echo text | KTOOL32.EXE upper >OUT.TXT\r\nbg COMMAND [| COMMAND] [<IN.TXT] [>OUT.TXT]\r\nservice start COMMAND, service list, service stop TOKEN\r\njobs, wait TOKEN, cancel TOKEN, status, exit\r\nCtrl+C cancels foreground\r\n");continue;}
+  if(!k32_strcmp(line,"help")){k32_printf("echo text | upper >>OUT.TXT   cat <IN.TXT | wc\r\nset NAME=value, %%NAME%%, path TOOLS;APPS, batch FILE.TXT\r\nbg COMMAND [| COMMAND] [<IN.TXT] [>OUT.TXT]\r\nservice start COMMAND, service list, service stop TOKEN\r\njobs, fg TOKEN, wait TOKEN, cancel TOKEN, status, exit\r\nCtrl+C cancels foreground\r\n");continue;}
   int e=run_line(line);if(e)k32_printf("KSH32 error %d; output original retained\r\n",e);
  }
 }

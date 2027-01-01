@@ -6,6 +6,7 @@
 #include "app.h"
 #include "xmem.h"
 #include "video.h"
+#include "profile.h"
 #include "../window/hardware.h"
 #include "../filer/filer.h"
 #include "../filer/verified-disk.h"
@@ -217,6 +218,9 @@ static int load_program(unsigned id,int h,const K386Image *p,const k8 *tail,cons
     arenas(id);jft(id);snapshot(id);return 0;
 }
 static void discard(unsigned id){xmem_release(id,0);K386Runtime *r=&runtime[id];close_files(id);for(unsigned d=0;d<r->depth;d++)for(int i=0;i<K386_HANDLES;i++)close_token(r->parent[d].handles[i]);r->depth=0;}
+unsigned xmem_quota(unsigned id){
+    return runtime[id].quota_mib?runtime[id].quota_mib*1024u:KX_QUOTA_KB;
+}
 static int start_inner(unsigned id,const char *command){
     int length=0;while(length<128&&command[length])length++;if(!length||length==128)return 3;
     while(*command==' ')command++;
@@ -247,7 +251,22 @@ static int start_inner(unsigned id,const char *command){
         for(unsigned at=0;at<4000;){unsigned n=4000-at;if(n>sizeof transfer)n=sizeof transfer;put(id,0xa0000+plane*0x2000+at,transfer,n);at+=n;}
     }
     for(int i=0;i<5;i++)s->handles[i]=0xff01+i;
-    mapping(id);error=load_program(id,h,&plan,tail,path,0,1);p_close(h);return error;
+    mapping(id);error=load_program(id,h,&plan,tail,path,0,1);p_close(h);
+    if(error)return error;
+    K386Profile config={0};
+    fd_text(path,"A:\\WORK\\DOSCFG.TXT",sizeof path);
+    if(hdd!=K386_NO_HDD)path[0]='A'+hdd;
+    h=regular_open(path);
+    if(h>=0){
+        unsigned bytes=p_read(h,transfer,sizeof transfer);p_close(h);
+        if(bytes<sizeof transfer)config=profile_read(transfer,bytes,r->process.program);
+    }
+    r->quota_mib=config.mib;
+    r->backing.pages&=2047;
+    /* Pass the initial mode to the monitor until resource_begin assigns a generation. */
+    r->initial_mode=config.mode;
+    r->initial_priority=config.priority;
+    return 0;
 }
 static void restore_parent(unsigned id,int status){
     K386Runtime *r=&runtime[id];K386Session *s=&sessions[id];K386View *v=&k386_mailbox.view[id];k16 ended=r->process.psp;

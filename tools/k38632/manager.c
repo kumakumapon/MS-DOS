@@ -74,7 +74,7 @@ static void pointers(unsigned id){
   mem_copy(directory_segment,id*sizeof ref,ds_segment,(unsigned)&ref,sizeof ref);
  }
 }
-static void usage(unsigned id){
+static void update_usage(unsigned id,int starting){
  unsigned pm=kind(id)==K32_PM32;
  K386Usage *u=resource_usage(id);
  if(pm){
@@ -83,12 +83,17 @@ static void usage(unsigned id){
   const char *name=(char *)r+704;for(unsigned i=0;i<16;i++){u->program[i]=name[i];if(!name[i])break;}u->program[15]=0;
  }else if(resource_segment){
   K386Usage old;u32 p=backend_pointer(__builtin_offsetof(K386Extended,usage),id);mem_copy(ds_segment,(unsigned)&old,p>>4,p&15,sizeof old);
+  /* Import the V86 profile once. Later manual changes take precedence. */
+  if(starting&&(old.reserved&K386_PROFILE_PRIORITY)){
+   u->priority=old.priority;u->reserved|=K386_PROFILE_PRIORITY;
+  }
   u->memory_kb=old.memory_kb;u->heap_kb=old.heap_kb;u->handles=old.handles;u->depth=old.depth;u->psp=old.psp;
   for(unsigned i=0;i<16;i++)u->program[i]=old.program[i];
   if(id<4)seen_generation[id]=old.generation;
  }
  resource_store(id);pointers(id);
 }
+static void usage(unsigned id){update_usage(id,0);}
 static void event(unsigned id,unsigned type,unsigned reason){
  K386Frame f={0};u32 cr2=viewlong(id,__builtin_offsetof(K386View,cr2));unsigned fault=viewword(id,__builtin_offsetof(K386View,fault));
  f.eip=viewlong(id,__builtin_offsetof(K386View,eip));f.eflags=viewlong(id,__builtin_offsetof(K386View,eflags));
@@ -128,11 +133,11 @@ static unsigned limit(unsigned id){
 }
 static void adopt(void){
  for(unsigned id=0;id<k32_extended.capacity;id++){
-  if(host_slots[id].state&&k32_extended.kind[id]!=K32_PM32){k32_extended.kind[id]=K32_PM32;resource_begin(id);pointers(id);usage(id);event(id,K386_EVENT_START,K386_REASON_NONE);}
+  if(host_slots[id].state&&k32_extended.kind[id]!=K32_PM32){k32_extended.kind[id]=K32_PM32;resource_begin(id);pointers(id);update_usage(id,1);event(id,K386_EVENT_START,K386_REASON_NONE);}
   else if(!host_slots[id].state&&manager_v86_active(id)){
    u32 p=backend_pointer(__builtin_offsetof(K386Extended,usage),id);
    u32 g=longword(p>>4,p&15);
-   if(k32_extended.kind[id]!=K32_V86||seen_generation[id]!=g){k32_extended.kind[id]=K32_V86;resource_begin(id);pointers(id);usage(id);event(id,K386_EVENT_START,K386_REASON_NONE);}
+   if(k32_extended.kind[id]!=K32_V86||seen_generation[id]!=g){k32_extended.kind[id]=K32_V86;resource_begin(id);pointers(id);update_usage(id,1);event(id,K386_EVENT_START,K386_REASON_NONE);}
   }
   usage(id);
  }
@@ -168,7 +173,7 @@ static int create(unsigned id,const char *path){
  if(id<k32_extended.capacity)k32_extended.kind[id]=pm?K32_PM32:K32_V86;
  resource_begin(id);
  if(id>=4){resource_usage(id)->reserved=!pm;resource_store(id);}
- pointers(id);usage(id);event(id,K386_EVENT_START,K386_REASON_NONE);return 0;
+ pointers(id);update_usage(id,1);event(id,K386_EVENT_START,K386_REASON_NONE);return 0;
 }
 static unsigned poll(unsigned id,unsigned state){
  if(state!=K386_WAITING)return state;
