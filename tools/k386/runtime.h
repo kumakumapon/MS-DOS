@@ -8,13 +8,14 @@
 typedef struct {
     K386Frame frame;
     k32 dta;
-    k16 ems[4]; /* Four 16 KiB frame slots, in 4 KiB pages. Zero means unmapped. */
+    k16 ems[6]; /* EMS slots 0..3, HMA and UMB in 4 KiB pages. */
     k16 probe,psp,vif,last_exit,search_valid,search_drive,handles[K386_HANDLES];
     k8 search[21];
     char program[16];
 } K386Process;
 typedef struct {
     K386Backing backing;
+    k16 snapshots[8*4]; /* One saved EMS map per VM handle. */
     K386Arena arena;
     K386Process process,parent[K386_DEPTH-1];
     k16 depth;

@@ -33,8 +33,15 @@ static int drop(unsigned id,KXBlock *b){
         if(b->reserved&EMS){
             k16 *slots=xmem_frame(id);
             unsigned first=b->reserved&PAGE_MASK;
-            for(unsigned i=0;i<4;i++)
-                if(slots[i]>=first&&slots[i]<first+(b->bytes>>12))slots[i]=0;
+            /* Invalidate this handle's snapshot and scrub references in all
+             * snapshots before a driver can recycle the physical pages. */
+            k16 *saved=xmem_saved(id);
+            saved[4*(b-k386_xmem.blocks[id])]=0;
+            for(unsigned i=0;i<6+4*KX_BLOCKS;i++){
+                k16 *item=i<6?slots+i:saved+(i-6);
+                unsigned page=*item&PAGE_MASK;
+                if(page>=first&&page<first+(b->bytes>>12))*item&=EMS;
+            }
             /* If the subsequent free fails, never re-map unpinned storage. */
             b->owner=0;
         }
@@ -55,26 +62,44 @@ int xmem_service(unsigned id,k16 owner,K386Frame *f,k8 *buffer){
     unsigned op=f->ebx&65535,error=0,count;
     KXBlock *b=find(id,owner,f->edx&65535);
     /* The guest EMS entry tags size/free/move so tokens cannot be confused. */
-    unsigned ems=op==KX_MAP||op==0x100+KX_SIZE||
+    unsigned ems=(op>=KX_SAVE&&op<=KX_MULTI)||op==KX_MAP||op==0x100+KX_SIZE||
                  (op>=0x100+KX_FREE&&op<=0x100+KX_WRITE);
-    if(b&&!!(b->reserved&EMS)!=ems)b=0;
+    k16 *high=xmem_frame(id)+4;
+    if(b&& (!!(b->reserved&EMS)!=ems || (ems&&
+       ((b->reserved&PAGE_MASK)==high[0]||(b->reserved&PAGE_MASK)==high[1]))))b=0;
     if(ems)op&=~0x100u;
     f->eflags&=~1u;
     if(op==KX_QUERY){f->eax=0x389d;f->ebx=KX_VERSION;f->ecx=KX_QUOTA_KB;f->edx=KX_CHUNK;return 0;}
+    unsigned region=op-KX_HMA;
+    if(region<2){
+        if(high[region]){error=region?0xb1:0x91;goto done;}
+        op=KX_EMS_ALLOC;f->ecx=64;
+    }else if(region<4){
+        unsigned page=high[region-2];
+        error=region==2?0x93:0xb2;
+        for(unsigned i=0;i<KX_BLOCKS&&page;i++){
+            KXBlock *item=&k386_xmem.blocks[id][i];
+            if(item->owner==owner&&(item->reserved&EMS)&&(item->reserved&PAGE_MASK)==page)
+                error=drop(id,item);
+        }
+        goto done;
+    }
     if(op==KX_USAGE){f->ecx=xmem_used(id,0,&count);f->edx=count;f->esi=xmem_used(id,owner,&count);f->edi=count;}
     else if(op==KX_EMS_USAGE){
         f->edi=0;
         for(unsigned i=0;i<KX_BLOCKS;i++){
             KXBlock *entry=&k386_xmem.blocks[id][i];
-            if(entry->owner==owner&&(entry->reserved&EMS))f->edi++;
+            if(entry->owner==owner&&(entry->reserved&EMS)&&(entry->reserved&PAGE_MASK)!=high[0]&&(entry->reserved&PAGE_MASK)!=high[1])f->edi++;
         }
     }
-    else if(op==KX_ALLOC||op==KX_EMS_ALLOC){
+    else if(op==KX_RESIZE&&(!b||b->reserved))error=b?0xab:0xa2;
+    else if(op==KX_ALLOC||op==KX_EMS_ALLOC||op==KX_RESIZE){
+        KXBlock *old=op==KX_RESIZE?b:0;
         if(k386_xmem.pending[id])b=find(id,owner,k386_xmem.pending[id]);
         else{
             unsigned kb=f->ecx,used=xmem_used(id,0,&count);
             if(!kb||kb>KX_QUOTA_KB||(op==KX_EMS_ALLOC&&(kb&15)))error=87;
-            else if(kb>KX_QUOTA_KB-used||count==KX_BLOCKS||k386_xmem.serial==65535)error=8;
+            else if(used>KX_QUOTA_KB||kb>KX_QUOTA_KB-used||count==KX_BLOCKS||k386_xmem.serial==65535)error=8;
             else{
                 for(unsigned i=0;i<KX_BLOCKS;i++)if(!k386_xmem.blocks[id][i].handle){b=&k386_xmem.blocks[id][i];break;}
                 k16 handle=0;
@@ -94,13 +119,48 @@ int xmem_service(unsigned id,k16 owner,K386Frame *f,k8 *buffer){
                 for(unsigned i=0;i<K386_TRANSFER;i++)buffer[i]=0;
                 unsigned budget=KX_ZERO_SLICE;
                 while(b->initialized<b->bytes&&budget){unsigned n=b->bytes-b->initialized;if(n>K386_TRANSFER)n=K386_TRANSFER;
-                    if(!xmem_write(b->handle,padding(b)+b->initialized,buffer,n)){
+                    /* Sizes are whole KiB. Retain the old token and contents until
+                     * the replacement is completely copied and zero-extended. */
+                    if((old&&b->initialized<old->bytes&&!xmem_read(old->handle,b->initialized,buffer,n))||
+                       !xmem_write(b->handle,padding(b)+b->initialized,buffer,n)){
                         k386_xmem.pending[id]=0;if(drop(id,b))b->owner=0;error=8;break;
                     }
-                    b->initialized+=n;budget-=n;}
+                    b->initialized+=n;budget-=n;
+                    if(old&&b->initialized==old->bytes)for(unsigned i=0;i<K386_TRANSFER;i++)buffer[i]=0;}
                 if(!error&&b->initialized<b->bytes)return 1;
-                if(!error){f->edx=b->token;k386_xmem.pending[id]=0;}
+                if(!error&&old){
+                    k16 token=old->token;
+                    if(drop(id,old)){if(drop(id,b))b->owner=0;k386_xmem.pending[id]=0;error=8;}
+                    else b->token=token;
+                }
+                if(!error){
+                    if(region<2)high[region]=b->reserved&PAGE_MASK;
+                    else f->edx=b->token;
+                    k386_xmem.pending[id]=0;
+                }
             }
+        }
+    }else if(op>=KX_SAVE&&op<=KX_MULTI){
+        k16 *slots=xmem_frame(id);
+        if(!b||b->initialized!=b->bytes)error=0x83;
+        else if(op==KX_MULTI){
+            unsigned n=f->ecx,off=f->esi&65535,at=(f->ds&65535)*16+off;
+            k16 *pairs=(k16 *)buffer;
+            if(n>4||off+4*n>65536||at+4*n>0xa0000||!xmem_guest(id,at,buffer,4*n,0))error=0x8b;
+            /* Validate the entire list before changing any slot. */
+            for(unsigned i=0;i<n&&!error;i++){
+                if(pairs[2*i+1]>=4)error=0x8b;
+                else if(pairs[2*i]!=65535&&pairs[2*i]>=b->bytes>>14)error=0x8a;
+            }
+            if(!error)for(unsigned i=0;i<n;i++)
+                slots[pairs[2*i+1]]=pairs[2*i]==65535?0:(b->reserved&PAGE_MASK)+4*pairs[2*i];
+        }else{
+            k16 *saved=xmem_saved(id)+4*(b-k386_xmem.blocks[id]);
+            if(op==KX_SAVE){
+                if(saved[0]&EMS)error=0x8d;
+                else{for(unsigned i=0;i<4;i++)saved[i]=slots[i];saved[0]|=EMS;}
+            }else if(!(saved[0]&EMS))error=0x8e;
+            else{for(unsigned i=0;i<4;i++)slots[i]=saved[i]&PAGE_MASK;saved[0]=0;}
         }
     }else if(op==KX_MAP){
         if(f->edi>=4)error=0x8b;
@@ -136,6 +196,7 @@ int xmem_service(unsigned id,k16 owner,K386Frame *f,k8 *buffer){
             done+=chunk;
         }
     }else error=1;
+done:
     f->eax=error;if(error)f->eflags|=1;return 0;
 }
 _Static_assert(sizeof(KXBlock)==16,"XMS diagnostic block layout");

@@ -1,19 +1,8 @@
 KGUI32 DOS terminal / native PC-98 text
 
-Use 16 MiB extended memory. The graphical desktop owns two private mixed
-V86/PM32 slots. Choose New DOS 1/2, or Run KSH.EXE in an ended slot.
-The ordinary KDESK fallback and the separate K386 distribution remain available.
-
-DOS terminal output supports ASCII, half-width kana and JIS X0208 Shift-JIS.
-TYPE JPDEMO.TXT displays a sample. Shift-JIS pairs remain whole at column 80.
-CR/LF, tabs and backspace move the private cursor; scrolling moves both the
-character and attribute planes. ANSI CSI H/f, A/B/C/D/G, J/K, s/u and m are
-bounded. SGR 0, 30-37/39, 4/24, 5/25, 7/27, 8/28 control default/colour,
-underline, blink, reverse and display. PC-98 has no independent background
-colour plane. Direct private A000/A200 TVRAM words and per-cell attributes are
-also displayed, including different attributes on each half of a kanji.
-Semigraphics, user fonts and hardware GDC mode changes are separate extensions.
-
+Choose New DOS or run KSH.EXE in an ended slot. Use 16 MiB extended RAM.
+TYPE JPDEMO.TXT shows Shift-JIS. The private A000/A200 TVRAM supports
+half-width kana, kanji, individual colours, underline, blink and reverse.
 Host Send Text may forward committed Shift-JIS bytes to a focused DOS program.
 The Editor's app-local IME remains separate: F4 toggles Romaji input, F5 selects
 JIS kana, Space converts, Enter commits and Esc cancels. DOS has no resident FEP.
@@ -26,14 +15,8 @@ TERM98.COM is a read-only diagnostic. It waits for one command byte:
 No diagnostic command opens or writes a disk file.
 
 Session controls: Ctrl+L Run, Ctrl+P pause, Ctrl+R resume, Ctrl+E Force End.
-F2 returns to Welcome. F10 closes the desktop. Graphical Editor close may ask
-for commit/cancel or Save/Discard/Cancel. Force End discards app-local changes.
-Work saving and recovery retain their separate bounded APIs and original-file
-preservation rules. The A: root is read-only through the app broker.
-
-Full contracts and historical K386 documentation:
+F2 Welcome, F10 close. Force End discards unsaved changes.
 https://github.com/kumakumapon/MS-DOS/tree/main/tools/k386
-https://github.com/kumakumapon/MS-DOS/blob/main/tools/kgui32/TERMINAL.md
 
 ADDITIONAL TERMINAL MODES
 KV98VID.EXE loads before KGUILDR. Each DOS task has private CGRAM/VRAM.
@@ -42,6 +25,7 @@ t text, 4 forty columns/twenty rows, 8 eighty columns/twenty-five rows,
 n normal attributes, f deliberate port fault, q quit. Semigraphic and
 gaiji cells and standard GDC 16-colour graphics fit the terminal viewport.
 After g use r for GRCG tile/RMW and e for masked EGC CPU operations.
-Shifted EGC blits, compare reads and DOS FEP remain unsupported.
-INT 67h maps four EMS pages at C000h. XMS locks return guest addresses.
+r checks tile reads. e shifts a word between VRAM locations.
+INT 67h maps four EMS pages at C000h. 47/48 save and restore. 5000 maps a list.
+XMS supports resize, private HMA and one 64 KiB UMB at D000h.
 The 8 MiB per-VM quota is shared by both services (eight handles).

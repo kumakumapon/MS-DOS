@@ -68,9 +68,44 @@ static int paint(KvVideo *v,const KvMemory *io,unsigned off,unsigned bytes,unsig
  return KV_CHANGED;
 }
 
+static int plane_address(unsigned a){
+ return (a>=0xa8000&&a<0xc0000)||(a>=0xe0000&&a<0xe8000);
+}
+
+/* EGC source-copy MOVSW. Bit offsets count from the leftmost pixel.
+ * Work in instruction order for overlapping words, including DF=1. */
+static int copy_words(KvVideo *v,K386Frame *f,const KvMemory *io,unsigned seg,unsigned count){
+ unsigned shift=v->egc[6],src=shift&15,dst=(shift>>4)&15,bits=v->egc[7]+1;
+ unsigned from=(seg&65535)*16+(f->esi&65535),to=(f->es&65535)*16+(f->edi&65535);
+ unsigned back=f->eflags&1024,step=back?-2u:2u;
+ if(!v->egc_enabled||v->egc[2]!=0x08f0||shift>255||!count||count>16384||
+    bits>16-src||bits>16-dst||!plane_address(from)||!plane_address(to)||((from|to)&1))return -38;
+ unsigned span=(count-1)*2;
+ for(unsigned k=0;k<2;k++){
+  unsigned off=(k?to:from)&32767,index=(k?f->edi:f->esi)&65535;
+  if(back?(span>off||span>index):(span+2>32768-off||span+2>65536-index))return -22;
+ }
+ for(unsigned w=0;w<count;w++,from+=step,to+=step){
+  for(unsigned plane=0;plane<4;plane++){
+   if(v->egc[0]&(1u<<plane))continue;
+   unsigned base=kv_page_plane(v,plane,0),at=base+(to&32767);
+   unsigned short in,out;
+   if(!io->read(io->context,base+(from&32767),&in,2)||!io->read(io->context,at,&out,2))return -5;
+   for(unsigned i=0;i<bits;i++){
+    unsigned mask=(1u<<((dst+i)^7))&v->egc[4];
+    if(in&(1u<<((src+i)^7)))out|=mask;else out&=~mask;
+   }
+   if(!io->write(io->context,at,&out,2))return -5;
+  }
+ }
+ f->esi=(f->esi&~65535u)|((f->esi+step*count)&65535);
+ f->edi=(f->edi&~65535u)|((f->edi+step*count)&65535);
+ return KV_CHANGED;
+}
+
 int kv_store(KvVideo *v,KvPacket *p,K386Frame *f,const KvMemory *io){
  unsigned at=p->port,ip=f->eip&65535,pc=(f->cs&65535)*16+ip;
- if(!(v->grcg&128)||!((at>=0xa8000&&at<0xc0000)||(at>=0xe0000&&at<0xe8000)))return -38;
+ if(!(v->grcg&128)||!plane_address(at))return -38;
  if(pc>=K386_RAM)return -22;
  unsigned char code[8]={0};
  unsigned n=K386_RAM-pc;
@@ -92,7 +127,27 @@ int kv_store(KvVideo *v,KvPacket *p,K386Frame *f,const KvMemory *io){
  }
  unsigned op=code[i++],size=1+(op&1),value=f->eax,offset=0;
  unsigned stos=(op&~1u)==0xaa;
+ if(op==0xa5){
+  if((f->es&65535)*16+(f->edi&65535)!=at||i>n)return -22;
+  int result=copy_words(v,f,io,seg,rep?f->ecx&65535:1);
+  if(result>=0){if(rep)f->ecx&=~65535u;p->width=i;}
+  return result;
+ }
  if(rep&&!stos)return -38;
+ if((op&~1u)==0xa0){
+  if(v->egc_enabled||(v->grcg&64)||i+2>n)return -38;
+  offset=code[i]+256u*code[i+1];
+  if((seg&65535)*16+offset!=at||offset+size>65536||(at&32767)+size>32768)return -22;
+  unsigned match=size==1?255:65535;
+  for(unsigned plane=0;plane<4;plane++){
+   unsigned short data=0;
+   if(v->grcg&(1u<<plane))continue;
+   if(!io->read(io->context,kv_page_plane(v,plane,0)+(at&32767),&data,size))return -5;
+   match&=~(data^(257u*v->tile[plane]));
+  }
+  f->eax=(f->eax&(size==1?~255u:~65535u))|match;
+  p->width=i+2;return 0;
+ }
  if(stos){
   seg=f->es;offset=f->edi;
  }else if((op&~1u)==0xa2){

@@ -5,8 +5,9 @@
 #include <string.h>
 static unsigned char *store[64],guest[2][0xa0000],bounce[K386_TRANSFER];
 static unsigned sizes[64],next=1,writes,fail_new,fail_write,fail_free;
-static k16 slots[2][4],pins[64];
+static k16 slots[2][6],saved[2][4*KX_BLOCKS],pins[64];
 static k32 address=0x110400;
+k16 *xmem_saved(unsigned id){return saved[id];}
 k16 *xmem_frame(unsigned id){assert(id<2);return slots[id];}
 int xmem_pin(k16 h,k32 *a){assert(store[h]&&!pins[h]);if(!address)return 0;pins[h]=1;*a=address;return 1;}
 int xmem_unpin(k16 h){assert(store[h]&&pins[h]);pins[h]=0;return 1;}
@@ -90,7 +91,29 @@ int main(void){
     f.edi=4;assert(run(0,0x8000,&f)==0x8b);
     f.edi=3;f.ecx=0;assert(!run(0,0x8000,&f)&&slots[0][3]==0x111);
     f.ecx=65535;assert(!run(0,0x8000,&f)&&!slots[0][3]);
+    f=frame(KX_SAVE,a);assert(!run(0,0x8000,&f)&&run(0,0x8000,&f)==0x8d);
+    f=frame(KX_MULTI,a);f.ds=0x2000;f.ecx=2;
+    k16 pairs[]={0,0,2,1};memcpy(guest[0]+0x20000,pairs,sizeof pairs);
+    assert(run(0,0x8000,&f)==0x8a&&slots[0][0]==0x115);
+    pairs[2]=1;memcpy(guest[0]+0x20000,pairs,sizeof pairs);
+    assert(!run(0,0x8000,&f)&&slots[0][0]==0x111&&slots[0][1]==0x115);
+    f=frame(KX_RESTORE,a);assert(!run(0,0x8000,&f)&&slots[0][0]==0x115&&!slots[0][1]);
+    assert(run(0,0x8000,&f)==0x8e);
     f=frame(0x100|KX_FREE,a);assert(!run(0,0x8000,&f)&&!slots[0][0]&&!active());
+    a=alloc(0,0x8000,1);store[block->handle][1]=42;
+    f=frame(KX_RESIZE,a);f.ecx=8;fail_write=1;
+    assert(run(0,0x8000,&f)==8&&store[block->handle][1]==42);fail_write=0;
+    assert(!run(0,0x8000,&f)&&f.edx==a);
+    block++;assert(store[block->handle][1]==42&&!store[block->handle][1024]);
+    xmem_release(0,0);
+    for(unsigned region=0;region<2;region++){
+        f=frame(KX_HMA+region,0);
+        while(xmem_service(0,0x8000,&f,bounce)){}
+        assert(!f.eax&&slots[0][4+region]==0x111);
+        assert(run(0,0x8000,&f)==(region?0xb1:0x91));
+        f=frame(KX_HMA_FREE+region,0);
+        assert(!run(0,0x8000,&f)&&!slots[0][4+region]&&!active());
+    }
     k386_xmem.serial=65535;f=frame(KX_ALLOC,0);f.ecx=1;assert(run(0,0x8000,&f)==8);assert(active()==0);
     puts("XMS: isolation, zeroing, bounded progress, quotas, ranges, stale handles, nested ownership and failure cleanup passed");
 }
