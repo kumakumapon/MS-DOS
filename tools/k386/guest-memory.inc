@@ -27,11 +27,24 @@ ems_entry:
     jne 1f
     mov cx,0xc000
     jmp ems_count
+1:  cmp ah,0x47
+    jb 1f
+    cmp ah,0x48
+    ja 1f
+    movzx bx,ah
+    sub bx,0x47-13
+    jmp map_call
+1:  cmp ax,0x5000
+    jne 1f
+    movzx ecx,cx
+    mov bx,15
+    jmp map_call
 1:  cmp ah,0x44
     jne 1f
     movzx edi,al
     movzx ecx,bx
     mov bx,8
+map_call:
     call kx_call
     jc ems_error
     jmp ems_done
@@ -131,8 +144,46 @@ xms_entry:
     jnz 1f
     mov word ptr [bp+28],0x200
     mov word ptr [bp+16],0x200
-    xor dx,dx
+    mov dx,1
     jmp xms_dx
+1:  cmp ah,1
+    jne 1f
+    mov bx,17
+    jmp region_call
+1:  cmp ah,2
+    jne 1f
+    mov bx,19
+    jmp region_call
+1:  cmp ah,16
+    jne 1f
+    mov word ptr [bp+20],4096
+    mov al,0xb0
+    cmp dx,4096
+    ja xms_error
+    mov word ptr [bp+16],0xd000
+    mov bx,18
+    jmp region_call
+1:  cmp ah,17
+    jne 1f
+    mov al,0xb2
+    cmp dx,0xd000
+    jne xms_error
+    mov bx,20
+region_call:
+    call kx_call
+    jnc xms_done
+    cmp bx,18
+    jne 2f
+    mov al,0xb1
+    mov word ptr [bp+20],0
+2:  cmp al,8
+    jne xms_error
+    mov al,0x90
+    jmp xms_error
+1:  cmp ah,7
+    jne 1f
+    mov byte ptr [bp+16],0
+    jmp xms_done
 1:  cmp ah,8
     jne 2f
     mov bx,5
@@ -170,6 +221,15 @@ xms_entry:
     call kx_call
     jc xms_error
     jmp xms_done
+4:  cmp ah,15
+    jne 4f
+    movzx ecx,bx
+    mov bx,16
+    call kx_call
+    jnc xms_done
+    cmp al,0xa0
+    jb xms_space
+    jmp xms_error
 4:  cmp ah,14
     jne 5f
     mov bx,12

@@ -22,6 +22,11 @@ static void charger(KvVideo *v,const KvMemory *io){
  assert(!kv_out(v,0x7c,0x80,io));
  for(unsigned i=0;i<4;i++)assert(!kv_out(v,0x7e,i&1?0:255,io));
  assert(kv_store(v,&p,&f,io)==KV_CHANGED&&p.width==2);
+ memcpy(code,"\x26\xa1\0\0",4);
+ assert(!kv_store(v,&p,&f,io)&&f.eax==0xaabbffff);
+ ram[0][KV_PAGE_BASE]^=0x20;
+ assert(!kv_store(v,&p,&f,io)&&f.eax==0xaabbffdf);
+ ram[0][KV_PAGE_BASE]^=0x20;f.eax=0xaabb55aa;
  assert(f.edi==0xdeaf0004&&f.ecx==0xface0000&&f.eax==0xaabb55aa);
  assert(!kv_out(v,0x7c,0xc0,io));
  for(unsigned i=0;i<4;i++)assert(!kv_out(v,0x7e,i==1||i==2?255:0,io));
@@ -118,6 +123,14 @@ static void charger(KvVideo *v,const KvMemory *io){
  assert(!kv_word_out(v,0x4a4,0x08f0,io)&&kv_store(v,&p,&f,io)==-38);
  assert(!kv_word_out(v,0x4a4,0,io)&&!kv_word_out(v,0x4ac,1,io));
  assert(kv_store(v,&p,&f,io)==-38&&writes==before);
+ memcpy(code,"\x26\xa5",2);
+ f.edi=2;f.esi=0;p.port=0xa8002;f.eflags=0;
+ v->egc[6]=0x40;v->egc[7]=3;v->egc[2]=0x08f0;v->egc[4]=65535;v->egc[0]=0;
+ ram[0][KV_PAGE_BASE]=0x50;ram[0][KV_PAGE_BASE+2]=0x13;
+ assert(kv_store(v,&p,&f,io)==KV_CHANGED&&f.edi==4&&f.esi==2);
+ assert(ram[0][KV_PAGE_BASE+2]==0x15);
+ f.esi=32767;f.edi=2;before=writes;
+ assert(kv_store(v,&p,&f,io)<0&&writes==before);
  kv_reset(v);assert(!v->egc_enabled&&!v->egc_unlock&&!v->grcg&&v->egc[4]==65535);
 }
 int main(void){
@@ -158,6 +171,10 @@ int main(void){
  assert(kv_out(v,0xa4,1,io)&KV_MODE_CHANGED);assert(kv_page_plane(v,3,1)==0xc0000);assert(!kv_in(v,0xa4,0,&got,io)&&got==1);
  unsigned ax=0x0a03;assert(kv_bios(v,&ax,0,0,io)&KV_MODE_CHANGED);assert(v->meta.columns==40&&v->meta.rows==20);ax=0x0b00;assert(!kv_bios(v,&ax,0,0,io)&&(ax&255)==3);
  ax=0x1600;assert(kv_bios(v,&ax,0,0xe12a,io)==KV_CHANGED);for(unsigned i=0;i<4096;i++){assert(ram[0][0xa0000+i*2]==42&&ram[0][0xa2000+i*2]==0xe1);}ax=0x0d00;assert(kv_bios(v,&ax,0,0,io)&KV_CHANGED);ax=0x0c00;assert(kv_bios(v,&ax,0,0,io)&KV_CHANGED);assert(ram[0][0xa0000]==42);
+ ax=0x4300;memcpy(ram[0]+0x1204,"\x67\x45\x23\x01",4);
+ assert(kv_bios(v,&ax,0,0x1200,io)==KV_CHANGED);
+ assert(v->digital[0]==4&&v->digital[3]==0x37);
+ assert(kv_bios(v,&ax,0,0x9fff9,io)<0);
  ax=0x1300;assert(kv_bios(v,&ax,0,242,io)&KV_CURSOR_CHANGED);assert(v->meta.text_cursor==121);assert(kv_bios(v,&ax,0,8192,io)==-22);ax=0x4200;assert(kv_bios(v,&ax,0xd000,0,io)&KV_MODE_CHANGED);assert(v->meta.height==400&&(v->meta.flags&KV_DISPLAY_PAGE));assert(kv_bios(v,&ax,0,0,io)==-38);
  for(unsigned op=0xe4;op<=0xef;op++){if(op>=0xe8&&op<=0xeb)continue;KvPacket p={.width=op|(0xa0u<<8),.port=0xa2,.value=0x12345678};assert(!kv_decode(&p));assert(p.width==(op<0xe8?2:1)&&p.value==0x78&&p.operation==((op&2)?1u:0u)+((op&1)?6u:0u));}
  KvPacket bad={.width=0xef66,.port=0xa2,.value=0x12345678},before_packet=bad;assert(kv_decode(&bad)==-38&&!memcmp(&bad,&before_packet,sizeof bad));bad=(KvPacket){.width=0xef,.port=2};assert(kv_decode(&bad)==-38);

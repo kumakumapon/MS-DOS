@@ -46,9 +46,11 @@ void kv_dispatch(void){
   K386Frame frame;
   if(p.value>65536-sizeof frame)goto publish;
   mem_copy(self,(unsigned)&frame,monitor,p.value,sizeof frame);
-  unsigned di=frame.edi,cx=frame.ecx;
+  unsigned di=frame.edi,cx=frame.ecx,si=frame.esi,ax=frame.eax;
   p.result=kv_store(&slots[id],&p,&frame,&io);
   if(p.result>=0){
+   if(ax!=frame.eax)mem_copy(monitor,p.value+__builtin_offsetof(K386Frame,eax),self,(unsigned)&frame.eax,sizeof frame.eax);
+   if(si!=frame.esi)mem_copy(monitor,p.value+__builtin_offsetof(K386Frame,esi),self,(unsigned)&frame.esi,sizeof frame.esi);
    if(di!=frame.edi)mem_copy(monitor,p.value+__builtin_offsetof(K386Frame,edi),self,(unsigned)&frame.edi,sizeof frame.edi);
    if(cx!=frame.ecx)mem_copy(monitor,p.value+__builtin_offsetof(K386Frame,ecx),self,(unsigned)&frame.ecx,sizeof frame.ecx);
    p.operation=1;
@@ -73,7 +75,7 @@ void kv_dispatch(void){
  else if(p.operation==0||p.operation==6)p.result=kv_in(&slots[id],p.port,p.ticks,&p.value,&io);
 publish:
  if(instruction&&p.result>=0){if(!(p.operation&1)){unsigned mask=p.operation==6?65535:255;p.value=(original_eax&~mask)|(p.value&mask);}p.operation&=1;}
- if(instruction||store||p.operation==5)p.ticks=(slots[id].grcg&128?0x1000:0)|(slots[id].meta.flags&KV_ACCESS_PAGE?0x2000:0)|(slots[id].meta.flags&KV_GRAPH?0x8000:0)|(slots[id].meta.font_writes||(slots[id].meta.flags&KV_SEMI)||slots[id].meta.columns!=80||slots[id].meta.rows!=25||slots[id].meta.text_start||slots[id].meta.text_pitch!=80?0x4000:0);
+ if(instruction||store||p.operation==5)p.ticks=(!slots[id].egc_enabled&&(slots[id].grcg&192)==128?0x800:0)|(slots[id].grcg&128?0x1000:0)|(slots[id].meta.flags&KV_ACCESS_PAGE?0x2000:0)|(slots[id].meta.flags&KV_GRAPH?0x8000:0)|(slots[id].meta.font_writes||(slots[id].meta.flags&KV_SEMI)||slots[id].meta.columns!=80||slots[id].meta.rows!=25||slots[id].meta.text_start||slots[id].meta.text_pitch!=80?0x4000:0);
  p.meta=slots[id].meta;kv_record.generation[id]=p.generation;kv_record.handle[id]=p.handle;kv_record.meta[id]=p.meta;
  kv_record.busy=0;
 done:

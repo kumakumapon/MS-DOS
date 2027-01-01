@@ -42,20 +42,30 @@ extensions and the clone-only V86OUT marker path are excluded.
 ### Guest memory compatibility
 
 INT 2Fh 4300h/4310h advertises a guest-local XMS entry for functions
-00h and 08h through 0Eh. Lock and unlock nest up to 255 times. The first
+00h, 01h, 02h, 07h and 08h through 11h. Lock and unlock nest up to 255 times. The first
 lock pins the driver block. DX:BX identifies a stable guest-only range.
 It cannot be used for host DMA or as a real-mode pointer. Locked blocks
 reject free (ABh). Exit also releases outstanding locks.
 
-INT 67h supports 40h through 46h, 4Bh, 4Ch and 5700h (move). AH=41h
+INT 67h supports 40h through 48h, 4Bh, 4Ch, 5000h and 5700h (move). AH=41h
 returns C000h. AH=44h maps logical page BX of handle DX into slot AL
 (0..3), or unmaps it for BX=FFFFh. Each 16 KiB slot aliases the same
 pinned storage used by 5700h, including when two slots map the same
 page. Mapping is private to the current PSP. EXEC starts unmapped and
 restores the parent's frame on return. Free revokes all matching slots.
 Unmapped access faults the guest. DOS broker buffers still require
-conventional RAM. Save/restore map calls, A20 switching, HMA and UMB
-services remain unsupported.
+conventional RAM. AH=47h saves one map per handle. AH=48h consumes it.
+Releasing a mapped block clears saved references before reuse. AX=5000h
+validates up to four logical-page/slot pairs at DS:SI before applying any
+entry. Segment-based lists (5001h) are unsupported.
+
+XMS 0Fh resizes by copying in 16 KiB slices, preserving the token and
+zeroing growth. Both blocks must fit the quota during the transaction.
+Failure leaves the original usable. Functions 01h/02h claim/release the
+private HMA (FFFF:0010..FFFF). Functions 10h/11h offer a single private
+4096-paragraph UMB at D000h. Each consumes one handle and 64 KiB.
+Only active regions are guest-accessible. A20 remains enabled (07h).
+No host memory manager or device mapping is exposed.
 
 Both services share the KX quota (8 MiB and eight handles per VM).
 Free counts are upper bounds subject to driver availability and EMS

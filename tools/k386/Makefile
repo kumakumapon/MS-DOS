@@ -295,7 +295,7 @@ $(BUILD)/zero-test: zero_test.c zero.c backing.h | $(BUILD)
 
 $(BUILD)/hdd-stats.o: hdd-stats.S | $(BUILD)
 	as --32 $< -o $@
-$(BUILD)/hdd-test.o: private CFLAGS += -fomit-frame-pointer
+$(BUILD)/hdd-test.o: private CFLAGS += -fomit-frame-pointer -fno-inline
 $(BUILD)/hdd-test.o: hdd-test.c Makefile sdk.h ../filer/filer.h | $(BUILD)
 	$(CC) -m16 -mpreferred-stack-boundary=2 -mincoming-stack-boundary=2 $(CFLAGS) -DDOS -c $< -o $@
 $(BUILD)/hdd-test.app.elf: $(BUILD)/hdd-test.o $(BUILD)/app-c-start.o $(BUILD)/hdd-stats.o $(BUILD)/app-dos.o $(BUILD)/core.o app.ld

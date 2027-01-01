@@ -154,6 +154,10 @@ fill:
     rep stosw
     ret
 grcg:
+    mov bx,OFFSET ucw
+    mov ax,0x4300
+    int 0x18
+    jc fault
     mov ax,0xa800
     mov es,ax
     mov al,0x80
@@ -173,6 +177,9 @@ grcg:
     cmp di,4
     jne fault
     test cx,cx
+    jne fault
+    mov ax,WORD PTR es:[0]
+    cmp ax,0xffff
     jne fault
     mov al,0xc0
     out 0x7c,al
@@ -213,6 +220,31 @@ egc:
     out dx,ax
     mov ax,0x5555
     mov WORD PTR es:[0],ax
+    /* Copy the high four pixels of byte zero into the low four of byte two. */
+    mov ax,0xffff
+    out dx,ax
+    mov dx,0x4a4
+    mov ax,0x08f0
+    out dx,ax
+    mov dx,0x4ac
+    mov ax,0x40
+    out dx,ax
+    mov dx,0x4ae
+    mov ax,3
+    out dx,ax
+    xor si,si
+    mov di,2
+    es movsw
+    cmp si,2
+    jne fault
+    cmp di,4
+    jne fault
+    mov dx,0x4ac
+    xor ax,ax
+    out dx,ax
+    mov dx,0x4ae
+    mov ax,15
+    out dx,ax
     xor al,al
     out 0x7c,al
     mov al,7
@@ -276,6 +308,7 @@ fault:
 done:
     mov ax,0x4c00
     int 0x21
+ucw: .byte 0,0,0,0,0x67,0x45,0x23,0x01
 pattern: .byte 0x81
 skipfont: .byte 0
 pitch: .byte 80

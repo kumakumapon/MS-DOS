@@ -143,6 +143,16 @@ int kv_bios(KvVideo *v,unsigned *ax,unsigned cx,unsigned dx,const KvMemory *io){
  if(ah==0x13){if(dx&1||dx>=8192)return -22;v->meta.text_cursor=dx/2;v->gdc[0].cursor=dx/2;return KV_CURSOR_CHANGED;}
  if(ah==0x16){unsigned char data[1024];for(unsigned plane=0;plane<2;plane++){for(unsigned i=0;i<sizeof data;i+=2){data[i]=plane?(dx>>8)&255:dx&255;data[i+1]=0;}for(unsigned at=0;at<8192;at+=sizeof data)if(!io->write(io->context,0xa0000+plane*8192+at,data,sizeof data))return -5;}return KV_CHANGED;}
  if(ah==0x40||ah==0x41){v->meta.flags=(v->meta.flags&~KV_GRAPH)|(ah==0x40?KV_GRAPH:0);return KV_CHANGED|KV_MODE_CHANGED;}
+ if(ah==0x43){
+  /* UCW at DS:BX. GBCPC[0..3] contains pairs 6/7, 4/5, 2/3, 0/1. */
+  unsigned char pairs[4];
+  if(dx>0xa0000-8||!io->read(io->context,dx+4,pairs,4))return -22;
+  for(unsigned i=0;i<4;i++){
+   unsigned shift=i&1?0:4;
+   v->digital[i]=(((pairs[3-i/2]>>shift)&7)<<4)|((pairs[1-i/2]>>shift)&7);
+  }
+  palette(v);return KV_CHANGED;
+ }
  if(ah==0x42){unsigned mode=(cx>>8)&255,kind=mode&0xc0;if((mode&~0xd0u)||!kind)return -38;v->meta.width=640;v->meta.height=kind==0xc0?400:200;v->meta.pitch=80;v->meta.start=kind==0x40?16000:0;v->meta.flags=(v->meta.flags&~KV_DISPLAY_PAGE)|(mode&16?KV_DISPLAY_PAGE:0);return KV_CHANGED|KV_MODE_CHANGED;}
  return -38;
 }

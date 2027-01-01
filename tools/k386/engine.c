@@ -93,7 +93,7 @@ void kernel_map(void) {
     k32 pages=runtime[selected].backing.pages;
     for(k32 i=0;i<32;i++){
         k32 page=i<24?0xa8+i:0xe0+i-24;
-        k32 entry=(pages&4095)>=0xe8?physical+kv_vram_page(page,pages&0x2000)*4096+((pages&0x1000)?5:7):page*4096+3;
+        k32 entry=(pages&2047)>=0xe8?physical+kv_vram_page(page,pages&0x2000)*4096+((pages&0x800)?1:(pages&0x1000)?5:7):page*4096+3;
         writen(0x400000+pd+4096+page*4,entry,4);
     }
     /* A bank or EXEC switch must also revoke every stale page-frame entry. */
@@ -101,6 +101,11 @@ void kernel_map(void) {
         k32 page=runtime[selected].process.ems[i>>2];
         k32 entry=page?(page+(i&3))*4096+7:(0xc0+i)*4096+3;
         writen(0x400000+pd+4096+(0xc0+i)*4,entry,4);
+    }
+    /* XMS high regions are private RAM, never the PC-98 device aperture. */
+    for(k32 i=0;i<32;i++){
+        k32 page=runtime[selected].process.ems[4+(i>>4)],index=i<16?0x100+i:0xc0+i;
+        writen(0x400000+pd+4096+index*4,page?(page+(i&15))*4096+7:index*4096+3,4);
     }
     /* COMMAND probes the model byte at FFFF:000Eh. Expose the actual PC-98
        firmware read-only; never map host DOS RAM or writable device apertures. */
@@ -165,7 +170,7 @@ static int service(K386Frame *f,k8 number) {
         if(ah==0){c=input();if(c<0){v->state=K386_WAITING;return 2;}f->eax=c;f->eflags&=~0x40u;return 0;}
         if(ah==2){f->eax&=~255u;return 0;}
         if(ah==3){s->head=s->count=0;v->keys=0;return 0;}
-        if(((ah>=0x0a&&ah<=0x0e)||(ah>=0x11&&ah<=0x13))||ah==0x16||(ah>=0x40&&ah<=0x42)){s->request=KV_BIOS_REQUEST;return 1;}
+        if(((ah>=0x0a&&ah<=0x0e)||(ah>=0x11&&ah<=0x13))||ah==0x16||(ah>=0x40&&ah<=0x43)){s->request=KV_BIOS_REQUEST;return 1;}
         error(f,1);return 0;
     }
     if(number!=0x21){error(f,1);return 0;}
@@ -331,8 +336,8 @@ int __attribute__((regparm(0))) kernel_trap(K386Frame *f) {
     if(!(f->eflags&0x20000)){v->state=K386_FAULTED;v->fault=0x8000|f->vector;v->eip=f->eip;v->eflags=f->eflags;v->exit_code=f->error;return 1;}
     v->eflags=f->eflags;v->eip=f->eip;__asm__ volatile("movl %%cr3,%0":"=r"(v->cr3));
     if(f->vector==32){v->ticks++;s->frame=*f;return 1;}
-    /* Only a user write to a protected private plane can be a charger store. */
-    if(f->vector==14&&(f->error&7)==7&&(runtime[selected].backing.pages&0x1000)){
+    /* Only a user access to a protected private plane can be a charger store. */
+    if(f->vector==14&&(f->error&5)==5&&(runtime[selected].backing.pages&0x1000)){
         k32 at;__asm__ volatile("movl %%cr2,%0":"=r"(at));
         if((at>=0xa8000&&at<0xc0000)||(at>=0xe0000&&at<0xe8000)){
             v->cr2=at;s->request=KV_STORE_REQUEST;s->frame=*f;return 1;

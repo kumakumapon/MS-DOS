@@ -50,7 +50,7 @@ Unit tests cover private fonts, GDC/ROP/bounds, palette ports, semigraphics,
 40x20/ring rendering, and rejected read requests. Actual CPU/XMS/PTE, Canvas,
 multiple owners, fault/restart and HDD/FD cleanup are verified in webnp2 CI.
 
-Further work includes GRCG compare reads, EGC shifts and VRAM copies,
+Further work includes register-indexed compare reads and cross-word EGC shifts,
 PEGC/SVGA, multiple display partitions, additional raster/timing combinations,
 a complete BIOS mode API and DOS-resident Japanese FEP.
 Unsupported CG-ROM port reads are explicit faults. Normal Japanese
@@ -100,8 +100,9 @@ Private glyphs occupy A5000h-A677Fh, outside mapped guest RAM and the A4000h-A4F
 Port 7Ch bit 7 enables charger writes. K386 maps only the owner's VRAM
 windows read-only while enabled. On a write fault the helper checks the
 actual instruction in private conventional memory against CR2 and the guest
-registers. It updates only the A6-selected page. Reads still return the raw
-plane bytes. Disabling the charger restores direct writable mappings.
+registers. It updates only the A6-selected page. GRCG tile-direct mode traps MOV AL/AX from a 16-bit absolute offset
+(A0/A1) for pixel comparison. A bit matches if every enabled plane matches
+its tile. Other modes retain direct plane reads. Disabling the charger restores direct writable mappings.
 
 * GRCG supports tile direct write (80h) and read-modify-write (C0h).
   Low mode bits inhibit individual planes. Each mode write resets the
@@ -114,16 +115,23 @@ plane bytes. Disabling the charger restores direct writable mappings.
   foreground/background fills and CPU-source raster operations. Each ROP
   bit is indexed by source, destination and pattern, in descending order.
   Set the mask with bits 13–14 of 4A2h clear before selecting a colour.
-  Shift and length must be 0 and 15. Word stores must be aligned for EGC.
+  For CPU writes, shift and length must be 0 and 15. Word stores must be aligned.
+  EGC 08F0h also copies aligned MOVSW words between private planes on the
+  access page. Source and destination offsets in 4ACh count pixels from
+  the left. 4AEh specifies length minus one. One span must fit in both
+  words. REP repeats that operation in DF order within a single plane.
+  Cross-word shifts and persistent source latches are unsupported.
 * Byte and word MOV stores accept a 16-bit effective address and an optional
   segment override. STOSB/W accepts optional REP and either direction.
   A repeated transfer must fit in one segment and one 32 KiB plane. The
   helper batches it in at most 1 KiB chunks and updates DI and CX on success.
-  Unsupported stores, shifted EGC transfers and VRAM-source ROPs fault the
+  Unsupported stores and other VRAM-source ROPs fault the
   owner. No instruction is replayed on physical video hardware.
 
 Run `make test` here for address, mode, isolation, mask and ROP checks.
 In `KVTERM.COM` press g, r, e. The GRCG probe uses REP STOSW, checks DI
 and CX, then applies a masked immediate store. The first word of each plane
 becomes F0F0h, 0F0Fh, FFFFh and 0000h. Two masked EGC source inversions
-then produce AA55h on all four planes.
+then produce AA55h on all four planes. The guest copies the top nibble
+of byte zero to the low nibble of byte two with ES MOVSW. INT 18h AH=43h
+loads the four digital palette pairs from DS:BX+4 in reverse pair order.

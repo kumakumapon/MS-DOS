@@ -24,6 +24,7 @@ static int put(unsigned id,k32 at,const void *b,unsigned n){
     if(ok&&n&&at<0xa2fa0&&(at>=0xa0000||n>0xa0000-at))runtime[id].text_valid=0;
     return ok;
 }
+k16 *xmem_saved(unsigned id){return runtime[id].snapshots;}
 k16 *xmem_frame(unsigned id){return runtime[id].process.ems;}
 int xmem_guest(unsigned id,k32 at,void *b,unsigned n,int write){return write?put(id,at,b,n):get(id,at,b,n);}
 static k16 getword(unsigned id,k32 at){k8 b[2]={0};get(id,at,b,2);return word(b);}
