@@ -660,3 +660,17 @@ Auto on	自動中
 Save draft	下書き保存
 Compare drafts	下書き比較
 Auto drafts	自動下書き
+DOS apps	DOSアプリ
+Cannot read DOSCFG.TXT	DOSCFG.TXT 読込失敗
+Live memory usage in Tasks (KiB)	使用量はタスク画面で確認 (KiB)
+Changes apply on next launch	次の起動時に反映します
+Saved for next launch	保存しました（次回起動時に反映）
+DOSCFG.TXT limit: 1023 bytes	DOSCFG.TXT は1023バイトまで
+File changed. Reopen DOS settings	変更あり。DOS設定を開き直してください
+Save failed. Original kept	保存失敗。原本を保持しました
+Type NAME.EXE or NAME.COM	名前を入力（.EXE または .COM）
+CPU Low	CPU 低
+CPU Normal	CPU 標準
+CPU High	CPU 高
+<	<
+>	>

@@ -365,6 +365,7 @@ $(BUILD)/KGSET.EXE: $(BUILD)/settings.elf $(K32)/package.py
 	python3 $(K32)/package.py $< $@ --abi 257 --features 295 --client --compact --heap-budget 65536
 all: $(BUILD)/KGSET.EXE
 
+$(BUILD)/settings.app.o $(BUILD)/test-settings: apps/dos-settings.h ../k386/profile.h
 $(BUILD)/test-settings: test-settings.c $(K32)/boot-settings.c $(K32)/boot-settings.h | $(BUILD)
 	$(CC) -Wall -Wextra -Werror test-settings.c $(K32)/boot-settings.c -o $@
 test: settings-test

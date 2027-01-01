@@ -7,7 +7,25 @@ static unsigned build(KgBootSettings *old,KgBootSettings *next,unsigned autoexec
  int n=kg_settings_build(old,next,autoexec,input,strlen(input),output,size-1);
  assert(n>=0);output[n]=0;return n;
 }
+#include "apps/dos-settings.h"
 int main(void){
+ const unsigned char records[]="app.com 1 1 0\r\nOTHER.EXE 0 2 1\nAPP.COM 2 4 3\nnote";
+ unsigned char rewritten[1024];DosList list;
+ K386Profile value={1,2,8,0};
+ unsigned size=sizeof records-1;
+ dos_records(records,size,&list,0,0,value);
+ assert(list.count==2&&!strcmp(list.names[0],"APP.COM"));
+ int bytes=dos_records(records,size,0,rewritten,"APP.COM",value);
+ const char expected[]="OTHER.EXE 0 2 1\nnote\r\nAPP.COM 2 8 0\r\n";
+ assert(bytes==sizeof expected-1&&!memcmp(rewritten,expected,bytes));
+ value.active=0;
+ assert(dos_records(records,size,0,rewritten,"APP.COM",value)==20);
+ assert(!memcmp(rewritten,"OTHER.EXE 0 2 1\nnote",20));
+ unsigned char full[1024]={0};
+ value.active=1;
+ assert(dos_records(full,1023,0,rewritten,"APP.COM",value)==-27);
+ assert(!dos_name(".EXE")&&!dos_name("A.COMX")&&dos_name("12345678.EXE"));
+
  const char original[]="FILES=20\r\nBUFFERS=8\n\r\nDEVICE=KXHIGH.SYS\r\n"
   "device = fdxms286.sys\r\nDEVICE=KXMS32.SYS\r\nDEVICE=EMM386.EXE EMM=9160\r\n"
   "REM keep manually edited directives  \nDEVICE=KHD98.SYS\x1a";

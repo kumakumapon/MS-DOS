@@ -5,6 +5,11 @@ typedef struct {char command[KP_SHELL_COMMANDS][128],input[13],output[13];unsign
 enum {KP_VARS=16};
 typedef struct {char name[16],value[96];} KpVar;
 typedef struct {KpVar vars[KP_VARS];} KpEnv;
+enum {KP_HISTORY=16};
+typedef struct {char lines[KP_HISTORY][128],draft[128];unsigned next,count,depth;} KpHistory;
+void kp_remember(KpHistory *,const char *);
+const char *kp_recall(KpHistory *,const char *,int older);
+const char *kp_completion(const char *,unsigned);
 int kp_set(KpEnv *,const char *);
 int kp_expand(const KpEnv *,const char *,char out[128]);
 int kp_resolve(const KpEnv *,KpShell *);
