@@ -83,7 +83,19 @@ void api_dispatch(void) {
         __asm__ volatile("int $0x2f":"+a"(a),"+b"(b)::"ecx","edx","esi","edi","cc","memory");
         if((a&65535)==0x393d&&(slot<32?b&(1u<<slot):b)){k386_mailbox.error=5;break;}
         k386_mailbox.error=k386_start(id,k386_mailbox.path);
-        if(!k386_mailbox.error){resource_begin(id);event(id,K386_EVENT_START,K386_REASON_NONE);}
+        if(!k386_mailbox.error){resource_begin(id);
+            K386Runtime *r=&runtime[id];
+            if(r->quota_mib){
+                resource_priority(id,r->initial_priority);
+                k386_resources.usage[id].reserved=K386_PROFILE_PRIORITY;
+                KvPacket *p=(KvPacket *)transfer;
+                p->operation=5;p->port=0xa00+r->initial_mode;p->value=p->width=0;
+                if(k386_video_call(id,p)>=0){
+                    r->backing.pages|=p->ticks&0xf800;
+                    r->text.columns=p->meta.columns;r->text.rows=p->meta.rows;r->text.pitch=p->meta.text_pitch;
+                }
+            }
+            event(id,K386_EVENT_START,K386_REASON_NONE);}
         usage(id);break;}
     case K386_SCHEDULE: {
         /* DOS brokers (DIR/TYPE/EXEC) used to cost one entire desktop turn

@@ -133,6 +133,8 @@ void resource_begin(unsigned id){
 #endif
     K386Usage *u=resource_usage(id);
     k32 limit=u->limit_ticks;unsigned priority=u->priority;
+    /* A per-program priority must not follow a slot into its next task. */
+    if(u->reserved&K386_PROFILE_PRIORITY)priority=K386_NORMAL;
     int collision;
     do{if(++next_generation==0)next_generation=1;collision=0;
        for(unsigned i=0;i<resource_slots;i++)if(resource_usage(i)->generation==next_generation)collision=1;

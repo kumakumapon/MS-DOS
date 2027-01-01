@@ -72,7 +72,9 @@ int xmem_service(unsigned id,k16 owner,K386Frame *f,k8 *buffer){
        ((b->reserved&PAGE_MASK)==high[0]||(b->reserved&PAGE_MASK)==high[1]))))b=0;
     if(ems)op&=~0x100u;
     f->eflags&=~1u;
-    if(op==KX_QUERY){f->eax=0x389d;f->ebx=KX_VERSION;f->ecx=KX_QUOTA_KB;f->edx=KX_CHUNK;return 0;}
+    unsigned quota=xmem_quota(id);
+    if(op==KX_AVAILABLE){f->ecx=quota-xmem_used(id,0,&count);f->edx=quota;f->eax=0;return 0;}
+    if(op==KX_QUERY){f->eax=0x389d;f->ebx=KX_VERSION;f->ecx=quota;f->edx=KX_CHUNK;return 0;}
     unsigned region=op-KX_HMA;
     k16 *tags=high+2;
     unsigned pages=((f->edx&65535)+255)>>8,first=16;
@@ -137,8 +139,8 @@ int xmem_service(unsigned id,k16 owner,K386Frame *f,k8 *buffer){
             /* Growth may temporarily hold both blocks, but only the final
              * size counts against the VM's logical allocation limit. */
             if(old)used-=old->bytes/1024;
-            if(!kb||kb>KX_QUOTA_KB||(op==KX_EMS_ALLOC&&(kb&15)))error=87;
-            else if(used>KX_QUOTA_KB||kb>KX_QUOTA_KB-used||count==KX_BLOCKS||k386_xmem.serial==65535)error=8;
+            if(!kb||kb>quota||(op==KX_EMS_ALLOC&&(kb&15)))error=87;
+            else if(used>quota||kb>quota-used||count==KX_BLOCKS||k386_xmem.serial==65535)error=8;
             else{
                 for(unsigned i=0;i<KX_BLOCKS;i++)if(!k386_xmem.blocks[id][i].handle){b=&k386_xmem.blocks[id][i];break;}
                 k16 handle=0;

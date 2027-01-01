@@ -3,6 +3,10 @@
 #include "resources.h"
 int main(void){
     resource_init();
+    resource_priority(0,K386_HIGH);
+    resource_usage(0)->reserved=K386_PROFILE_PRIORITY;
+    resource_begin(0);
+    assert(resource_usage(0)->priority==K386_NORMAL);
     unsigned hits[2]={0},last=2,streak=0;
     assert(resource_priority(0,K386_HIGH)==0&&resource_priority(1,K386_LOW)==0);
     for(int n=0;n<1000;n++){

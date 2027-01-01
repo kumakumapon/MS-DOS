@@ -1,7 +1,13 @@
 #ifndef KP_SHELL_PARSE_H
 #define KP_SHELL_PARSE_H
 enum {KP_SHELL_COMMANDS=5,KP_JOB_INITIAL=4};
-typedef struct {char command[KP_SHELL_COMMANDS][128],input[13],output[13];unsigned count;} KpShell;
+typedef struct {char command[KP_SHELL_COMMANDS][128],input[13],output[13];unsigned count,append;} KpShell;
+enum {KP_VARS=16};
+typedef struct {char name[16],value[96];} KpVar;
+typedef struct {KpVar vars[KP_VARS];} KpEnv;
+int kp_set(KpEnv *,const char *);
+int kp_expand(const KpEnv *,const char *,char out[128]);
+int kp_resolve(const KpEnv *,KpShell *);
 struct Pipeline;
 typedef struct {
  unsigned token,done,code,reason,service,bytes,pending;

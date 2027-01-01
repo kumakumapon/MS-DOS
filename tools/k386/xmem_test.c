@@ -21,9 +21,26 @@ static K386Frame frame(unsigned op,k16 token){K386Frame f={0};f.ebx=op;f.edx=tok
 static unsigned run(unsigned id,k16 owner,K386Frame *f){int pending=xmem_service(id,owner,f,bounce);assert(!pending);assert((f->eax!=0)==((f->eflags&1)!=0));return f->eax;}
 static k16 alloc(unsigned id,k16 owner,unsigned kb){K386Frame f=frame(KX_ALLOC,0);f.ecx=kb;unsigned slices=0;do{writes=0;slices++;}while(xmem_service(id,owner,&f,bounce)&&writes<=KX_ZERO_SLICE&&slices<600);assert(!f.eax&&!(f.eflags&1)&&f.edx);assert(writes<=KX_ZERO_SLICE);return f.edx;}
 static unsigned active(void){unsigned n=0;for(unsigned i=1;i<next;i++)n+=store[i]!=0;return n;}
+#include "profile.h"
+static unsigned limit=8192;
+unsigned xmem_quota(unsigned id){return id?8192:limit;}
 int main(void){
+    const unsigned char data[]="TEST.COM 1 8 0\r\ntest.com 2 4 3\nTEST.COM 0 9 1";
+    K386Profile p=profile_read(data,sizeof data-1,"TEST.COM");
+    assert(p.active&&p.priority==2&&p.mib==4&&p.mode==3);
+    assert(!profile_read(data,sizeof data-1,"TEST.CO").active);
+    limit=p.mib*1024;
+    K386Frame check=frame(KX_ALLOC,0);check.ecx=4097;
+    assert(run(0,0x8000,&check)==87);
+    check=frame(KX_AVAILABLE,0);assert(!run(0,0x8000,&check)&&check.ecx==4096&&check.edx==4096);
+    limit=8192;
     K386Frame f=frame(KX_QUERY,0);assert(!xmem_service(0,0x8000,&f,bounce)&&f.eax==0x389d&&f.ebx==KX_VERSION&&f.ecx==8192&&f.edx==4096);
     k16 a=alloc(0,0x8000,1024),b=alloc(1,0x8000,1024);assert(a!=b);
+    limit=4096;
+    check=frame(KX_AVAILABLE,0);assert(!run(0,0x8000,&check)&&check.ecx==3072);
+    check=frame(KX_AVAILABLE,0);assert(!run(1,0x8000,&check)&&check.ecx==7168);
+    check=frame(KX_EMS_ALLOC,0);check.ecx=3088;assert(run(0,0x8001,&check)==8);
+    limit=8192;
     KXBlock *block=&k386_xmem.blocks[0][0];assert(block->bytes==1024*1024&&block->initialized==block->bytes);
     for(unsigned i=0;i<block->bytes;i++)assert(store[block->handle][i]==0);
     f=frame(KX_SIZE,a);assert(!run(0,0x8000,&f)&&f.ecx==1024);

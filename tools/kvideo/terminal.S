@@ -10,6 +10,30 @@ _start:
     jne variant
     mov BYTE PTR skipfont,1
 variant:
+    /* Optional profile probe. Require both standard APIs to see 4 MiB
+     * before drawing the ready pattern. */
+    cmp BYTE PTR [0x82],'4'
+    jne other_variant
+    mov ah,0x42
+    int 0x67
+    test ah,ah
+    jnz fault
+    cmp bx,256
+    jne fault
+    cmp dx,256
+    jne fault
+    mov ax,0x4310
+    int 0x2f
+    mov WORD PTR xms_api,bx
+    mov WORD PTR xms_api+2,es
+    mov ah,8
+    call DWORD PTR xms_api
+    cmp ax,4096
+    jne fault
+    cmp dx,4096
+    jne fault
+    jmp first
+other_variant:
     cmp BYTE PTR [0x82],'2'
     jne first
     mov BYTE PTR pattern,0x42
@@ -330,6 +354,7 @@ done:
     mov ax,0x4c00
     int 0x21
 ucw: .byte 0,0,0,0,0x67,0x45,0x23,0x01
+xms_api: .long 0
 pattern: .byte 0x81
 skipfont: .byte 0
 pitch: .byte 80

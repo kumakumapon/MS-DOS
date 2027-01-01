@@ -236,6 +236,7 @@ app-test: $(BUILD)/app-test
 .PHONY: app-test
 $(BUILD)/runtime.o: app.h
 
+$(BUILD)/runtime.o $(BUILD)/xmem-test: profile.h
 $(BUILD)/xmem.o: xmem.c xmem.h abi.h | $(BUILD)
 	$(CC) -m16 -mpreferred-stack-boundary=2 -mincoming-stack-boundary=2 $(CFLAGS) -c $< -o $@
 $(BUILD)/monitor.elf: $(BUILD)/xmem.o

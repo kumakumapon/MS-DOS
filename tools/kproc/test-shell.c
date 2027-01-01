@@ -53,6 +53,18 @@ static void spools(void){
  for(unsigned i=0;i<=KP_SPOOL_PAGES;i++)assert(!spool.next[i]);
 }
 int main(void){
+ KpEnv env={0};KpShell cmd;char expanded[128];
+ assert(!kp_set(&env,"PATH=tools;apps")&&!kp_set(&env,"word=Hello"));
+ assert(!kp_expand(&env,"echo %WORD% %% | upper >>OUT.TXT",expanded));
+ assert(!kp_shell_parse(expanded,&cmd)&&cmd.append&&!kp_resolve(&env,&cmd));
+ assert(!strcmp(cmd.command[0],"KTOOL32.EXE echo Hello %")&&!strcmp(cmd.command[1],"KTOOL32.EXE upper"));
+ assert(!kp_set(&env,"a=0123456789012345678901234567890123456789012345678901234567890123"));
+ assert(kp_expand(&env,"%a%%a%",expanded)==-7&&kp_expand(&env,"%a",expanded)==-22);
+ assert(!kp_set(&env,"WORD=")&&kp_expand(&env,"%word%",expanded)==-2);
+ assert(kp_set(&env,"path=..")==-22&&!kp_set(&env,"PATH=APPS"));
+ assert(!kp_shell_parse("echo >x",&cmd)&&!cmd.append&&!kp_resolve(&env,&cmd)&&!strcmp(cmd.command[0],"ECHO.EXE"));
+ assert(kp_shell_parse("echo >>>x",&cmd)&&kp_shell_parse("echo >>x >y",&cmd));
+
  job_targets();spools();
  KpShell p;assert(!kp_shell_parse("  ktool32.exe echo \"a | b\" | ktool32.exe upper > out.txt < in.txt",&p));assert(p.count==2&&!strcmp(p.command[0],"KTOOL32.EXE echo \"a | b\"")&&!strcmp(p.command[1],"KTOOL32.EXE upper")&&!strcmp(p.input,"IN.TXT")&&!strcmp(p.output,"OUT.TXT"));
  assert(!kp_shell_parse("A.EXE | B.EXE | C.EXE", &p)&&p.count==3&&!strcmp(p.command[2],"C.EXE"));

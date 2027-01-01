@@ -138,6 +138,33 @@ published state. Applications receive opaque tokens.
 ## KSH32
 
 Choose **F2 → 32-bit shell** to start `KSH32.EXE` in a GUI terminal, or use `/C "command"` for one batch command.
+The session starts with `path TOOLS;APPS`. TOOLS resolves `echo`, `cat`,
+`upper` and `wc` to KTOOL32 subcommands. APPS appends `.EXE` to other bare
+commands. Select just `path TOOLS` or `path APPS` to restrict shorthand.
+An explicit `.EXE` still uses the trusted 8.3 loader. PATH does not grant
+directory access. Built-ins are lowercase. `set` lists shell-local variables
+(PATH plus 15 names, 15 characters each, values up to 95 bytes).
+`set name=value` assigns, `set name=` removes, and `%name%` expands once
+before parsing. Undefined names fail. Use `%%` for a literal percent.
+
+Save these lines in Work as DAILY.TXT and run `batch DAILY.TXT` or
+`KSH32.EXE /C "batch DAILY.TXT"` to configure the next DOS launch.
+
+~~~text
+rem priority 2, 4 MiB, 40 columns and 20 rows
+set app=KVTERM.COM
+echo %app% 2 4 3 >>DOSCFG.TXT
+cat <DOSCFG.TXT
+~~~
+
+Scripts accept up to 4096 bytes of printable ASCII with LF or CRLF.
+Use foreground commands, set, path and rem. Nested batches are rejected.
+The first error stops execution. Earlier committed lines stay saved.
+`>>` copies the existing Work file into the shared spool, then publishes
+the combined output after success with the same revision checks as `>`.
+`fg N` waits for a job and makes Ctrl+C cancel it. Existing stdin and
+output bindings stay unchanged. `wait N` interrupts only the wait.
+
 Try these commands after entering the shell.
 
 ```text

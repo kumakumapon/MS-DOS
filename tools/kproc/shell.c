@@ -15,6 +15,7 @@ int kp_shell_parse(const char *line,KpShell *out){
   if(c=='"')quote^=1;
   if(!quote&&(c=='<'||c=='>')){
    char *target=c=='<'?out->input:out->output;if(target[0])return -22;
+   if(c=='>'&&line[at]=='>'){out->append=1;at++;if(++total>126)return -22;}
    while(line[at]==' '){at++;if(++total>126)return -22;}unsigned begin=at;
    while(line[at]&&line[at]!=' '&&line[at]!='|'&&line[at]!='<'&&line[at]!='>'){at++;if(++total>126)return -22;}
    int e=name(line+begin,at-begin,target);if(e)return e;continue;
@@ -101,4 +102,81 @@ void kp_discard(KpSpool *s,KpBuffer *b){
   s->next[at]=0;at=next;
  }
  *b=(KpBuffer){0};
+}
+
+static int equal(const char *a,const char *b){
+ while(*a&&*a==*b){a++;b++;}
+ return *a==*b;
+}
+static int lookup(const KpEnv *env,const char *key,unsigned n){
+ if(!n||n>=sizeof env->vars[0].name)return -22;
+ for(unsigned i=0;i<KP_VARS;i++){
+  unsigned j=0;
+  while(j<n&&upper((unsigned char)key[j])==(unsigned char)env->vars[i].name[j])j++;
+  if(j==n&&!env->vars[i].name[n])return (int)i;
+ }
+ return -2;
+}
+/* Slot zero holds PATH. The trusted loader remains responsible for all file access. */
+int kp_set(KpEnv *env,const char *s){
+ unsigned n=0;
+ while(s[n]&&s[n]!='='){
+  unsigned c=upper((unsigned char)s[n++]);
+  if(!(c=='_'||(c>='A'&&c<='Z')||(n>1&&c>='0'&&c<='9')))return -22;
+ }
+ if(!s[n])return -22;
+ int index=lookup(env,s,n);
+ if(index==-22)return index;
+ const char *v=s+n+1;
+ unsigned size=0;
+ while(v[size])if(++size>=sizeof env->vars[0].value)return -7;
+ if(index==-2){
+  if(!size)return 0;
+  for(index=0;index<KP_VARS&&env->vars[index].name[0];index++){}
+  if(index==KP_VARS)return -28;
+ }
+ KpVar next={0};
+ for(unsigned i=0;i<n;i++)next.name[i]=(char)upper((unsigned char)s[i]);
+ for(unsigned i=0;i<size;i++)next.value[i]=index?v[i]:(char)upper((unsigned char)v[i]);
+ if(!index&&(!equal(next.name,"PATH")||(!equal(next.value,"TOOLS;APPS")&&
+    !equal(next.value,"TOOLS")&&!equal(next.value,"APPS"))))return -22;
+ env->vars[index]=size?next:(KpVar){0};
+ return 0;
+}
+int kp_expand(const KpEnv *env,const char *s,char out[128]){
+ unsigned n=0;
+ while(*s){
+  if(n>=126)return -7;
+  if(*s!='%'){out[n++]=*s++;continue;}
+  if(*++s=='%'){out[n++]='%';s++;continue;}
+  const char *key=s;
+  while(*s&&*s!='%')s++;
+  if(!*s)return -22;
+  int index=lookup(env,key,(unsigned)(s-key));s++;
+  if(index<0)return index;
+  const char *v=env->vars[index].value;
+  while(*v){if(n>=126)return -7;out[n++]=*v++;}
+ }
+ out[n]=0;return 0;
+}
+int kp_resolve(const KpEnv *env,KpShell *plan){
+ const char *path=env->vars[0].value;
+ for(unsigned i=0;i<plan->count;i++){
+  char *s=plan->command[i];
+  unsigned n=0,len=0;
+  while(s[len])len++;
+  while(s[n]&&s[n]!=' '&&s[n]!='.')n++;
+  if(s[n]=='.')continue;
+  char saved=s[n];s[n]=0;
+  int tool=path[0]=='T'&&(equal(s,"ECHO")||equal(s,"CAT")||equal(s,"UPPER")||equal(s,"WC"));
+  s[n]=saved;
+  if(!tool&&equal(path,"TOOLS"))return -2;
+  unsigned add=tool?12:4,pos=tool?0:n;
+  if(len+add>126)return -7;
+  for(unsigned j=len+1;j>pos;j--)s[j-1+add]=s[j-1];
+  const char *text=tool?"KTOOL32.EXE ":".EXE";
+  for(unsigned j=0;j<add;j++)s[pos+j]=text[j];
+  if(tool)for(unsigned j=0;j<n;j++)s[add+j]+=32;
+ }
+ return 0;
 }

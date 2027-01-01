@@ -28,4 +28,8 @@ After g use r for GRCG tile/RMW and e for masked EGC CPU operations.
 r checks tile reads. e shifts a word between VRAM locations.
 INT 67h maps four EMS pages at C000h. 47/48 save and restore. 5000/5001 map lists.
 XMS supports resize, virtual A20, HMA and 4 KiB UMB units at D000h.
-The 8 MiB per-VM quota is shared by both services (eight handles).
+EMS and XMS share eight handles and up to 8 MiB.
+Work DOSCFG.TXT example: KVTERM.COM 2 4 3
+Priority 0 low/1 normal/2 high, MiB 1-8, mode 0-3 (80x25/80x20/40x25/40x20).
+KSH32: echo KVTERM.COM 2 4 3 >>DOSCFG.TXT
+Last valid line wins. Keep file below 1024 bytes.

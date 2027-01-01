@@ -25,6 +25,7 @@ typedef struct {
     K98Text text;
     k32 text_hash,text_content_hash;
     k16 text_valid;
+    k8 quota_mib,initial_mode,initial_priority;
 } K386Runtime;
 extern K386Runtime runtime[2];
 typedef struct {k32 number,ax,bx,cx,dx,ds,es,cs,ip;} K386Call;
