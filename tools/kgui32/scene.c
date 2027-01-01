@@ -396,6 +396,10 @@ int scene_event(Scene *s,const GuiEvent *e){
   if(s->active==0&&s->help==LAUNCHER_GUIDE&&(e->key=='g'||e->key=='G')){
    launcher_page(s,LAUNCHER_GALLERY);return ACT_NONE;
   }
+  if(e->key==9&&s->active>=2&&s->task[s->active-2].shell&&!s->task[s->active-2].command&&
+     !(e->buttons&(KG_MOD_SHIFT|KG_MOD_CTRL|KG_MOD_ALT))){
+   s->slot=s->active-2;s->key=9;return ACT_KEY;
+  }
   if(e->key==9){
    int id=(s->active+1)%(s->slots+2);
    while(id>=2&&id!=s->active&&(!s->window[id].open||(s->window[id].hidden&OTHER_SPACE)))id=(id+1)%(s->slots+2);

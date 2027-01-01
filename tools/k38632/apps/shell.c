@@ -216,11 +216,55 @@ static int execute(const char *line){
  }
  return release(&p,e<0?e:0);
 }
+static KpHistory history;
+static K32Revision env_revision;
+static int env_error;
+#define ENV_FILE "KSHENV.TXT"
+static int environment(int save){
+ static char data[2048];
+ unsigned size=0;
+ if(save){
+  if(env_error)return env_error;
+  for(unsigned i=0;i<KP_VARS;i++)if(env.vars[i].name[0]){
+   int n=k32_snprintf(data+size,sizeof data-size,"%s=%s\r\n",env.vars[i].name,env.vars[i].value);
+   if(n<0||(unsigned)n>=sizeof data-size)return -7;
+   size+=(unsigned)n;
+  }
+  int e=k32_io_save(ENV_FILE,data,size,&env_revision);
+  if(e<0)return e;
+ }else{
+  int h=k32_io_open(ENV_FILE,0,&size);
+  if(h==-2)return 0;
+  if(h<0)return h;
+  int got=size<sizeof data?k32_io_read(h,data,size):-7;
+  int closed=k32_io_close(h);
+  if(got<0)return got;
+  if(closed||size!=(unsigned)got)return -5;
+ }
+ unsigned hash=2166136261u;
+ for(unsigned i=0;i<size;i++)hash=(hash^(unsigned char)data[i])*16777619u;
+ env_revision=(K32Revision){1,size,hash};
+ if(save)return 0;
+ /* Treat saved variables as data only. Reject the whole file on error. */
+ KpEnv loaded={0};kp_set(&loaded,"PATH=TOOLS;APPS");
+ data[size]=0;
+ for(unsigned at=0;at<size;){
+  unsigned start=at;
+  while(at<size&&data[at]!='\n'&&data[at]!='\r'){
+   if(data[at]<32||data[at]>126)return -22;
+   at++;
+  }
+  data[at++]=0;
+  if(data[start]&&kp_set(&loaded,data+start))return -22;
+ }
+ env=loaded;return 0;
+}
 static int builtin(const char *,const char *);
 static int dispatch(const char *line,int script);
-static int script_file(const char *name){
+static int script_file(const char *name,int optional){
  unsigned size;
  int h=k32_io_open(name,0,&size);
+ if(optional&&h==-2)return 0;
  if(h<0)return h;
  static char data[4097];
  int e=size>=sizeof data?-7:0;
@@ -256,6 +300,12 @@ static int dispatch(const char *line,int script){
  int e=kp_expand(&env,line,expanded);if(e)return e;
  line=expanded;
  while(*line==' ')line++;
+ if(!k32_strcmp(line,"saveenv"))return environment(1);
+ if(!k32_strcmp(line,"history")){
+  for(unsigned i=history.count;i;i--)
+   k32_printf("%s\r\n",history.lines[(history.next+KP_HISTORY-i)%KP_HISTORY]);
+  return 0;
+ }
  if(builtin(line,"set")||builtin(line,"path")){
   int path=*line=='p';
   line+=path?4:3;
@@ -272,7 +322,7 @@ static int dispatch(const char *line,int script){
  }
  if(builtin(line,"batch")){
   line+=5;while(*line==' ')line++;
-  return script||!*line?-22:script_file(line);
+  return script||!*line?-22:script_file(line,0);
  }
  return execute(line);
 }
@@ -422,19 +472,25 @@ static void close_jobs(void){
 /* Wake periodically only when a background job needs a turn. Check an
  * inherited stdin first, just as k32_getchar does on the idle path. */
 static int read_key(unsigned used){
- while(shell_stats[12]){
+ for(;;){
   unsigned char byte;
   int n=k32_pipe_read(0,&byte,1);
   if(n==1)return byte;
   if(n==-38){
    int key=k32_poll_key();
+   if(key==0x3a00||key==0x3d00)return key;
    if(key>=0&&(key&255))return key&255;
+   if(!shell_stats[12]){
+    if(key<0&&key!=-11)return key;
+    int e=k32_wait(K32_WAIT_KEY,0);if(e<0)return e;
+    continue;
+   }
    if(key<0&&key!=-11)return key;
   }else if(n!=-11)return n<0?n:-1;
   k32_wait(K32_WAIT_TIME|K32_WAIT_KEY,16);
   refresh_jobs(!used);
  }
- return k32_getchar();
+
 }
 static int batch(int argc,char **argv,char line[128]){
  unsigned used=0;
@@ -455,25 +511,56 @@ int main(int argc,char **argv){
  k32_printf("KSH32: protected processes, up to four pipes, Work <input >output\r\n");
  char line[128];
  if(argc>1&&!k32_strcmp(argv[1],"/C"))return batch(argc,argv,line);
+ shell_stats[1]=0;
+ if(argc<2||k32_strcmp(argv[1],"/D")){
+  env_error=environment(0);
+  if(env_error)k32_printf("KSHENV.TXT error %d\r\n",env_error);
+  else{
+   int e=script_file("KSHINIT.TXT",1);
+   if(e)k32_printf("KSHINIT.TXT error %d\r\n",e);
+  }
+ }else env_error=-13;
+ shell_stats[1]=1;
  for(;;){
   refresh_jobs(0);
   /* Completions while typing or running another command wait until the
    * next prompt so they cannot corrupt the current input line. */
   for(unsigned i=0;i<capacity;i++)if(jobs[i].pending)report_job(jobs+i);
   k32_printf("K32> ");
-  unsigned used=0;shell_stats[10]=0;
+  unsigned used=0,cycle=0;
+  char prefix[128];history.depth=0;shell_stats[10]=0;
   for(;;){
    int c=read_key(used);
    if(c<0){close_jobs();return 1;}
    shell_stats[9]++;shell_stats[11]=(unsigned)c;
+   if(c!=9)cycle=0;
+   line[used]=0;
+   if(c==9||c==0x3a00||c==0x3d00){
+    const char *replacement;
+    if(c==9){
+     if(!cycle)k32_memcpy(prefix,line,used+1);
+     replacement=kp_completion(prefix,cycle++);
+     if(cycle>1&&replacement==kp_completion(prefix,0))cycle=1;
+    }else replacement=kp_recall(&history,line,c==0x3a00);
+    if(replacement){
+     unsigned n=k32_strlen(replacement),common=0;
+     while(common<n&&common<used&&line[common]==replacement[common])common++;
+     while(used>common){k32_write("\b \b",3);used--;}
+     k32_memcpy(line,replacement,n+1);
+     if(n>common)k32_write(line+common,n-common);
+     used=n;shell_stats[10]=n;
+    }
+    continue;
+   }
    if(c==3){used=0;line[0]=0;k32_write("^C\r\n",4);break;}
    if(c=='\r'||c=='\n'){line[used]=0;k32_write("\r\n",2);break;}
-   if(c==8){if(used){used--;k32_write("\b \b",3);}continue;}
+   if(c==8){if(used){used--;shell_stats[10]=used;k32_write("\b \b",3);}continue;}
    if(c>=32&&c<127&&used<126){
     line[used++]=(char)c;shell_stats[10]=used;k32_putchar((unsigned)c);
    }
   }
   if(!used)continue;
+  kp_remember(&history,line);
   if(!k32_strcmp(line,"exit")){close_jobs();return 0;}
   if(builtin(line,"bg")||builtin(line,"service start")){
    unsigned service=line[0]=='s';
@@ -488,7 +575,7 @@ int main(int argc,char **argv){
   if(builtin(line,"wait")){select_job(line+4,0,0);continue;}
   if(builtin(line,"cancel")){select_job(line+6,1,0);continue;}
   if(!k32_strcmp(line,"status")){k32_printf("KSH32 status %d\r\n",(int)shell_stats[7]);continue;}
-  if(!k32_strcmp(line,"help")){k32_printf("echo text | upper >>OUT.TXT   cat <IN.TXT | wc\r\nset NAME=value, %%NAME%%, path TOOLS;APPS, batch FILE.TXT\r\nbg COMMAND [| COMMAND] [<IN.TXT] [>OUT.TXT]\r\nservice start COMMAND, service list, service stop TOKEN\r\njobs, fg TOKEN, wait TOKEN, cancel TOKEN, status, exit\r\nCtrl+C cancels foreground\r\n");continue;}
+  if(!k32_strcmp(line,"help")){k32_printf("Up/Down history, Tab complete, saveenv, KSHINIT.TXT\r\n");k32_printf("echo text | upper >>OUT.TXT   cat <IN.TXT | wc\r\nset NAME=value, %%NAME%%, path TOOLS;APPS, batch FILE.TXT\r\nbg COMMAND [| COMMAND] [<IN.TXT] [>OUT.TXT]\r\nservice start COMMAND, service list, service stop TOKEN\r\njobs, fg TOKEN, wait TOKEN, cancel TOKEN, status, exit\r\nCtrl+C cancels foreground\r\n");continue;}
   int e=run_line(line);if(e)k32_printf("KSH32 error %d; output original retained\r\n",e);
  }
 }

@@ -180,3 +180,42 @@ int kp_resolve(const KpEnv *env,KpShell *plan){
  }
  return 0;
 }
+
+static void copy_line(char *to,const char *from){
+ unsigned n=0;
+ while(n<126&&from[n]){to[n]=from[n];n++;}
+ to[n]=0;
+}
+void kp_remember(KpHistory *h,const char *line){
+ h->depth=0;
+ if(!*line||(h->count&&equal(line,h->lines[(h->next+KP_HISTORY-1)%KP_HISTORY])))return;
+ copy_line(h->lines[h->next],line);
+ h->next=(h->next+1)%KP_HISTORY;
+ if(h->count<KP_HISTORY)h->count++;
+}
+const char *kp_recall(KpHistory *h,const char *line,int older){
+ if(older){
+  if(h->depth==h->count)return 0;
+  if(!h->depth)copy_line(h->draft,line);
+  h->depth++;
+ }else{
+  if(!h->depth)return 0;
+  h->depth--;
+ }
+ return h->depth?h->lines[(h->next+KP_HISTORY-h->depth)%KP_HISTORY]:h->draft;
+}
+/* Repeated Tab cycles through commands matching the original prefix. */
+const char *kp_completion(const char *prefix,unsigned index){
+ static const char *const names[]={"batch ","bg ","cancel ","cat ","echo ","exit","fg ","help","history",
+  "jobs","path ","saveenv","service list","service start ","service stop ","set ","status","upper ","wait ","wc ","KTOOL32.EXE "};
+ const char *first=0;
+ for(unsigned i=0;i<sizeof names/sizeof *names;i++){
+  unsigned n=0;
+  while(prefix[n]&&upper((unsigned char)prefix[n])==upper((unsigned char)names[i][n]))n++;
+  if(!prefix[n]){
+   if(!first)first=names[i];
+   if(!index--)return names[i];
+  }
+ }
+ return first;
+}

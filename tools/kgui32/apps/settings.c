@@ -6,6 +6,7 @@
 #include "../../k38632/sdk/fs.h"
 #include "../../k38632/sdk/libc.h"
 #include "ui-settings.h"
+#include "dos-settings.h"
 
 enum {S_XMS=510,S_EMS,S_LESS,S_MORE,S_BUFFERS,S_FD98,S_CONFIG,S_AUTO,S_RELOAD,S_CLOSE,S_OK,S_CANCEL,S_PREFS,S_LANG,S_THEME,S_IME,S_APPLY,S_BACK,S_SIZE,S_OPTIONS,S_WALL,S_KEYS,S_SPEED,S_DATE,S_TIME,S_START,S_OPTIONS_BACK,S_SOLID,S_GRID,S_BMP,S_TOP,S_TALL};
 typedef struct {u32 magic,version,frames,saved,error,xms,ems,files,buffers,fd98,dirty,ready,control;} SettingsStats;
@@ -153,15 +154,112 @@ static void preference_command(unsigned cmd){
  }
  if(cmd==S_BACK){page=0;controls.focus=S_PREFS;status="Changes take effect after reboot";}
 }
+enum {D_OPEN=550,D_PREV,D_NEXT,D_ADD,D_BACK,D_ROW,D_ROW2,D_ROW3,D_NAME,D_CPU,D_RAM,D_MODE,D_SAVE,D_RESET,D_CANCEL};
+#define DOS_FILE "DOSCFG.TXT"
+static DosList programs;
+static unsigned char config[DOS_LIMIT],output[DOS_LIMIT];
+static unsigned first,adding;
+static K32Revision revision;
+static K386Profile profile;
+static char program[13],labels[3][48],memory[24];
+static int config_error;
+static const char *message;
+
+static void dos_list(void){
+ page=3;first=0;controls.focus=D_ROW;
+ config_error=k32_io_revision(DOS_FILE,0,&revision);
+ if(!config_error&&revision.length>DOS_LIMIT)config_error=-27;
+ if(!config_error&&revision.exists){
+  K32Revision read;
+  config_error=kg_state_read(DOS_FILE,config,revision.length,&read);
+  if(!config_error&&(!read.exists||read.hash!=revision.hash))config_error=-116;
+ }
+ programs.count=0;
+ if(!config_error){
+  dos_records(config,revision.length,&programs,0,0,profile);
+  dos_add(&programs,"KVTERM.COM");dos_add(&programs,"KSH.EXE");dos_add(&programs,"COUNTER.EXE");
+ }
+ message=config_error?KU("Cannot read DOSCFG.TXT"):KU("Live memory usage in Tasks (KiB)");
+}
+static void dos_select(const char *name){
+ unsigned n=0;
+ while(name[n]){program[n]=name[n];n++;}
+ program[n]=0;
+ profile=profile_read(config,revision.length,program);
+ if(!profile.active)profile=(K386Profile){0,1,8,0};
+}
+static void dos_command(unsigned cmd){
+ if(cmd==D_BACK){page=0;controls.focus=D_OPEN;return;}
+ if(cmd==D_CANCEL){page=3;controls.focus=D_ROW;message=KU("Live memory usage in Tasks (KiB)");return;}
+ if(config_error)return;
+ if(cmd==D_PREV&&first>=3)first-=3;
+ if(cmd==D_NEXT&&first+3<programs.count)first+=3;
+ if(cmd==D_ADD||(cmd>=D_ROW&&cmd<=D_ROW3&&first+cmd-D_ROW<programs.count)){
+  adding=cmd==D_ADD;page=4;
+  dos_select(adding?"":programs.names[first+cmd-D_ROW]);
+  controls.focus=adding?D_NAME:D_CPU;
+  message=KU("Changes apply on next launch");
+ }
+ if(cmd==D_CPU)profile.priority=(profile.priority+1)%3;
+ if(cmd==D_RAM)profile.mib=profile.mib%8+1;
+ if(cmd==D_MODE)profile.mode=(profile.mode+1)%4;
+ if((cmd==D_SAVE||cmd==D_RESET)&&dos_name(program)){
+  K386Profile value=profile;value.active=cmd==D_SAVE;
+  int n=dos_records(config,revision.length,0,output,program,value);
+  int e=n<0?n:k32_io_save(DOS_FILE,output,(unsigned)n,&revision);
+  kg_notify(e<0?KG_NOTICE_SAVE_FAILED:KG_NOTICE_SAVED);
+  if(e>=0){dos_list();if(!config_error)message=KU("Saved for next launch");}
+  else message=e==-27?KU("DOSCFG.TXT limit: 1023 bytes"):e==-116?KU("File changed. Reopen DOS settings"):KU("Save failed. Original kept");
+ }
+}
+static void dos_key(unsigned c){
+ unsigned n=k32_strlen(program);
+ if(c>='a'&&c<='z')c-=32;
+ if(c==8&&n)program[n-1]=0;
+ else if(n<12&&((c>='A'&&c<='Z')||(c>='0'&&c<='9')||c=='_'||c=='-'||c=='.')){
+  program[n]=(char)c;program[n+1]=0;
+ }else return;
+ dos_select(program);
+}
+static void draw_dos(unsigned w){
+ int half=(w-20)/2,third=(w-24)/3;
+ const char *const modes[]={"80 x 25","80 x 20","40 x 25","40 x 20"};
+ kw_label(8,4,message,(w-16)/8,DESKTOP_COLOR_INK);
+ if(page==3){
+  for(unsigned i=0;i<3&&first+i<programs.count;i++){
+   const char *name=programs.names[first+i];
+   K386Profile p=profile_read(config,revision.length,name);
+   if(p.active)k32_snprintf(labels[i],48,"%s   CPU %u   %u MiB   %s",name,p.priority,p.mib,modes[p.mode]);
+   else k32_snprintf(labels[i],48,"%s   -",name);
+   button(8,30+40*i,w-16,D_ROW+i,labels[i],0,0);
+  }
+  int q=(w-28)/4;
+  button(8,150,q,D_PREV,"<",!first,0);
+  button(12+q,150,q,D_NEXT,">",first+3>=programs.count,0);
+  button(16+q*2,150,q,D_ADD,"New DOS",config_error,1);
+  button(20+q*3,150,q,D_BACK,"Back",0,0);
+ }else{
+  button(8,30,w-16,D_NAME,*program?program:KU("Type NAME.EXE or NAME.COM"),!adding,0);
+  button(8,70,half,D_CPU,profile.priority==0?"CPU Low":profile.priority==1?"CPU Normal":"CPU High",0,0);
+  k32_snprintf(memory,sizeof memory,"EMS+XMS %u MiB",profile.mib);
+  button(12+half,70,half,D_RAM,memory,0,0);
+  button(8,110,w-16,D_MODE,modes[profile.mode],0,0);
+  button(8,150,third,D_SAVE,"Save",!dos_name(program),1);
+  button(12+third,150,third,D_RESET,"Reset",!profile.active,0);
+  button(16+2*third,150,third,D_CANCEL,"Cancel",0,0);
+ }
+}
 static int draw(void){
  unsigned w=kg_width(),h=kg_height(),dirty=modified();
  char label[32];
  kw_reset(&controls);
  kg_begin();kg_rect(0,0,w,h,DESKTOP_COLOR_SURFACE);
- if(page==2)draw_options(w);
+ if(page>=3)draw_dos(w);
+ else if(page==2)draw_options(w);
  else if(page)draw_preferences(w);
  else {
- kg_label(8,8,"Boot settings / A:",0x20344a);
+ if(w>=450)kg_label(8,8,"Boot settings / A:",0x20344a);
+ kw_add(&controls,(KwRect){(int)w-288,0,104,28},D_OPEN,KU("DOS apps"),KW_SECONDARY,0);
  unsigned half=(w-26)/2;
  button(8,30,half,S_XMS,next.xms?"XMS on":"XMS off",boot[0].error,0);
  button(18+half,30,half,S_EMS,next.ems?"EMS on":"EMS off",boot[0].error||!next.xms,0);
@@ -233,10 +331,15 @@ int main(void){
      if(confirm==S_RELOAD)reload();
      if(confirm==S_CLOSE)closed=1;
     }
+   }else if(page>=3){
+    if(e.type==KG_KEY&&e.key==27)cmd=page==3?D_BACK:D_CANCEL;
+    if(page==4&&adding&&controls.focus==D_NAME&&e.type==KG_KEY)dos_key(e.key);
+    if(cmd)dos_command(cmd);
    }else if(page){
     if(e.type==KG_KEY&&e.key==27)cmd=page==2?S_OPTIONS_BACK:S_BACK;
     if(cmd)preference_command(cmd);
    }else{
+    if(cmd==D_OPEN)dos_list();
     if(cmd==S_PREFS||(e.type==KG_KEY&&(e.key=='p'||e.key=='P'))){
      page=1;controls.focus=S_LANG;status="Choose display, input, and language";
     }

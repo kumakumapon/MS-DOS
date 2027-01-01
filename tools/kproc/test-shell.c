@@ -53,6 +53,18 @@ static void spools(void){
  for(unsigned i=0;i<=KP_SPOOL_PAGES;i++)assert(!spool.next[i]);
 }
 int main(void){
+ KpHistory history={0};
+ assert(!kp_recall(&history,"",1));
+ for(int i=0;i<20;i++){
+  char text[32];snprintf(text,sizeof text,"echo %d",i);
+  kp_remember(&history,text);kp_remember(&history,text);
+ }
+ assert(history.count==16&&!strcmp(kp_recall(&history,"draft",1),"echo 19"));
+ assert(!strcmp(kp_recall(&history,"",0),"draft")&&!kp_recall(&history,"",0));
+ for(int i=0;i<16;i++)assert(kp_recall(&history,"",1));
+ assert(!kp_recall(&history,"",1));
+ assert(!strcmp(kp_completion("EC",0),"echo ")&&!kp_completion("xyz",0));
+ assert(!strcmp(kp_completion("h",1),"history"));
  KpEnv env={0};KpShell cmd;char expanded[128];
  assert(!kp_set(&env,"PATH=tools;apps")&&!kp_set(&env,"word=Hello"));
  assert(!kp_expand(&env,"echo %WORD% %% | upper >>OUT.TXT",expanded));

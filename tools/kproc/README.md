@@ -138,6 +138,20 @@ published state. Applications receive opaque tokens.
 ## KSH32
 
 Choose **F2 → 32-bit shell** to start `KSH32.EXE` in a GUI terminal, or use `/C "command"` for one batch command.
+Up and Down recall the last 16 distinct consecutive input lines, restoring
+the unfinished draft past the newest entry. `history` prints this session's
+ring. Tab cycles matching command names at the prompt. Ctrl+Tab still
+focuses the terminal controls and Alt+Tab switches windows.
+
+`saveenv` explicitly writes PATH and variables as plain ASCII assignments
+to Work/KSHENV.TXT. Do not store secrets there. Interactive startup loads
+the complete file as data first, then runs the optional Work/KSHINIT.TXT
+as a batch. Only use a startup script from a trusted Work volume. The script
+can override saved values and stops at the first failed command.
+`KSH32.EXE /D` skips both files and disables saving in that session.
+`/C` skips startup files. A stale save reports an error so another shell's
+changes are kept. Close and reopen the shell to reload.
+
 The session starts with `path TOOLS;APPS`. TOOLS resolves `echo`, `cat`,
 `upper` and `wc` to KTOOL32 subcommands. APPS appends `.EXE` to other bare
 commands. Select just `path TOOLS` or `path APPS` to restrict shorthand.

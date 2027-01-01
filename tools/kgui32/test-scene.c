@@ -143,6 +143,9 @@ static void sessions(int width,int height){
  e.key='t';assert(scene_event(&s,&e)==ACT_KEY);e.key=12;assert(scene_event(&s,&e)==ACT_RUN);
  e.key=16;assert(scene_event(&s,&e)==ACT_PAUSE);e.key=18;assert(scene_event(&s,&e)==ACT_RESUME);
  e.key=5;assert(scene_event(&s,&e)==ACT_END);
+ s.task[0].shell=1;e.key=9;e.buttons=0;
+ assert(scene_event(&s,&e)==ACT_KEY&&s.key==9&&s.slot==0);
+ s.task[0].shell=0;
  e.key=9;e.buttons=KG_MOD_CTRL;assert(scene_event(&s,&e)==ACT_NONE&&s.terminal_focus==1);
  e.buttons=KG_MOD_SHIFT;assert(scene_event(&s,&e)==ACT_NONE&&s.terminal_focus==9);
  e.key=13;e.buttons=0;assert(scene_event(&s,&e)==ACT_SCROLL&&s.task[0].scroll_y==4&&!s.terminal_focus);
