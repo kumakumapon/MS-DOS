@@ -181,6 +181,10 @@ grcg:
     mov ax,WORD PTR es:[0]
     cmp ax,0xffff
     jne fault
+    xor bx,bx
+    mov dh,BYTE PTR es:[bx+1]
+    cmp dh,0xff
+    jne fault
     mov al,0xc0
     out 0x7c,al
     xor al,al
@@ -240,6 +244,14 @@ egc:
     cmp di,4
     jne fault
     mov dx,0x4ac
+    mov ax,0xc0
+    out dx,ax
+    mov dx,0x4ae
+    mov ax,7
+    out dx,ax
+    xor si,si
+    es movsw
+    mov dx,0x4ac
     xor ax,ax
     out dx,ax
     mov dx,0x4ae
@@ -253,7 +265,16 @@ egc:
     out 0x6a,al
     mov al,6
     out 0x6a,al
+    mov bx,OFFSET line_ucw
+    mov cx,0xf000
+    mov ax,0x4500
+    int 0x18
+    jc fault
     jmp wait
+line_ucw:
+    .byte 7,0,0,0,0,0,0,0
+    .word 56,0,8,line_bits
+line_bits: .byte 0xff
 textmode:
     mov dx,0xa2
     mov al,12

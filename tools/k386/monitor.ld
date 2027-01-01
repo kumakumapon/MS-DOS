@@ -11,8 +11,8 @@ SECTIONS {
  __bss_end = .;
  __mz_cs = 0;
  __mz_ss = 0;
- __mz_sp = 0xeff0;
- __mz_memory_bytes = 0x11000;
- ASSERT(__bss_end < 0xe000, "K386 reserves 8 KiB protected and 4 KiB real-mode stacks")
+ __mz_sp = 0xf7f0;
+ __mz_memory_bytes = 0x11800;
+ ASSERT(__bss_end < 0xe800, "K386 reserves 8 KiB protected and 4 KiB real-mode stacks")
  /DISCARD/ : { *(.eh_frame) *(.comment) *(.note*) }
 }

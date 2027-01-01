@@ -45,7 +45,7 @@ static void step(unsigned id){
     }
     k32 start=k386_clock_ticks();
     if(!s->request)pm_run();
-    for(unsigned i=0;i<16;i++)if(mem_get(ds_segment,0xe000+i)!=0xa5||mem_get(ds_segment,0xf000+i)!=0xa5){v->state=K386_FAULTED;v->fault=0x8002;}
+    for(unsigned i=0;i<16;i++)if(mem_get(ds_segment,0xe800+i)!=0xa5||mem_get(ds_segment,0xf800+i)!=0xa5){v->state=K386_FAULTED;v->fault=0x8002;}
     backing_a20(0);if(s->request)k386_broker(id);
     resource_charge(id,(k386_clock_ticks()-start)&0xffffff);
     if(v->state==K386_FAULTED)event(id,K386_EVENT_FAULT,K386_REASON_FAULT);
@@ -158,10 +158,10 @@ void api_dispatch(void) {
 }
 int monitor_init(void) {
     __asm__ volatile("movw %%ds,%0":"=r"(ds_segment));monitor_base=(k32)ds_segment*16;
-    for(unsigned i=0;i<16;i++){mem_put(ds_segment,0xe000+i,0xa5);mem_put(ds_segment,0xf000+i,0xa5);}
+    for(unsigned i=0;i<16;i++){mem_put(ds_segment,0xe800+i,0xa5);mem_put(ds_segment,0xf800+i,0xa5);}
     unsigned service=0x6200,psp;
     __asm__ volatile("int $0x21":"+a"(service),"=b"(psp)::"cc","memory");owner_psp=psp;
-    if(monitor_base+0x11000>=0x80000)return 0;
+    if(monitor_base+0x11800>=0x80000)return 0;
     unsigned a=0x3400,b; k16 seg;
     __asm__ volatile("pushw %%es; int $0x21; movw %%es,%1; popw %%es":"+a"(a),"=c"(seg),"=b"(b)::"cc","memory");
     indos_segment=seg;indos_offset=b;

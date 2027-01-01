@@ -33,6 +33,7 @@ static int drop(unsigned id,KXBlock *b){
         if(b->reserved&EMS){
             k16 *slots=xmem_frame(id);
             unsigned first=b->reserved&PAGE_MASK;
+            if(slots[5]==first)for(unsigned i=6;i<22;i++)slots[i]=0;
             /* Invalidate this handle's snapshot and scrub references in all
              * snapshots before a driver can recycle the physical pages. */
             k16 *saved=xmem_saved(id);
@@ -61,6 +62,8 @@ void xmem_release(unsigned id,k16 owner){
 int xmem_service(unsigned id,k16 owner,K386Frame *f,k8 *buffer){
     unsigned op=f->ebx&65535,error=0,count;
     KXBlock *b=find(id,owner,f->edx&65535);
+    unsigned segments=op==KX_SEGMENTS;
+    if(segments)op=KX_MULTI;
     /* The guest EMS entry tags size/free/move so tokens cannot be confused. */
     unsigned ems=(op>=KX_SAVE&&op<=KX_MULTI)||op==KX_MAP||op==0x100+KX_SIZE||
                  (op>=0x100+KX_FREE&&op<=0x100+KX_WRITE);
@@ -71,6 +74,34 @@ int xmem_service(unsigned id,k16 owner,K386Frame *f,k8 *buffer){
     f->eflags&=~1u;
     if(op==KX_QUERY){f->eax=0x389d;f->ebx=KX_VERSION;f->ecx=KX_QUOTA_KB;f->edx=KX_CHUNK;return 0;}
     unsigned region=op-KX_HMA;
+    k16 *tags=high+2;
+    unsigned pages=((f->edx&65535)+255)>>8,first=16;
+    if(op==KX_A20){
+        unsigned fn=f->ecx;
+        if(fn<3||fn>7)error=1;
+        else{if(fn!=7)high[18]=!(fn&1);f->ecx=!high[18];f->ebx=fn;}
+        goto done;
+    }
+    if(region==1){
+        unsigned run=0,best=0;
+        for(unsigned i=0;i<16;i++){
+            run=tags[i]?0:run+1;
+            if(run>best)best=run;
+            if(run==pages&&pages){first=i+1-pages;break;}
+        }
+        if(first==16){error=best?0xb0:0xb1;f->ecx=best*256;goto done;}
+        if(high[1])goto assign_umb;
+    }
+    if(region==3){
+        unsigned seg=f->edx&65535,start=(seg-0xd000)>>8;
+        if(start>=16||(seg&255)||tags[start]!=start+1){error=0xb2;goto done;}
+        unsigned other=0;
+        for(unsigned i=0;i<16;i++)if(tags[i]&&tags[i]!=start+1)other++;
+        if(other){
+            for(unsigned i=start;i<16&&tags[i]==start+1;i++)tags[i]=0;
+            goto done;
+        }
+    }
     if(region<2){
         if(high[region]){error=region?0xb1:0x91;goto done;}
         op=KX_EMS_ALLOC;f->ecx=64;
@@ -93,11 +124,19 @@ int xmem_service(unsigned id,k16 owner,K386Frame *f,k8 *buffer){
         }
     }
     else if(op==KX_RESIZE&&(!b||b->reserved))error=b?0xab:0xa2;
+    else if(op==KX_RESIZE&&f->ecx&&f->ecx<=b->bytes/1024){
+        if(f->ecx==b->bytes/1024||xmem_resize(b->handle,f->ecx))
+            b->bytes=b->initialized=f->ecx*1024;
+        else error=8;
+    }
     else if(op==KX_ALLOC||op==KX_EMS_ALLOC||op==KX_RESIZE){
         KXBlock *old=op==KX_RESIZE?b:0;
         if(k386_xmem.pending[id])b=find(id,owner,k386_xmem.pending[id]);
         else{
             unsigned kb=f->ecx,used=xmem_used(id,0,&count);
+            /* Growth may temporarily hold both blocks, but only the final
+             * size counts against the VM's logical allocation limit. */
+            if(old)used-=old->bytes/1024;
             if(!kb||kb>KX_QUOTA_KB||(op==KX_EMS_ALLOC&&(kb&15)))error=87;
             else if(used>KX_QUOTA_KB||kb>KX_QUOTA_KB-used||count==KX_BLOCKS||k386_xmem.serial==65535)error=8;
             else{
@@ -149,6 +188,11 @@ int xmem_service(unsigned id,k16 owner,K386Frame *f,k8 *buffer){
             if(n>4||off+4*n>65536||at+4*n>0xa0000||!xmem_guest(id,at,buffer,4*n,0))error=0x8b;
             /* Validate the entire list before changing any slot. */
             for(unsigned i=0;i<n&&!error;i++){
+                if(segments){
+                    unsigned seg=pairs[2*i+1];
+                    if(seg<0xc000||seg>=0xd000||(seg&1023)){error=0x8b;break;}
+                    pairs[2*i+1]=(seg-0xc000)>>10;
+                }
                 if(pairs[2*i+1]>=4)error=0x8b;
                 else if(pairs[2*i]!=65535&&pairs[2*i]>=b->bytes>>14)error=0x8a;
             }
@@ -196,6 +240,11 @@ int xmem_service(unsigned id,k16 owner,K386Frame *f,k8 *buffer){
             done+=chunk;
         }
     }else error=1;
+    if(region==1&&!error){
+assign_umb:
+        for(unsigned i=first;i<first+pages;i++)tags[i]=first+1;
+        f->esi=0xd000+first*256;f->ecx=pages*256;
+    }
 done:
     f->eax=error;if(error)f->eflags|=1;return 0;
 }

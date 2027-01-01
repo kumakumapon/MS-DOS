@@ -143,6 +143,32 @@ int kv_bios(KvVideo *v,unsigned *ax,unsigned cx,unsigned dx,const KvMemory *io){
  if(ah==0x13){if(dx&1||dx>=8192)return -22;v->meta.text_cursor=dx/2;v->gdc[0].cursor=dx/2;return KV_CURSOR_CHANGED;}
  if(ah==0x16){unsigned char data[1024];for(unsigned plane=0;plane<2;plane++){for(unsigned i=0;i<sizeof data;i+=2){data[i]=plane?(dx>>8)&255:dx&255;data[i+1]=0;}for(unsigned at=0;at<8192;at+=sizeof data)if(!io->write(io->context,0xa0000+plane*8192+at,data,sizeof data))return -5;}return KV_CHANGED;}
  if(ah==0x40||ah==0x41){v->meta.flags=(v->meta.flags&~KV_GRAPH)|(ah==0x40?KV_GRAPH:0);return KV_CHANGED|KV_MODE_CHANGED;}
+ if(ah==0x45){
+  /* INT 18h patterned horizontal line. Validate the UCW and pattern
+   * against the conventional guest segment before touching any plane. */
+  unsigned base=(dx>>16)*16,off=dx&65535,mode=cx>>8;
+  unsigned char u[16],pattern[80],row[80];
+  if(off>65520||base+off>0xa0000-16||!io->read(io->context,base+off,u,16))return -22;
+  unsigned x=u[8]+256u*u[9],y=u[10]+256u*u[11],n=u[12]+256u*u[13],pat=u[14]+256u*u[15];
+  unsigned bytes=(n+7)/8,select=(mode>>4)&3;
+  if(!n||x+n>640||y>=((mode&192)==192?400:200)||pat+bytes>65536||
+     base+pat+bytes>0xa0000||!io->read(io->context,base+pat,pattern,bytes))return -22;
+  if((mode&192)==64)y+=200;
+  for(unsigned plane=0;plane<3;plane++){
+   if(select!=3&&select!=plane)continue;
+   unsigned at=kv_page_plane(v,plane,0)+80*y;
+   if(!io->read(io->context,at,row,80))return -5;
+   unsigned op=select==3?(u[0]&(1u<<plane)?3:2):u[2]&3;
+   for(unsigned i=0;i<n;i++){
+    unsigned bit=pattern[i/8]&(128u>>(i&7)),mask=128u>>((x+i)&7);
+    unsigned char *p=row+(x+i)/8;
+    if(op==0){if(bit)*p|=mask;else *p&=~mask;}
+    else if(bit){if(op==1)*p^=mask;else if(op==2)*p&=~mask;else *p|=mask;}
+   }
+   if(!io->write(io->context,at,row,80))return -5;
+  }
+  return KV_CHANGED;
+ }
  if(ah==0x43){
   /* UCW at DS:BX. GBCPC[0..3] contains pairs 6/7, 4/5, 2/3, 0/1. */
   unsigned char pairs[4];

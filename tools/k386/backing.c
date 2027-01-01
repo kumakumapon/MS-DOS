@@ -61,6 +61,7 @@ int xmem_pin(k16 handle,k32 *address){
     *address=((k32)d<<16)|b;return 1;
 }
 int xmem_unpin(k16 handle){unsigned b=0,d=handle;return call(13,&b,&d,0)==1;}
+int xmem_resize(k16 handle,k16 kb){unsigned b=kb,d=handle;return call(15,&b,&d,0)==1;}
 int xmem_free(k16 handle){unsigned b=0,d=handle;return call(10,&b,&d,0)==1;}
 int xmem_read(k16 handle,k32 at,void *out,unsigned n){
     unsigned even=n&~1u;if(even&&!move(handle,at,0,local(out),even))return 0;

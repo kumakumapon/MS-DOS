@@ -17,6 +17,7 @@ void k386_video_broker(unsigned id){
  KvPacket p;int result=-22;
  if(store){p.operation=8;p.port=view->cr2;p.value=(unsigned)f;p.width=0;result=k386_video_call(id,&p);}
  else if(bios){p.operation=5;p.port=ax;p.value=f->edx&65535;
+  if((ax>>8)==0x45)p.value=(f->ds<<16)|(f->ebx&65535);
   if((ax>>8)==0x43)p.value=(f->ebx&65535)>65528?K386_RAM:(f->ds&65535)*16+(f->ebx&65535);
   p.width=f->ecx&65535;result=k386_video_call(id,&p);}
  else{

@@ -105,7 +105,11 @@ void kernel_map(void) {
     /* XMS high regions are private RAM, never the PC-98 device aperture. */
     for(k32 i=0;i<32;i++){
         k32 page=runtime[selected].process.ems[4+(i>>4)],index=i<16?0x100+i:0xc0+i;
-        writen(0x400000+pd+4096+index*4,page?(page+(i&15))*4096+7:index*4096+3,4);
+        k16 *mem=runtime[selected].process.ems;
+        if(i>=16&&!mem[6+i-16])page=0;
+        k32 entry=page?(page+(i&15))*4096+7:index*4096+3;
+        if(i<16&&mem[22])entry=physical+i*4096+7;
+        writen(0x400000+pd+4096+index*4,entry,4);
     }
     /* COMMAND probes the model byte at FFFF:000Eh. Expose the actual PC-98
        firmware read-only; never map host DOS RAM or writable device apertures. */
@@ -113,7 +117,7 @@ void kernel_map(void) {
     __asm__ volatile("movl %0,%%cr3"::"r"(page_directory[selected]):"memory");
 }
 void kernel_unmap(void) {
-    k32 pd=guest_tables[selected],first=monitor_base>>12,last=(monitor_base+0x10fff)>>12;
+    k32 pd=guest_tables[selected],first=monitor_base>>12,last=(monitor_base+0x117ff)>>12;
     for(k32 i=first;i<=last;i++)writen(0x400000+pd+4096+i*4,i*4096+3,4);
     __asm__ volatile("movl %0,%%cr3"::"r"(page_directory[selected]):"memory");
 }
@@ -170,7 +174,7 @@ static int service(K386Frame *f,k8 number) {
         if(ah==0){c=input();if(c<0){v->state=K386_WAITING;return 2;}f->eax=c;f->eflags&=~0x40u;return 0;}
         if(ah==2){f->eax&=~255u;return 0;}
         if(ah==3){s->head=s->count=0;v->keys=0;return 0;}
-        if(((ah>=0x0a&&ah<=0x0e)||(ah>=0x11&&ah<=0x13))||ah==0x16||(ah>=0x40&&ah<=0x43)){s->request=KV_BIOS_REQUEST;return 1;}
+        if(((ah>=0x0a&&ah<=0x0e)||(ah>=0x11&&ah<=0x13))||ah==0x16||ah==0x45||(ah>=0x40&&ah<=0x43)){s->request=KV_BIOS_REQUEST;return 1;}
         error(f,1);return 0;
     }
     if(number!=0x21){error(f,1);return 0;}

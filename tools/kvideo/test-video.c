@@ -26,6 +26,8 @@ static void charger(KvVideo *v,const KvMemory *io){
  assert(!kv_store(v,&p,&f,io)&&f.eax==0xaabbffff);
  ram[0][KV_PAGE_BASE]^=0x20;
  assert(!kv_store(v,&p,&f,io)&&f.eax==0xaabbffdf);
+ memcpy(code,"\x26\x8a\x77\x01",4);f.ebx=0;f.edx=0x12345678;p.port++;
+ assert(!kv_store(v,&p,&f,io)&&f.edx==0x1234ff78&&p.width==4);p.port--;
  ram[0][KV_PAGE_BASE]^=0x20;f.eax=0xaabb55aa;
  assert(f.edi==0xdeaf0004&&f.ecx==0xface0000&&f.eax==0xaabb55aa);
  assert(!kv_out(v,0x7c,0xc0,io));
@@ -129,6 +131,15 @@ static void charger(KvVideo *v,const KvMemory *io){
  ram[0][KV_PAGE_BASE]=0x50;ram[0][KV_PAGE_BASE+2]=0x13;
  assert(kv_store(v,&p,&f,io)==KV_CHANGED&&f.edi==4&&f.esi==2);
  assert(ram[0][KV_PAGE_BASE+2]==0x15);
+ v->egc[6]=0xcc;v->egc[7]=7;
+ ram[0][KV_PAGE_BASE+1]=0x0a;ram[0][KV_PAGE_BASE+2]=0xb0;
+ ram[0][KV_PAGE_BASE+3]=0x10;ram[0][KV_PAGE_BASE+4]=0x05;
+ f.esi=0;f.edi=2;
+ assert(kv_store(v,&p,&f,io)==KV_CHANGED);
+ assert(ram[0][KV_PAGE_BASE+3]==0x1a&&ram[0][KV_PAGE_BASE+4]==0xb5);
+ f.edi=32766;f.esi=0;p.port=0xafffe;before=writes;
+ assert(kv_store(v,&p,&f,io)<0&&writes==before);
+ p.port=0xa8002;
  f.esi=32767;f.edi=2;before=writes;
  assert(kv_store(v,&p,&f,io)<0&&writes==before);
  kv_reset(v);assert(!v->egc_enabled&&!v->egc_unlock&&!v->grcg&&v->egc[4]==65535);
@@ -171,6 +182,13 @@ int main(void){
  assert(kv_out(v,0xa4,1,io)&KV_MODE_CHANGED);assert(kv_page_plane(v,3,1)==0xc0000);assert(!kv_in(v,0xa4,0,&got,io)&&got==1);
  unsigned ax=0x0a03;assert(kv_bios(v,&ax,0,0,io)&KV_MODE_CHANGED);assert(v->meta.columns==40&&v->meta.rows==20);ax=0x0b00;assert(!kv_bios(v,&ax,0,0,io)&&(ax&255)==3);
  ax=0x1600;assert(kv_bios(v,&ax,0,0xe12a,io)==KV_CHANGED);for(unsigned i=0;i<4096;i++){assert(ram[0][0xa0000+i*2]==42&&ram[0][0xa2000+i*2]==0xe1);}ax=0x0d00;assert(kv_bios(v,&ax,0,0,io)&KV_CHANGED);ax=0x0c00;assert(kv_bios(v,&ax,0,0,io)&KV_CHANGED);assert(ram[0][0xa0000]==42);
+ ax=0x4500;
+ unsigned char line[]={7,0,0,0,0,0,0,0,7,0,1,0,3,0,16,0,0xe0};
+ memcpy(ram[0]+0x1200,line,sizeof line);
+ assert(kv_bios(v,&ax,0xf000,0x01200000,io)==KV_CHANGED);
+ unsigned row=kv_page_plane(v,0,0)+80;
+ assert((ram[0][row]&1)&&(ram[0][row+1]&192)==192);
+ assert(kv_bios(v,&ax,0xf000,0x0120fff1,io)<0);
  ax=0x4300;memcpy(ram[0]+0x1204,"\x67\x45\x23\x01",4);
  assert(kv_bios(v,&ax,0,0x1200,io)==KV_CHANGED);
  assert(v->digital[0]==4&&v->digital[3]==0x37);

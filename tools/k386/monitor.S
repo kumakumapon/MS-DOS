@@ -8,10 +8,10 @@ _start:
     mov ax,cs
     mov ds,ax
     mov ss,ax
-    mov esp,0xeff0
+    mov esp,0xf7f0
     sti
     /* MZ entry ES is the PSP. The allocation includes PSP + monitor segment. */
-    mov bx,0x1110
+    mov bx,0x1190
     mov ah,0x4a
     int 0x21
     jc unavailable
@@ -46,7 +46,7 @@ _start:
     mov dx,OFFSET pass_text
     mov ah,9
     int 0x21
-    mov dx,0x1110
+    mov dx,0x1190
     mov ax,0x3100
     int 0x21
 already:
@@ -137,7 +137,7 @@ dispatch_common:
     mov ss,ax
     mov ds,ax
     mov es,ax
-    mov esp,0xeff0
+    mov esp,0xf7f0
     sti
     cmp WORD PTR extended_call,0
     je dispatch_legacy_call
@@ -227,13 +227,13 @@ high_start:
     mov ax,16
     mov ds,ax
     mov ss,ax
-    mov esp,0x10ff0
+    mov esp,0x117f0
     mov es,ax
     add DWORD PTR gdtr+2,0x400000
     add DWORD PTR idtr+2,0x400000
     lgdt gdtr
     lidt idtr
-    mov DWORD PTR tss+4,0x10ff0
+    mov DWORD PTR tss+4,0x117f0
     mov WORD PTR tss+8,16
     mov WORD PTR tss+102,104
     mov BYTE PTR gdt+53,0x89
@@ -351,7 +351,7 @@ exception:
     iretd
 leave_pm:
     cli
-    mov esp,0x10ff0
+    mov esp,0x117f0
     call kernel_finish
     call kernel_unmap /* Restore the low transition identity mapping. */
     mov al,BYTE PTR old_mask
@@ -410,8 +410,8 @@ gdt:
     .quad 0
     .word 0xffff,0
     .byte 0,0x9a,0x40,0
-    /* High data/stack selector spans 68 KiB, including ESP above 64 KiB. */
-    .word 0x0fff,0
+    /* High data/stack selector spans 70 KiB, including ESP above 64 KiB. */
+    .word 0x17ff,0
     .byte 0,0x92,0x41,0
     .word 0xffff,0
     .byte 0,0x92,0xcf,0

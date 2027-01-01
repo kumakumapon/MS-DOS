@@ -201,9 +201,9 @@ an MZ data-segment relocation and a 12 KiB stack reservation. Both near-address
 segments are limited to 64 KiB. The monitor's own stack space is separately asserted.
 
 K386.EXE keeps code, data and its real-mode stack below 64 KiB. The high
-data/stack descriptor includes the protected stack at F000h..10FFFh.
-The 68 KiB module and 24 KiB table allocation use the same total conventional
-RAM as before. Each guest retains its own directory. The two low tables
+data/stack descriptor includes the protected stack at F800h..117FFh.
+The 70 KiB module and 24 KiB table allocation use 94 KiB of conventional
+RAM before the PSP. Each guest retains its own directory. The two low tables
 are rewritten on entry and the supervisor-only high alias table is shared.
 DOS allocates a separate PSP
 before that module; resize and TSR paragraph counts include that PSP. Broker
