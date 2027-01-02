@@ -176,6 +176,10 @@ refresh, every timer and pointer button, the task tree and shutdown use
 the full directory. Enter in launcher search relies on the launcher's
 own full refresh before it chooses a free slot.
 
+With eight or more slots the switcher builds one thumbnail per paint,
+starting with the selection. Missing cards retain their labels until the
+next paints and cannot reuse an image from an older generation.
+
 For each damaged band, composition starts at the highest opaque root
 that covers the entire band. Partial coverage and shadows still use the
 normal fragment path. Free RAM suppresses optional raster allocation for
