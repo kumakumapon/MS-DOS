@@ -7,6 +7,8 @@ static void sample_memory(int timer){
  }
  if(next.free_kib<1024&&desktop_status.free_kib>=1024&&desktop_status.free_kib!=~0u&&!exit_pending)reclaim();
  trim_canvases(next.free_kib,next.largest_kib,timer);
+ if(next.free_kib!=~0u&&gui_state.fragment_kib>gui_state.peak_gap)gui_state.peak_gap=gui_state.fragment_kib;
+ gui_state.uptime_magic=0x3155474b;
  int block=k32_call(GUI_CAPACITY,7,0);
  unsigned dos=block<0?~0u:(unsigned)block,empty=0;
  for(int i=0;i<scene.slots;i++)empty+=!views[i].state&&!clients[i].token&&!scene.window[i+2].open;
@@ -31,7 +33,12 @@ static void memory_number(int x,int y,unsigned value){
  if(value==~0u)text(x,y,"--",ink());else number(x,y,value,ink());
 }
 static void draw_memory(void){
- if(scene.timeline)text(328,304,"20 samples  ->  now",ink());
+ if(scene.timeline){
+  unsigned id=shell_item(&scene,scene.shell_selected);
+  unsigned need=id<(unsigned)scene.slots&&views[id].state&&views[id].kind==1?shell_image_need(tasks[id].memory):~0u;
+  text(316,304,"Gap KiB",ink());memory_number(380,304,desktop_status.largest_kib==~0u?~0u:gui_state.fragment_kib);
+  text(440,304,"Need ~KiB",ink());memory_number(520,304,need);
+ }
  else{
   ui_label(320,304,"96 KiB apps (est.) +",ink());
   memory_number(496,304,gui_state.estimated_apps);

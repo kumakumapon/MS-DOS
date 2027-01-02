@@ -23,6 +23,7 @@ const ShellApp *shell_default(const Scene *,unsigned);
 unsigned shell_settings(const Scene *);
 void shell_restore_settings(Scene *,unsigned);
 Rect shell_panel(const Scene *);
+static inline unsigned shell_image_need(unsigned image){return image&&image<=4100?image+20:~0u;}
 unsigned shell_image_room(const GuiStatus *,unsigned dos_kib,unsigned empty,unsigned grow,unsigned image);
 unsigned shell_app_room(const GuiStatus *,unsigned dos_kib,unsigned empty,unsigned grow);
 unsigned shell_block_share(const GuiStatus *);

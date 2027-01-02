@@ -21,7 +21,7 @@ static void launch_app(int act,const char *document){
  if(id==(unsigned)scene.slots){
   int grown=scene.dynamic&&id<K386_SLOT_LIMIT?reserve_windows(id+1):-16;
   if(!grown){
-   void *frame=k32_alloc(4096);
+   void *frame=desktop_alloc(4096);
    grown=k32_call(GUI_CAPACITY,1,(u32)frame);
    if(grown<0&&frame){
     k32_free(frame);frame=0;
@@ -239,9 +239,17 @@ static void trim_children(void){
  if(n<child_capacity)(void)resize_layers(OWNER_CAPACITY,n);
 }
 static void trim_idle_tail(void){
- static unsigned quiet;
+ static unsigned quiet,video_idle;
+ unsigned delay=trim_delay(desktop_status.free_kib,desktop_status.largest_kib,gui_state.dos_largest_kib,scene.slots);
  int safe=!exit_pending&&!scene.shell_page&&!scene.drag&&!scene.resize&&!capture&&!child_capture;
- if(idle_tail_ready(&quiet,safe&&(scene.dynamic>4||child_capacity>CHILD_INITIAL))){
+ /* Only drop shared scratch between frames after the last video view disappears. */
+ int unused=safe&&(video_stage||video_pixels);
+ for(int i=0;unused&&i<scene.slots;i++)if(video_cache[i])unused=0;
+ if(idle_tail_ready(&video_idle,unused,2)){
+  unsigned pages=(video_stage?(sizeof *video_stage+4095)/4096:0)+(video_pixel_bytes+4095)/4096;
+  if(free_video_scratch())gui_state.scratch_pages+=pages;
+ }
+ if(idle_tail_ready(&quiet,safe&&(scene.dynamic>4||child_capacity>CHILD_INITIAL),delay)){
   release_dos_tables();
   trim_children();
  }
@@ -251,7 +259,10 @@ static void trim_idle_tail(void){
   age=0;tail=last;generation=views[last].generation;
  }
  if(idle_tail_ready(&age,scene.dynamic&&last>=scene.dynamic&&!views[last].state&&
-   !scene.window[last+2].open&&!clients[last].token&&safe))trim_owners(1);
+   !scene.window[last+2].open&&!clients[last].token&&safe,delay)){
+  trim_owners(1);
+  if((unsigned)scene.slots<=last)gui_state.last_trim_delay=delay;
+ }
 }
 /* Never evict authoritative frames or live CPU contexts. Closed tail
  * windows can return to the inline table without allocating memory. */

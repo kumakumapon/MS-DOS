@@ -849,9 +849,19 @@ int main(void){
   assert(s.damage_count==1&&s.damage[0].x==590);
  }
  unsigned age=0;
- for(unsigned i=0;i<29;i++)assert(!idle_tail_ready(&age,1));
- assert(!idle_tail_ready(&age,0)&&age==0);
- for(unsigned i=0;i<60;i++)assert(idle_tail_ready(&age,1)==(i%30==29));
+ for(unsigned i=0;i<29;i++)assert(!idle_tail_ready(&age,1,30));
+ assert(!idle_tail_ready(&age,0,30)&&age==0);
+ for(unsigned i=0;i<60;i++)assert(idle_tail_ready(&age,1,30)==(i%30==29));
+ assert(shell_image_need(96)==116&&shell_image_need(0)==~0u&&shell_image_need(4101)==~0u);
+ assert(trim_delay(~0u,~0u,~0u,4)==30&&trim_delay(2048,2048,32,8)==8);
+ assert(trim_delay(8192,1024,32,9)==4&&trim_delay(8192,8192,31,4)==4);
+ assert(trim_delay(8192,1023,64,4)==2&&trim_delay(4096,4096,15,8)==2);
+ for(unsigned i=0;i<10000;i++){
+  assert(!idle_tail_ready(&age,1,8));
+  assert(!idle_tail_ready(&age,0,2));
+  assert(!idle_tail_ready(&age,1,4));
+  assert(idle_tail_ready(&age,1,2)&&!age);
+ }
  unsigned budget=CACHE_NORMAL;
  for(unsigned i=0;i<100000;i++){
   budget=cache_budget(budget,8192,1600);assert(budget==CACHE_SMALL);

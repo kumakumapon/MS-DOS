@@ -10,9 +10,15 @@ static inline unsigned cache_budget(unsigned previous,unsigned free_kib,unsigned
  return CACHE_NORMAL;
 }
 /* Debounce transient gaps between closing and relaunching an application. */
-static inline int idle_tail_ready(unsigned *age,int unused){
+static inline unsigned trim_delay(unsigned free_kib,unsigned largest,unsigned dos,unsigned slots){
+ unsigned room=free_kib<largest?free_kib:largest;
+ if(room<1024||dos<16)return 2;
+ if(room<2048||dos<32)return 4;
+ return slots>=8?8:30;
+}
+static inline int idle_tail_ready(unsigned *age,int unused,unsigned delay){
  if(!unused)*age=0;
- else if(++*age>=30){*age=0;return 1;}
+ else if(++*age>=delay){*age=0;return 1;}
  return 0;
 }
 static inline int cache_older(unsigned now,unsigned a,unsigned b){

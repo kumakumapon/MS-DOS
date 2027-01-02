@@ -75,13 +75,25 @@ size of the XMS allocation. Hidden owners and their children lose derived
 pixels first. Their drawing commands remain available for replay.
 A failed optional allocation bypasses caching for three timer samples.
 
-After 30 quiet samples with the same unused last owner the driver can
+The History view shows Gap KiB (free XMS outside the largest block,
+not necessarily lost memory) and Need ~KiB for another instance of the
+selected live GUI app (image + 20 KiB, excluding optional caches). A
+missing measurement or unsuitable selection displays --.
+
+After 30 quiet samples with the same unused last owner (8 samples at
+eight or more slots, 4 below 2 MiB contiguous XMS or 32 KiB DOS,
+2 below 1 MiB or 16 KiB respectively), the driver can
 return trailing GUI client pages to conventional memory. Live DOS banks,
 captured windows and active shell interactions prevent unsafe shrinkage.
 The periodic check also releases unused DOS terminal pairs after a driver
 ownership check and halves the child table while the upper half is empty.
 Live child indexes stay fixed. Free RAM remains available for immediate
-manual reclamation.
+manual reclamation. Frame allocation tries to shed optional desktop caches
+before falling back to a full conventional client record. Two quiet polls
+without a private video view release the shared stage and pixel buffers.
+GuiState +472 (KGU1) reports the last successful idle trim delay, cumulative
+4 KiB pages of scratch automatically released and peak XMS gap in KiB at
++476, +480 and +484 respectively.
 
 For KG_INPUT_CLOSE clients, Alt+F4 and the title button keep the window
 open and show a timer on the close button until cancellation or release.
