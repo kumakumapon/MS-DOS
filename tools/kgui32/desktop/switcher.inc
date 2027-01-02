@@ -41,18 +41,26 @@ static void prepare_switcher(void){
   if(sample_pixels){k32_free(sample_pixels);sample_pixels=0;}
   return;
  }
- if(!scene.damage_count)return;
+ if(!scene.damage_count&&!sample_pixels)return;
  if(!sample_pixels){
   sample_pixels=k32_alloc(SHELL_ROWS*SAMPLE_W*SAMPLE_H*info.bpp);
   if(!sample_pixels)return; /* Keep labels and navigation under memory pressure. */
   for(unsigned i=0;i<SHELL_ROWS;i++)samples[i].id=-1;
  }
- for(unsigned i=0;i<SHELL_ROWS;i++){
+ /* Publish navigation immediately. Under load render one thumbnail per
+  * pass, selected first. Later timer paints also visit pending cards. */
+ unsigned rendered=0;
+ for(unsigned n=0;n<SHELL_ROWS;n++){
+  unsigned i=(scene.shell_selected-scene.shell_top+n)%SHELL_ROWS;
   int id=shell_item(&scene,scene.shell_top+i);
   unsigned generation=id>=2?views[id-2].generation:0;
   if(samples[i].id==id&&samples[i].generation==generation)continue;
+  if(id>=0&&scene.slots>=8&&rendered){
+   if(samples[i].id>=0)scene_damage(&scene,switch_card(i));
+   samples[i].id=-1;continue;
+  }
   samples[i].id=id;samples[i].generation=generation;
-  if(id>=0)sample_window(i,id);
+  if(id>=0){sample_window(i,id);rendered++;}
   scene_damage(&scene,switch_card(i));
  }
 }

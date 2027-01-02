@@ -239,16 +239,9 @@ static void trim_children(void){
  if(n<child_capacity)(void)resize_layers(OWNER_CAPACITY,n);
 }
 static void trim_idle_tail(void){
- static unsigned quiet,video_idle;
+ static unsigned quiet;
  unsigned delay=trim_delay(desktop_status.free_kib,desktop_status.largest_kib,gui_state.dos_largest_kib,scene.slots);
  int safe=!exit_pending&&!scene.shell_page&&!scene.drag&&!scene.resize&&!capture&&!child_capture;
- /* Only drop shared scratch between frames after the last video view disappears. */
- int unused=safe&&(video_stage||video_pixels);
- for(int i=0;unused&&i<scene.slots;i++)if(video_cache[i])unused=0;
- if(idle_tail_ready(&video_idle,unused,2)){
-  unsigned pages=(video_stage?(sizeof *video_stage+4095)/4096:0)+(video_pixel_bytes+4095)/4096;
-  if(free_video_scratch())gui_state.scratch_pages+=pages;
- }
  if(idle_tail_ready(&quiet,safe&&(scene.dynamic>4||child_capacity>CHILD_INITIAL),delay)){
   release_dos_tables();
   trim_children();
@@ -382,7 +375,14 @@ static void action(int act){
   }
   tree_sample=0;refresh();return;
  }
- if(act==ACT_RECLAIM){refresh();reclaim();return;}
+ if(act==ACT_RECLAIM){
+  refresh();reclaim();
+  /* Do not immediately rebuild the released raster in this repaint. */
+  cache_backoff=3;
+  gui_state.cache_bytes=canvas_used;
+  gui_state.manual_trims++;
+  return;
+ }
  if(act==ACT_TASK_RECOVER){
   refresh();
   if(id>=(unsigned)scene.slots||scene.task[id].task_generation!=scene.task_expected||views[id].state!=4)return;
@@ -459,7 +459,9 @@ static void action(int act){
  /* Enter in the desktop Run field is not a keystroke to the child. If a fast
   * child already printed, following its cursor here would scroll the newly
   * opened terminal away from its initial viewport. */
- refresh();if(act==ACT_KEY&&!was_editing&&!tasks[id].editing&&!scene.task[id].graphical)follow_cursor(id);
+ if(act==ACT_KEY&&!was_editing&&scene.task[id].graphical)refresh_scope(id);
+ else refresh();
+ if(act==ACT_KEY&&!was_editing&&!tasks[id].editing&&!scene.task[id].graphical)follow_cursor(id);
  GuiWindow *w=&scene.window[id+2];
  if(act==ACT_KEY&&!was_editing&&!tasks[id].editing){
   if(old_error!=tasks[id].error)scene_damage(&scene,(Rect){w->r.x,w->r.y+w->r.h-32,w->r.w,32});

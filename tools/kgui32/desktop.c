@@ -40,13 +40,15 @@ typedef struct {u32 magic,version,frames,events,mx,my,x0,y0,x1,y1,active,drag,pr
  u32 launch_count,launch_max,search_merges;
  u32 close_sent,close_done,close_cancelled,close_feedback,close_release;
  u32 uptime_magic,last_trim_delay,scratch_pages,peak_gap;
+ u32 response_magic,focused_reads,covered_bands,manual_trims;
 } GuiState;
+_Static_assert(__builtin_offsetof(GuiState,response_magic)==488,"response debugger ABI");
 _Static_assert(__builtin_offsetof(GuiState,uptime_magic)==472,"uptime debugger ABI");
 _Static_assert(__builtin_offsetof(GuiState,efficiency_magic)==396,"efficiency ABI");
 _Static_assert(__builtin_offsetof(GuiState,pressure_magic)==368,"pressure debugger ABI");
 _Static_assert(__builtin_offsetof(GuiState,memory_magic)==328,"memory debugger ABI");
 _Static_assert(__builtin_offsetof(GuiState,background_magic)==348,"background debugger ABI");
-volatile GuiState gui_state __attribute__((used,section(".data.gui_state")))={.magic=0x3147554b,.version=1,.terminal_magic=0x3254474b,.background_magic=0x3142474b};
+volatile GuiState gui_state __attribute__((used,section(".data.gui_state")))={.magic=0x3147554b,.response_magic=0x3152474b,.version=1,.terminal_magic=0x3254474b,.background_magic=0x3142474b};
 static GuiInfo info;static Scene scene;static u8 font[95*16];
 static WindowLayout layout,exit_layout;
 static unsigned resume_launch;
@@ -387,13 +389,22 @@ static int session_command(unsigned slot,unsigned operation,unsigned key){
 }
 static int equal(const char *,const char *);
 static u32 tree_sample;
-static void refresh(void){
- sync_windows();
+/* Preserve the generation and client checks for the input target. Timers,
+ * pointer routing and task management always inspect the entire directory. */
+static void refresh_scope(int owner){
+ static unsigned consecutive;
+ if(owner<0||owner>=scene.slots||scene.slots<8||scene.tree||exit_pending||
+    !clients[owner].token||consecutive>=4){
+  owner=-1;consecutive=0;sync_windows();
+ }else{
+  consecutive++;gui_state.focused_reads++;
+ }
  int poll=scene.tree&&(!tree_sample||((scene.ticks-tree_sample)&0xffffff)>=307200);
  if(poll)tree_sample=scene.ticks;
  int reindex=poll;
 
- for(unsigned id=0;id<(unsigned)scene.slots;id++){
+ unsigned first=owner<0?0:(unsigned)owner,end=owner<0?(unsigned)scene.slots:first+1;
+ for(unsigned id=first;id<end;id++){
   GuiSessionView *v=&session_stage.session;
   static unsigned legacy_snapshot;
   int brief=!legacy_snapshot&&clients[id].token&&scene.task[id].graphical&&views[id].kind;
@@ -484,6 +495,7 @@ static void refresh(void){
  }
  terminal_report();
 }
+static void refresh(void){refresh_scope(-1);}
 static int client_event(unsigned id,const KgEvent *e){return client_event_to(id,0,e);}
 static int client_event_to(unsigned id,unsigned window,const KgEvent *e){
  client_io=(KgRequest){.version=1,.size=sizeof client_io,.slot=id,.generation=views[id].generation,.token=clients[id].token,.count=window,.event=*e};
@@ -1338,7 +1350,16 @@ int main(int argc,char **argv){
   /* A child may OPEN/SUBSCRIBE between timer events. Route input against
    * its current generation/token, never the ended root's cached canvas. */
   /* Plain search edits belong to the desktop, not to a child window. */
-  if((event.type==GUI_KEY&&!editing_search)||event.type==GUI_BUTTON)refresh();
+  if(event.type==GUI_BUTTON)refresh();
+  if(event.type==GUI_KEY&&!editing_search){
+   /* Launch rechecks the whole table in launch_app. Avoid doing that twice. */
+   int search_enter=scene.shell_page==SHELL_SEARCH&&event.key==13;
+   int targeted=!scene.shell_page&&scene.active>=2&&
+    (event.key==11||((event.buttons&KG_MOD_ALT)&&event.key==283)||
+     (!(event.buttons&(KG_MOD_ALT|KG_MOD_CTRL))&&event.key>=32&&event.key<=126&&
+      (clients[scene.active-2].event.control&KG_INPUT_KEYS)));
+   if(!search_enter)refresh_scope(targeted?scene.active-2:-1);
+  }
   Rect prior[2]={scene.window[0].r,scene.window[1].r};
   for(int id=0;id<scene.slots;id++){
    tasks[id].prior=scene.window[id+2].r;tasks[id].placement=scene.task[id].placement;tasks[id].space=scene.task[id].space_of;

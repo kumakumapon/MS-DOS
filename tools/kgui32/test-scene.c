@@ -376,6 +376,11 @@ static void background_damage(void){
 static void occlusion(void){
  background_damage();
  Rect r={2,3,12,9},out[4];
+ assert(scene_covers(r,r));
+ for(int x=-2;x<=16;x++)for(int y=0;y<=14;y++){
+  Rect band={x,y,4,3};
+  assert(scene_covers(r,band)==(scene_subtract(band,r,out)==0));
+ }
  assert(!scene_subtract(r,r,out));
  assert(scene_subtract(r,(Rect){14,4,3,2},out)==1&&out[0].w==12);
  Rect cover={5,5,3,4};

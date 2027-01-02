@@ -89,8 +89,9 @@ The periodic check also releases unused DOS terminal pairs after a driver
 ownership check and halves the child table while the upper half is empty.
 Live child indexes stay fixed. Free RAM remains available for immediate
 manual reclamation. Frame allocation tries to shed optional desktop caches
-before falling back to a full conventional client record. Two quiet polls
-without a private video view release the shared stage and pixel buffers.
+before falling back to a full conventional client record. The compositor
+releases and counts shared stage and pixel buffers as soon as the last
+private video view disappears.
 GuiState +472 (KGU1) reports the last successful idle trim delay, cumulative
 4 KiB pages of scratch automatically released and peak XMS gap in KiB at
 +476, +480 and +484 respectively.
@@ -165,3 +166,25 @@ The peak input sample at GuiState +420 records 307200 Hz ticks from event
 timestamp to dequeue, dequeue to composition, and composition to present.
 The source categories are pointer, Enter, shell key and other key. No typed
 text is recorded. The GS_CREATE maximum is independent of that peak.
+
+### Input and memory under load
+
+At eight or more slots, ordinary printable input to a subscribed GUI
+client, Ctrl+K and Alt+F4 can refresh just the focused owner. This still
+checks its generation, token and child subscriptions. Every fifth such
+refresh, every timer and pointer button, the task tree and shutdown use
+the full directory. Enter in launcher search relies on the launcher's
+own full refresh before it chooses a free slot.
+
+With eight or more slots the switcher builds one thumbnail per paint,
+starting with the selection. Missing cards retain their labels until the
+next paints and cannot reuse an image from an older generation.
+
+For each damaged band, composition starts at the highest opaque root
+that covers the entire band. Partial coverage and shadows still use the
+normal fragment path. Free RAM suppresses optional raster allocation for
+three timer samples so the same repaint cannot undo the release.
+
+GuiState +488 (KGR1) exposes cumulative focused snapshots (+492), bands
+that skipped underlying layers (+496), and completed manual trims (+500).
+A manual trim does not imply that a subsequent repaint has completed.

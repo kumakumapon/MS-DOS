@@ -7,9 +7,9 @@ static void collect_layers(void){
   if(id>=2)append_children(id-2);
  }
 }
-static void compose_windows(void){
+static void compose_windows(unsigned first){
  Rect saved=clip,parts[VISIBLE_PARTS],next[VISIBLE_PARTS];
- for(unsigned i=0;i<paint_layer_count;i++){
+ for(unsigned i=first;i<paint_layer_count;i++){
   PaintLayer *layer=&paint_layers[i];
   Rect area=intersect(saved,child_damage(layer->opaque));
   if(!area.w||!area.h)continue;
@@ -82,6 +82,15 @@ static void compose(void){
    draw_shell();return;
   }
  }
+ /* An opaque root covering this entire band replaces every pixel below.
+  * Keep its children and all higher layers in their original order. */
+ unsigned first=paint_layer_count;
+ while(first){
+  PaintLayer *layer=&paint_layers[--first];
+  if(!layer->child&&scene_covers(layer->opaque,clip)){
+   gui_state.covered_bands++;goto windows;
+  }
+ }
  unsigned dark=preferences.theme!=KG_THEME_CLASSIC;
  if(wall_pixels)draw_bitmap(wall_pixels,wall_info.width,0,0,wall_info.width,wall_info.height,(Rect){0,0,info.width,info.height},clip);
  else if((preferences.wallpaper==KG_WALL_GRADIENT||preferences.wallpaper==KG_WALL_BMP)&&!dark)dusk();
@@ -92,7 +101,8 @@ static void compose(void){
   for(int x=(clip.x+31)&~31;x<clip.x+clip.w;x+=32)box(x,clip.y,1,clip.h,line);
  }
  desktop_shortcuts();
- compose_windows();
+windows:
+ compose_windows(first);
  if(in_clip((Rect){0,status_rect.y,scene.width,32}))draw_command_bar();
  draw_taskbar();
  if(scene.preview.w){
@@ -115,8 +125,8 @@ static int paint(void){
   cached+=video_cache[id]!=0;
  }
  if(!cached){
-  if(video_stage){k32_free(video_stage);video_stage=0;}
-  if(video_pixels){k32_free(video_pixels);video_pixels=0;video_pixel_bytes=0;}
+  unsigned pages=(video_stage?(sizeof *video_stage+4095)/4096:0)+(video_pixel_bytes+4095)/4096;
+  if(free_video_scratch())gui_state.scratch_pages+=pages;
  }
  /* Allocations while painting can evict the optional background.
   * Never mutate the current damage list in the middle of a band. */
