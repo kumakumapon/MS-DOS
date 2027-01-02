@@ -39,7 +39,9 @@ typedef struct {u32 magic,version,frames,events,mx,my,x0,y0,x1,y1,active,drag,pr
  u32 latency_peak,latency_queue,latency_work,latency_paint,latency_source;
  u32 launch_count,launch_max,search_merges;
  u32 close_sent,close_done,close_cancelled,close_feedback,close_release;
+ u32 uptime_magic,last_trim_delay,scratch_pages,peak_gap;
 } GuiState;
+_Static_assert(__builtin_offsetof(GuiState,uptime_magic)==472,"uptime debugger ABI");
 _Static_assert(__builtin_offsetof(GuiState,efficiency_magic)==396,"efficiency ABI");
 _Static_assert(__builtin_offsetof(GuiState,pressure_magic)==368,"pressure debugger ABI");
 _Static_assert(__builtin_offsetof(GuiState,memory_magic)==328,"memory debugger ABI");
