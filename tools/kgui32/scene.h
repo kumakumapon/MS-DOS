@@ -93,6 +93,9 @@ int scene_task_step(const Scene *);
 int scene_event4(Scene *,const GuiEvent4 *);
 void scene_damage(Scene *,Rect);
 void scene_resume_damage(Scene *,unsigned,int);
+static inline int scene_covers(Rect front,Rect band){
+ return front.x<=band.x&&front.y<=band.y&&front.x+front.w>=band.x+band.w&&front.y+front.h>=band.y+band.h;
+}
 unsigned scene_subtract(Rect,Rect,Rect [4]);
 void scene_window_damage(Scene *,int,Rect);
 void scene_focus(Scene *,int);
