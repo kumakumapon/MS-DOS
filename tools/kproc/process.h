@@ -12,8 +12,8 @@ enum {KP_EXIT,KP_FAULT,KP_CANCELLED,KP_START_FAILED,KP_REPLACED};
 enum {KP_PROCESSES=32,KP_FDS=16,KP_ENDPOINTS=64,KP_PIPES=32,KP_PIPE_BYTES=512,
  KP_MESSAGE_BYTES=64,KP_MESSAGES=16,KP_POOL=64,KP_PAGES=4};
 /* Outside the range of negated 16-bit DOS errors. */
-enum {KP_EXPAND=4,KP_NEED_SLOT=-65536};
-typedef struct {unsigned token;unsigned char pipe,write,owner,reserved;} KpFd;
+enum {KP_EXPAND=4,KP_STDERR=16,KP_NEED_SLOT=-65536};
+typedef struct {unsigned token;unsigned char pipe,write,owner,diagnostic;} KpFd;
 typedef struct {unsigned sender,bytes;} KpMessage;
 typedef struct {
  unsigned token,parent,slot,generation,physical,epoch,state,cancel,code,reason,in,out;

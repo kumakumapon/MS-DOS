@@ -250,6 +250,20 @@ int main(void){
  assert(!call(replacement,KP_SEND,parent,msg,1));
  assert(!call(parent,KP_ALLOW_PEER,0,0,0));
  assert(call(replacement,KP_SEND,parent,msg,1)==-1);
+ reset();parent=attach(0);other=attach(3);
+ r=request(KP_PIPE);assert(!kp_request(&s,parent,&r,0));rd=r.token;wr=r.offset;
+ r=request(KP_SPAWN);r.flags=KP_STDERR;r.hash=wr;r.bytes=sizeof valid;
+ assert(kp_request(&s,other,&r,valid)==-9);
+ assert(!kp_request(&s,parent,&r,valid));child=r.token;
+ kp_pump(&s,&host);
+ assert(call(child,KP_WRITE,0,msg,1)==-38);
+ r=request(KP_WRITE);r.flags=KP_STDERR;r.bytes=1;msg[0]='E';
+ assert(kp_request(&s,child,&r,msg)==1);
+ msg[0]=0;assert(call(parent,KP_READ,rd,msg,1)==1&&msg[0]=='E');
+ assert(!call(parent,KP_CLOSE,wr,0,0));
+ slots[1].state=0;kp_pump(&s,&host);
+ assert(!call(parent,KP_READ,rd,msg,1));
+ assert(!call(parent,KP_CLOSE,rd,0,0));
  pressure();fault_ownership();expanded();
  puts("process lifecycle, owned messages, pipe backpressure/EOF/EPIPE, generation isolation and reclamation PASS");
 }

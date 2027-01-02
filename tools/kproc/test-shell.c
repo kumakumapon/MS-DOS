@@ -65,6 +65,15 @@ int main(void){
  assert(!kp_recall(&history,"",1));
  assert(!strcmp(kp_completion("EC",0),"echo ")&&!kp_completion("xyz",0));
  assert(!strcmp(kp_completion("h",1),"history"));
+ KpShell split;
+ assert(!kp_shell_parse("tool 2>err.txt >out.txt",&split));
+ assert(!strcmp(split.diagnostic,"ERR.TXT")&&!strcmp(split.output,"OUT.TXT")&&!strcmp(split.command[0],"TOOL"));
+ assert(kp_shell_parse("tool 2>x 2>y",&split)&&kp_shell_parse("tool 2>>x",&split));
+ assert(kp_match("a?*.txt","AbC.TXT")&&!kp_match("A?.TXT","A.TXT")&&kp_match("*.*","DATA"));
+ const unsigned char jp[]={0x82,0xa0,0xb1,0x81,0x7c};
+ assert(!kp_shell_parse("echo \x81\x7c >jp.txt",&split)&&split.count==1&&!strcmp(split.output,"JP.TXT"));
+ assert(kp_shell_parse("echo \x81",&split)==-22);
+ assert(kp_text(jp,5)&&!kp_text(jp,4));
  KpEnv env={0};KpShell cmd;char expanded[128];
  assert(!kp_set(&env,"PATH=tools;apps")&&!kp_set(&env,"word=Hello"));
  assert(!kp_expand(&env,"echo %WORD% %% | upper >>OUT.TXT",expanded));

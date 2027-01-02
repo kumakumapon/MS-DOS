@@ -38,8 +38,21 @@ static inline int k32_pipe_close(unsigned value){K32Io r=k32_process_request(KP_
 static inline int k32_pipe_io(unsigned op,unsigned value,void *p,unsigned n){K32Io r=k32_process_request(op);r.token=value;r.data=(unsigned)p;r.bytes=n;return k32_process_call(&r);}
 static inline int k32_pipe_read(unsigned value,void *p,unsigned n){return k32_pipe_io(KP_READ,value,p,n);}
 static inline int k32_pipe_write(unsigned value,const void *p,unsigned n){return k32_pipe_io(KP_WRITE,value,(void *)p,n);}
-/* Diagnostics stay on the private DOS console when stdout is piped. */
-static inline int k32_stderr_write(const void *p,unsigned bytes){return k32_write(p,bytes);}
+/* Only an explicitly inherited diagnostic endpoint can receive stderr. */
+static inline int k32_stderr_write(const void *p,unsigned bytes){
+ if(!(k32_info()->features&K32_FEATURE_PROCESS))return k32_write(p,bytes);
+ unsigned at=0;
+ while(at<bytes){
+  K32Io r=k32_process_request(KP_WRITE);
+  r.flags=KP_STDERR;r.data=(unsigned)p+at;r.bytes=bytes-at>256?256:bytes-at;
+  int n=k32_process_call(&r);
+  if(!at&&(n==-38||n==-22))return k32_write(p,bytes);
+  if(n==-11){k32_wait(K32_WAIT_TIME,16);continue;}
+  if(n<=0)return n?n:-5;
+  at+=(unsigned)n;
+ }
+ return (int)at;
+}
 /* Console fallback is explicit: EOF (zero) never becomes keyboard input. */
 static inline int k32_stream_write(const void *p,unsigned bytes){
  if(!(k32_info()->features&K32_FEATURE_PROCESS))return k32_write(p,bytes);

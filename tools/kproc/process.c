@@ -115,11 +115,12 @@ static int inherit(KpState *s,KpProcess *parent,KpProcess *child,unsigned source
 }
 static int dispatch(KpState *s,KpProcess *p,K32Io *r,unsigned char *data){
  if(r->version!=1||r->size!=sizeof *r||r->reserved||r->operation<KP_INFO||r->operation>KP_ALLOW_PEER)return -22;
- if(r->operation!=KP_SPAWN&&r->flags)return -22;
+ if(r->operation!=KP_SPAWN&&r->flags&&
+    !(r->operation==KP_WRITE&&r->flags==KP_STDERR&&!r->token))return -22;
  switch(r->operation){
  case KP_INFO:r->token=p->token;r->offset=p->parent;r->length=p->slot;r->hash=p->generation;r->exists=KP_PROCESSES;r->flags=KP_FDS;return 0;
  case KP_SPAWN:{
-  if(r->flags&~(3u|KP_EXPAND))return -22;
+  if(r->flags&~(3u|KP_EXPAND|KP_STDERR))return -22;
   int e=executable(data,r->bytes);if(e)return e;int at=empty(s,1);if(at<0)return at;
   unsigned t=token(s);if(!t)return -75;
   KpPage *page=&s->processes[at/8];
@@ -127,6 +128,11 @@ static int dispatch(KpState *s,KpProcess *p,K32Io *r,unsigned char *data){
   KpProcess *c=&s->task[at];*c=(KpProcess){.token=t,.parent=p->token,.state=KP_QUEUED,.slot=K386_SLOT_LIMIT,.expand=r->flags&KP_EXPAND};
   if(r->flags&1){e=inherit(s,p,c,r->offset,0);if(e)goto fail;}
   if(r->flags&2){e=inherit(s,p,c,r->exists,1);if(e)goto fail;}
+  if(r->flags&KP_STDERR){
+   unsigned out=c->out;
+   e=inherit(s,p,c,r->hash,1);if(e)goto fail;
+   fd(s,c,c->out)->diagnostic=1;c->out=out;
+  }
   char command[128]={0};copy(command,data,r->bytes);
   if(!kp_transfer(page->handle,128*(at%8),command,128,1)){e=-5;goto fail;}
   r->token=t;return 0;
@@ -185,7 +191,13 @@ static int dispatch(KpState *s,KpProcess *p,K32Io *r,unsigned char *data){
   drop_fd(s,f);return 0;
  }
  case KP_READ:case KP_WRITE:{
-  unsigned write=r->operation==KP_WRITE,value=r->token?r->token:write?p->out:p->in;if(!value)return -38;
+  unsigned write=r->operation==KP_WRITE,value=r->token?r->token:write?p->out:p->in;
+  if(r->flags==KP_STDERR){
+   value=0;
+   for(unsigned i=0;i<KP_ENDPOINTS;i++)
+    if(s->fd[i].owner==p-s->task&&s->fd[i].diagnostic)value=s->fd[i].token;
+  }
+  if(!value)return -38;
   KpFd *f=fd(s,p,value);if(!f||f->write!=write)return -9;if(r->bytes>256)return -22;
   KpPipe *pipe=&s->pipe[f->pipe];unsigned peers=0;
   for(unsigned j=0;j<KP_ENDPOINTS;j++){KpFd *other=&s->fd[j];peers+=other->token&&other->pipe==f->pipe&&other->write!=write;}

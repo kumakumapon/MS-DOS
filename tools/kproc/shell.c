@@ -11,10 +11,20 @@ static int name(const char *s,unsigned n,char out[13]){
 int kp_shell_parse(const char *line,KpShell *out){
  *out=(KpShell){0};unsigned at=0,length=0,quote=0,which=0,total=0;
  while(line[at]){
-  unsigned c=(unsigned char)line[at++];if(++total>126||c<32||c>126||((c=='&'||c==';')&&!quote))return -22;
+  unsigned c=(unsigned char)line[at++];if(c>=128){
+   unsigned bytes=(c>=161&&c<=223)?1:2;
+   if(total+bytes>126||length+bytes>126||!kp_text((const unsigned char *)line+at-1,bytes))return -22;
+   out->command[which][length++]=(char)c;
+   if(bytes==2)out->command[which][length++]=line[at++];
+   total+=bytes;continue;
+  }
+  if(++total>126||c<32||c>126||((c=='&'||c==';')&&!quote))return -22;
   if(c=='"')quote^=1;
   if(!quote&&(c=='<'||c=='>')){
-   char *target=c=='<'?out->input:out->output;if(target[0])return -22;
+   int diag=c=='>'&&length&&out->command[which][length-1]=='2'&&
+    (length==1||out->command[which][length-2]==' ');
+   if(diag){length--;if(line[at]=='>')return -22;}
+   char *target=diag?out->diagnostic:c=='<'?out->input:out->output;if(target[0])return -22;
    if(c=='>'&&line[at]=='>'){out->append=1;at++;if(++total>126)return -22;}
    while(line[at]==' '){at++;if(++total>126)return -22;}unsigned begin=at;
    while(line[at]&&line[at]!=' '&&line[at]!='|'&&line[at]!='<'&&line[at]!='>'){at++;if(++total>126)return -22;}
@@ -206,7 +216,7 @@ const char *kp_recall(KpHistory *h,const char *line,int older){
 }
 /* Repeated Tab cycles through commands matching the original prefix. */
 const char *kp_completion(const char *prefix,unsigned index){
- static const char *const names[]={"batch ","bg ","cancel ","cat ","echo ","exit","fg ","help","history",
+ static const char *const names[]={"batch ","bg ","cancel ","cat ","cd ","copy ","del ","dir ","find ","mkdir ","move ","sort ","echo ","exit","fg ","help","history",
   "jobs","path ","saveenv","service list","service start ","service stop ","set ","status","upper ","wait ","wc ","KTOOL32.EXE "};
  const char *first=0;
  for(unsigned i=0;i<sizeof names/sizeof *names;i++){
@@ -218,4 +228,27 @@ const char *kp_completion(const char *prefix,unsigned index){
   }
  }
  return first;
+}
+
+int kp_match(const char *pattern,const char *text){
+ const char *star=0,*retry=0;
+ if(equal(pattern,"*.*"))return 1;
+ while(*text){
+  if(*pattern=='*'){star=++pattern;retry=text;}
+  else if(*pattern=='?'||upper((unsigned char)*pattern)==upper((unsigned char)*text)){pattern++;text++;}
+  else if(star){pattern=star;text=++retry;}
+  else return 0;
+ }
+ while(*pattern=='*')pattern++;
+ return !*pattern;
+}
+/* Accept printable ASCII, single-byte kana and complete Shift-JIS pairs. */
+int kp_text(const unsigned char *s,unsigned size){
+ for(unsigned i=0;i<size;i++){
+  unsigned c=s[i];
+  if((c>=32&&c<=126)||(c>=161&&c<=223))continue;
+  if(!((c>=129&&c<=159)||(c>=224&&c<=252))||++i==size)return 0;
+  if(s[i]<64||s[i]==127||s[i]>252)return 0;
+ }
+ return 1;
 }
