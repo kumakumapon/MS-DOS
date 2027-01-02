@@ -1,5 +1,5 @@
 #include "process.h"
-#include "io.h"
+#include "fs.h"
 #include "libc.h"
 #include "../../kproc/shell.h"
 
@@ -21,13 +21,36 @@ typedef struct Pipeline {
  unsigned source,length,position,chunk,at,writer,reader,eof,bytes;
  unsigned char pending[256];
  unsigned console,closed;
- char output[13];
+ unsigned err_read,err_write;
+ char output[K32_FS_PATH],diagnostic[K32_FS_PATH];
+ KpBuffer errors;
+ K32Revision err_revision;
  K32Revision revision;
  KpBuffer buffer;
 } Pipeline;
 static unsigned char bulk[4096];
 static void refresh_jobs(int notify);
-static int spawn(const char *command,unsigned in,unsigned out){
+static char cwd[K32_FS_PATH];
+static int path(char *out,const char *name){
+ if(*name=='\\')name++;
+ else if(*cwd){
+  unsigned n=k32_strlen(cwd);
+  if(n+1>=K32_FS_PATH)return -22;
+  k32_memcpy(out,cwd,n);out[n]='\\';
+  if(n+1+k32_strlen(name)>=K32_FS_PATH)return -22;
+  out+=n+1;
+ }
+ if(!*name||k32_strlen(name)>=K32_FS_PATH)return -22;
+ while(*name){char c=*name++;*out++=c>='a'&&c<='z'?c-32:c;}
+ *out=0;return 0;
+}
+static int spawn(const char *command,unsigned in,unsigned out,unsigned err){
+ if(err){
+  K32Io r=k32_process_request(KP_SPAWN);
+  r.flags=KP_EXPAND|KP_STDERR|3;r.data=(unsigned)command;r.bytes=k32_strlen(command)+1;
+  r.offset=in;r.exists=out;r.hash=err;
+  int e=k32_process_call(&r);return e<0?e:(int)r.token;
+ }
  int token=k32_spawn_expand(command,in,out);
  return token==-22?k32_spawn(command,in,out):token;
 }
@@ -45,12 +68,12 @@ static void finish(unsigned *children,unsigned n){
   k32_wait(K32_WAIT_TIME,16);
  }
 }
-static int publish(Pipeline *p){
+static int publish(const char *output,K32Revision *revision,KpBuffer *buffer){
  K32Io tx;
- int e=k32_io_begin(p->output,&p->revision,&tx);
+ int e=k32_fs_begin_save(output,revision,&tx);
  if(e<0)return e;
- unsigned remaining=p->buffer.bytes;
- for(unsigned at=p->buffer.head;remaining;at=spool.next[at]){
+ unsigned remaining=buffer->bytes;
+ for(unsigned at=buffer->head;remaining;at=spool.next[at]){
   unsigned n=remaining>KP_SPOOL_PAGE?KP_SPOOL_PAGE:remaining;
   int wrote=k32_io_write(&tx,spool.data[at-1],n);
   if(wrote!=(int)n){e=wrote<0?wrote:-28;break;}
@@ -66,24 +89,27 @@ static int publish(Pipeline *p){
 static int release(Pipeline *p,int error){
  int e=close_pipe(&p->writer);if(!error)error=e;
  e=close_pipe(&p->reader);if(!error)error=e;
+ e=close_pipe(&p->err_write);if(!error)error=e;
+ e=close_pipe(&p->err_read);if(!error)error=e;
  if(p->source){e=k32_io_close(p->source);if(!error)error=e;}
  if(error)finish(p->children,p->count);
- else if(p->output[0])error=publish(p);
+ else if(p->output[0])error=publish(p->output,&p->revision,&p->buffer);
+ if(!error&&p->diagnostic[0])error=publish(p->diagnostic,&p->err_revision,&p->errors);
+ kp_discard(&spool,&p->errors);
  kp_discard(&spool,&p->buffer);
  return error;
 }
-/* Parent keeps only the input writer and the final reader. Close each
- * transferred end immediately after the child has inherited its copy. */
-static int launch(Pipeline *p,int background){
- p->count=plan.count;
- k32_memcpy(p->output,plan.output,sizeof p->output);
+static int prepare_output(Pipeline *p){
  int e=0;
- if(p->output[0]&&(e=k32_io_revision(p->output,0,&p->revision)))return e;
+ if(plan.output[0]){
+  if(path(p->output,plan.output))return -22;
+  if((e=k32_fs_revision(p->output,&p->revision)))return e;
+ }
  /* Seed the private spool before starting children. Publish still checks
   * the original revision and happens only after all stages succeed. */
  if(plan.append&&p->revision.exists){
   unsigned left;
-  int h=k32_io_open(p->output,0,&left);
+  int h=k32_fs_read(p->output,0,&left);
   if(h<0)return h;
   if(left!=p->revision.length)e=-11;
   while(!e&&left){
@@ -96,8 +122,22 @@ static int launch(Pipeline *p,int background){
   int closed=k32_io_close(h);
   if(e||closed)return e?e:closed;
  }
+ return 0;
+}
+/* Parent keeps only the input writer and the final reader. Close each
+ * transferred end immediately after the child has inherited its copy. */
+static int launch(Pipeline *p,int background){
+ p->count=plan.count;
+ int e=prepare_output(p);if(e)return e;
+ if(plan.diagnostic[0]){
+  if(path(p->diagnostic,plan.diagnostic)||!k32_strcmp(p->output,p->diagnostic))return -22;
+  if((e=k32_fs_revision(p->diagnostic,&p->err_revision)))return e;
+  unsigned err[2];if((e=k32_pipe(err)))return e;
+  p->err_read=err[0];p->err_write=err[1];
+ }
  if(plan.input[0]){
-  int h=k32_io_open(plan.input,0,&p->length);
+  char input[K32_FS_PATH];if(path(input,plan.input))return -22;
+  int h=k32_fs_read(input,0,&p->length);
   if(h<0)return h;
   p->source=(unsigned)h;
  }
@@ -108,7 +148,7 @@ static int launch(Pipeline *p,int background){
  if(background&&!p->source&&(e=close_pipe(&p->writer)))return e;
  for(unsigned i=0;i<p->count;i++){
   e=k32_pipe(ends);if(e)return e;
-  int child=spawn(plan.command[i],p->reader,ends[1]);
+  int child=spawn(plan.command[i],p->reader,ends[1],p->err_write);
   if(child>0)p->children[i]=(unsigned)child;
   int closed=close_pipe(&ends[1]);
   if(child<0||closed||(e=close_pipe(&p->reader))){
@@ -117,7 +157,7 @@ static int launch(Pipeline *p,int background){
   }
   p->reader=ends[0];
  }
- return 0;
+ return close_pipe(&p->err_write);
 }
 static int keyboard(Pipeline *p,int key){
  unsigned size=sizeof p->pending;
@@ -170,6 +210,12 @@ static int pump(Pipeline *p,int key,int background,unsigned *reason){
   int e=p->source?feed(p,background):keyboard(p,key);
   if(e)return e;
  }
+ if(p->err_read){
+  unsigned char data[256];int n=k32_pipe_read(p->err_read,data,sizeof data);
+  if(n>0){int e=kp_append(&spool,&p->errors,data,(unsigned)n);if(e)return e;}
+  else if(!n){int e=close_pipe(&p->err_read);if(e)return e;}
+  else if(n!=-11)return n;
+ }
  if(!p->eof){
   unsigned char bytes[256];
   int n=k32_pipe_read(p->reader,bytes,sizeof bytes);
@@ -193,7 +239,7 @@ static int pump(Pipeline *p,int key,int background,unsigned *reason){
    if(code||why){*reason=why;return code?-(int)code:-5;}
   }else if(e!=-11)return e;
  }
- return p->done==p->count&&p->eof;
+ return p->done==p->count&&p->eof&&!p->err_read;
 }
 static int execute(const char *line){
  shell_stats[4]=shell_stats[5]=shell_stats[6]=0;
@@ -251,9 +297,10 @@ static int environment(int save){
  for(unsigned at=0;at<size;){
   unsigned start=at;
   while(at<size&&data[at]!='\n'&&data[at]!='\r'){
-   if(data[at]<32||data[at]>126)return -22;
+   if(!data[at])return -22;
    at++;
   }
+  if(!kp_text((unsigned char *)data+start,at-start))return -22;
   data[at++]=0;
   if(data[start]&&kp_set(&loaded,data+start))return -22;
  }
@@ -261,9 +308,51 @@ static int environment(int save){
 }
 static int builtin(const char *,const char *);
 static int dispatch(const char *line,int script);
+#include "work.inc"
+/* Only one control prefix per line. No recursive dispatch or jumps. */
+static int script_line(char *line,unsigned *status){
+ unsigned count=1;
+ int attempt=builtin(line,"try");
+ if(attempt)word(&line);
+ else if(builtin(line,"if")||builtin(line,"repeat")){
+  int conditional=*line=='i';
+  word(&line);
+  char *kind=conditional?word(&line):0,*arg=word(&line);
+  if(!*arg||!*line)return -22;
+  if(conditional&&same(kind,"exist")){
+   char file[K32_FS_PATH];if(path(file,arg))return -22;
+   int h=k32_fs_read(file,0,0);
+   if(h==-2)return 0;
+   if(h<0)return h;
+   int e=k32_io_close(h);if(e)return e;
+  }else{
+   unsigned n=0;
+   while(*arg){
+    if(*arg<'0'||*arg>'9'||n>6553)return -22;
+    n=n*10+(*arg++-'0');
+   }
+   if(conditional){
+    if(!same(kind,"errorlevel")||n>65535)return -22;
+    if(*status<n)return 0;
+   }else{
+    if(!n||n>100)return -22;
+    count=n;
+   }
+  }
+ }
+ if(!*line)return -22;
+ while(count--){
+  if(interrupt())return -130;
+  int e=dispatch(line,1);
+  *status=e<0?(unsigned)-e:(unsigned)e;
+  if(e)return attempt&&e!=-130?0:e;
+ }
+ return 0;
+}
 static int script_file(const char *name,int optional){
  unsigned size;
- int h=k32_io_open(name,0,&size);
+ char file[K32_FS_PATH];if(path(file,name))return -22;
+ int h=k32_fs_read(file,0,&size);
  if(optional&&h==-2)return 0;
  if(h<0)return h;
  static char data[4097];
@@ -276,12 +365,14 @@ static int script_file(const char *name,int optional){
  int closed=k32_io_close(h);
  if(e||closed)return e?e:closed;
  data[size]=0;
+ unsigned status=0;
  for(unsigned i=0,number=1;i<size;number++){
   unsigned start=i;
   while(i<size&&data[i]!='\r'&&data[i]!='\n'){
-   if(data[i]<32||data[i]>126||i-start>=126)return -22;
+   if(i-start>=126)return -22;
    i++;
   }
+  if(!kp_text((unsigned char *)data+start,i-start))return -22;
   if(i<size){
    if(data[i]=='\r'&&data[i+1]=='\n')data[i++]=0;
    data[i++]=0;
@@ -289,8 +380,7 @@ static int script_file(const char *name,int optional){
   char *line=data+start;
   while(*line==' ')line++;
   if(!*line||builtin(line,"rem"))continue;
-  if(k32_poll_key()==3)return -130;
-  e=dispatch(line,1);
+  e=script_line(line,&status);
   if(e){k32_printf("batch line %u\r\n",number);break;}
  }
  return e;
@@ -324,7 +414,8 @@ static int dispatch(const char *line,int script){
   line+=5;while(*line==' ')line++;
   return script||!*line?-22:script_file(line,0);
  }
- return execute(line);
+ int handled;e=work_command(line,&handled);
+ return e||handled?e:execute(line);
 }
 static int run_line(const char *line){
  int e=dispatch(line,0);
@@ -390,8 +481,8 @@ static int start_job(const char *command,unsigned service){
  refresh_jobs(0);
  int index=reserve_job();if(index<0)return index;
  KpJob job={.service=service};
- if(plan.count==1&&!plan.input[0]&&!plan.output[0]){
-  int token=spawn(plan.command[0],0,0);
+ if(plan.count==1&&!plan.input[0]&&!plan.output[0]&&!plan.diagnostic[0]){
+  int token=spawn(plan.command[0],0,0,0);
   if(token<0)return token;
   job.token=(unsigned)token;
  }else{
@@ -575,7 +666,7 @@ int main(int argc,char **argv){
   if(builtin(line,"wait")){select_job(line+4,0,0);continue;}
   if(builtin(line,"cancel")){select_job(line+6,1,0);continue;}
   if(!k32_strcmp(line,"status")){k32_printf("KSH32 status %d\r\n",(int)shell_stats[7]);continue;}
-  if(!k32_strcmp(line,"help")){k32_printf("Up/Down history, Tab complete, saveenv, KSHINIT.TXT\r\n");k32_printf("echo text | upper >>OUT.TXT   cat <IN.TXT | wc\r\nset NAME=value, %%NAME%%, path TOOLS;APPS, batch FILE.TXT\r\nbg COMMAND [| COMMAND] [<IN.TXT] [>OUT.TXT]\r\nservice start COMMAND, service list, service stop TOKEN\r\njobs, fg TOKEN, wait TOKEN, cancel TOKEN, status, exit\r\nCtrl+C cancels foreground\r\n");continue;}
+  if(!k32_strcmp(line,"help")){k32_printf("dir [*.TXT], cd, mkdir, copy, move, del (Trash)\r\nfind word FILE, sort FILE, 2>ERR.TXT\r\nbatch: try, if errorlevel N, if exist FILE, repeat N\r\n");k32_printf("Up/Down history, Tab complete, saveenv, KSHINIT.TXT\r\n");k32_printf("echo text | upper >>OUT.TXT   cat <IN.TXT | wc\r\nset NAME=value, %%NAME%%, path TOOLS;APPS, batch FILE.TXT\r\nbg COMMAND [| COMMAND] [<IN.TXT] [>OUT.TXT]\r\nservice start COMMAND, service list, service stop TOKEN\r\njobs, fg TOKEN, wait TOKEN, cancel TOKEN, status, exit\r\nCtrl+C cancels foreground\r\n");continue;}
   int e=run_line(line);if(e)k32_printf("KSH32 error %d; output original retained\r\n",e);
  }
 }

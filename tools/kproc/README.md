@@ -143,7 +143,7 @@ the unfinished draft past the newest entry. `history` prints this session's
 ring. Tab cycles matching command names at the prompt. Ctrl+Tab still
 focuses the terminal controls and Alt+Tab switches windows.
 
-`saveenv` explicitly writes PATH and variables as plain ASCII assignments
+`saveenv` explicitly writes PATH and variables as text assignments
 to Work/KSHENV.TXT. Do not store secrets there. Interactive startup loads
 the complete file as data first, then runs the optional Work/KSHINIT.TXT
 as a batch. Only use a startup script from a trusted Work volume. The script
@@ -171,9 +171,50 @@ echo %app% 2 4 3 >>DOSCFG.TXT
 cat <DOSCFG.TXT
 ~~~
 
-Scripts accept up to 4096 bytes of printable ASCII with LF or CRLF.
+Scripts accept up to 4096 bytes of printable ASCII or Shift-JIS with LF or CRLF.
+Each line is limited to 126 bytes. Kana and complete double-byte characters
+are accepted in comments, variables, file filters and shell echo. A trail
+byte such as 7Ch does not open a pipeline. Child process commands still
+use ASCII. Work names remain DOS 8.3.
 Use foreground commands, set, path and rem. Nested batches are rejected.
-The first error stops execution. Earlier committed lines stay saved.
+The first unhandled error stops execution. Earlier committed lines stay saved.
+Use `try COMMAND` to retain a result for `if errorlevel N COMMAND` (at least N).
+`repeat N COMMAND` accepts 1 to 100 iterations. `if exist FILE COMMAND`
+checks a readable Work file. Use one control prefix per line. Ctrl+C
+stops the script even inside try.
+
+~~~text
+mkdir REPORT
+copy INPUT.TXT REPORT\RAW.TXT
+cd REPORT
+sort RAW.TXT >SORTED.TXT
+find apple SORTED.TXT >HITS.TXT
+dir H?TS.* >LIST.TXT
+move RAW.TXT COPY.TXT
+del COPY.TXT
+try KTOOL32 exit 7
+if errorlevel 7 echo review >STATE.TXT
+if exist HITS.TXT echo checked >>STATE.TXT
+repeat 2 echo done >>STATE.TXT
+KTOOL32 error 2>ERROR.TXT >OUT.TXT
+cd ..
+~~~
+
+These foreground built-ins use the Files broker. `cd` shows the current
+directory, `cd \` returns to Work and `cd ..` ascends one level. Work paths
+may contain up to three components. Copy and move require a new destination.
+`del` moves one file to Trash for recovery in Files. Wildcards * and ?
+apply to `dir` only. `find` matches one literal word, `sort` compares bytes.
+Both accept a filename or `<FILE` and write CRLF lines. The input limit is
+32 KiB and the output limit is 1024 lines. Use redirection between these
+built-ins rather than pipes. Environment and startup files stay at Work root.
+
+`2>NAME` collects SDK diagnostics separately from stdout across a pipeline.
+SPAWN with KP_STDERR (16) passes an owned write endpoint in hash. KP_WRITE
+with the same flag and token zero selects that inherited endpoint.
+Legacy console writes are unchanged. Both targets must be distinct.
+Each file is checked and committed separately after pipeline success.
+A failure saving the second file cannot roll back the first.
 `>>` copies the existing Work file into the shared spool, then publishes
 the combined output after success with the same revision checks as `>`.
 `fg N` waits for a job and makes Ctrl+C cancel it. Existing stdin and
@@ -198,7 +239,7 @@ closes each transferred endpoint as soon as the queued child has its own
 copy. KGUI32 can grow its execution table on request if memory permits.
 A shortfall cancels partial pipelines and releases all of their endpoints.
 Arguments can be quoted. Input and output redirection each accept one 8.3
-name in Work. Paths, wildcards, devices, `&` and command lists are unsupported.
+name in the current Work folder. Redirection paths, wildcards, devices, `&` and command lists are unsupported.
 Its maximum line is 126 bytes and the existing startup argument limits apply.
 KTOOL32 provides echo, binary cat/upper, wc, exit, IPC and diagnostic wait/fault modes.
 
